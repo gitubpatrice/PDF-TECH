@@ -1,10 +1,12 @@
-import 'dart:io';
-import 'dart:math' as math;
+import 'dart:async';
+
 import 'package:flutter/material.dart';
-import 'package:path_provider/path_provider.dart';
-import 'package:syncfusion_flutter_pdf/pdf.dart';
-import '../../widgets/result_sheet.dart';
+
+import '../../services/pdf_tools_service.dart';
+import '../../utils/snack_utils.dart';
+import '../../widgets/pdf_file_header.dart';
 import '../../widgets/pdf_picker_screen.dart';
+import '../../widgets/result_sheet.dart';
 
 class StampScreen extends StatefulWidget {
   const StampScreen({super.key});
@@ -21,11 +23,11 @@ class _StampScreenState extends State<StampScreen> {
   // Tampons prédéfinis
   static const _presets = [
     _StampPreset('CONFIDENTIEL', Color(0xFFD32F2F)),
-    _StampPreset('APPROUVÉ',     Color(0xFF388E3C)),
-    _StampPreset('COPIE',        Color(0xFF1976D2)),
-    _StampPreset('BROUILLON',    Color(0xFFF57C00)),
-    _StampPreset('ANNULÉ',       Color(0xFF7B1FA2)),
-    _StampPreset('URGENT',       Color(0xFFD32F2F)),
+    _StampPreset('APPROUVÉ', Color(0xFF388E3C)),
+    _StampPreset('COPIE', Color(0xFF1976D2)),
+    _StampPreset('BROUILLON', Color(0xFFF57C00)),
+    _StampPreset('ANNULÉ', Color(0xFF7B1FA2)),
+    _StampPreset('URGENT', Color(0xFFD32F2F)),
   ];
 
   int _selectedPreset = 0;
@@ -36,71 +38,57 @@ class _StampScreenState extends State<StampScreen> {
   String _pages = 'all'; // 'all' ou 'first'
 
   Future<void> _pickFile() async {
-    final path = await PdfPickerScreen.pickOne(context, title: 'Choisir un PDF');
+    final path = await PdfPickerScreen.pickOne(
+      context,
+      title: 'Choisir un PDF',
+    );
     if (!mounted) return;
     if (path == null) return;
     setState(() {
       _path = path;
-      _name = path.split(RegExp(r'[/\\]')).last;
+      _name = fileNameOf(path);
     });
   }
 
   Future<void> _process() async {
     if (_path == null) return;
-    final text = _useCustom ? _customText.trim() : _presets[_selectedPreset].text;
+    final text = _useCustom
+        ? _customText.trim()
+        : _presets[_selectedPreset].text;
     if (text.isEmpty) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('Entrez un texte de tampon')));
+      showInfoSnack(context, 'Entrez un texte de tampon');
       return;
     }
     setState(() => _isProcessing = true);
     try {
       final color = _useCustom ? _customColor : _presets[_selectedPreset].color;
-      final pdfColor = PdfColor(
-        (color.r * 255.0).round().clamp(0, 255),
-        (color.g * 255.0).round().clamp(0, 255),
-        (color.b * 255.0).round().clamp(0, 255),
+      final firstOnly = _pages == 'first';
+
+      // Délégué à `PdfToolsService.addStamp` (audit dup v1.12) — auparavant
+      // `_stampIsolate` quasi-identique à `_watermarkIsolate` était
+      // dupliqué inline ici. Le service garantit aussi l'écriture
+      // atomique tmp+rename + try/finally dispose Syncfusion.
+      final outPath = await PdfToolsService().addStamp(
+        _path!,
+        text,
+        opacity: _opacity,
+        color: color,
+        firstOnly: firstOnly,
       );
-
-      final bytes = await File(_path!).readAsBytes();
-      final doc = PdfDocument(inputBytes: bytes);
-      final font = PdfStandardFont(
-          PdfFontFamily.helvetica, 54, style: PdfFontStyle.bold);
-
-      final pageCount = _pages == 'first' ? 1 : doc.pages.count;
-      for (int i = 0; i < pageCount; i++) {
-        final page = doc.pages[i];
-        final w = page.getClientSize().width;
-        final h = page.getClientSize().height;
-        page.graphics.save();
-        page.graphics.setTransparency(_opacity);
-        page.graphics.translateTransform(w / 2, h / 2);
-        page.graphics.rotateTransform(-45 * math.pi / 180);
-        page.graphics.drawString(
-          text, font,
-          brush: PdfSolidBrush(pdfColor),
-          bounds: Rect.fromLTWH(-220, -35, 440, 70),
-          format: PdfStringFormat(alignment: PdfTextAlignment.center,
-              lineAlignment: PdfVerticalAlignment.middle),
-        );
-        page.graphics.restore();
-      }
-
-      final dir = await getApplicationDocumentsDirectory();
-      final ts  = DateTime.now().millisecondsSinceEpoch;
-      final outPath = '${dir.path}/tampon_$ts.pdf';
-      await File(outPath).writeAsBytes(await doc.save());
-      doc.dispose();
 
       if (!mounted) return;
       setState(() => _isProcessing = false);
-      showResultSheet(context,
-          outputPath: outPath, operationLabel: 'Tampon appliqué');
+      unawaited(
+        showResultSheet(
+          context,
+          outputPath: outPath,
+          operationLabel: 'Tampon appliqué',
+        ),
+      );
     } catch (e) {
       if (!mounted) return;
       setState(() => _isProcessing = false);
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('Erreur : $e')));
+      showErrorSnack(context, e);
     }
   }
 
@@ -115,9 +103,10 @@ class _StampScreenState extends State<StampScreen> {
                 ? const Padding(
                     padding: EdgeInsets.all(14),
                     child: SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: CircularProgressIndicator(strokeWidth: 2)),
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
                   )
                 : TextButton(
                     onPressed: _process,
@@ -136,22 +125,23 @@ class _StampScreenState extends State<StampScreen> {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(Icons.approval_outlined,
-                size: 88,
-                color: Theme.of(context)
-                    .colorScheme
-                    .primary
-                    .withValues(alpha: 0.35)),
+            Icon(
+              Icons.approval_outlined,
+              size: 88,
+              color: Theme.of(
+                context,
+              ).colorScheme.primary.withValues(alpha: 0.35),
+            ),
             const SizedBox(height: 24),
-            Text('Tampon PDF',
-                style: Theme.of(context).textTheme.titleLarge),
+            Text('Tampon PDF', style: Theme.of(context).textTheme.titleLarge),
             const SizedBox(height: 8),
-            Text('Apposez CONFIDENTIEL, APPROUVÉ, COPIE… sur votre PDF',
-                style: Theme.of(context)
-                    .textTheme
-                    .bodyMedium
-                    ?.copyWith(color: Colors.grey),
-                textAlign: TextAlign.center),
+            Text(
+              'Apposez CONFIDENTIEL, APPROUVÉ, COPIE… sur votre PDF',
+              style: Theme.of(
+                context,
+              ).textTheme.bodyMedium?.copyWith(color: Colors.grey),
+              textAlign: TextAlign.center,
+            ),
             const SizedBox(height: 32),
             FilledButton.icon(
               onPressed: _pickFile,
@@ -170,7 +160,7 @@ class _StampScreenState extends State<StampScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _FileHeader(name: _name!, onChange: _pickFile),
+          PdfFileHeader(name: _name!, onChange: _pickFile),
           const SizedBox(height: 20),
 
           Text('Tampon', style: Theme.of(context).textTheme.titleSmall),
@@ -185,10 +175,13 @@ class _StampScreenState extends State<StampScreen> {
                 final p = _presets[i];
                 final selected = _selectedPreset == i;
                 return ChoiceChip(
-                  label: Text(p.text,
-                      style: TextStyle(
-                          color: selected ? Colors.white : p.color,
-                          fontWeight: FontWeight.w700)),
+                  label: Text(
+                    p.text,
+                    style: TextStyle(
+                      color: selected ? Colors.white : p.color,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
                   selected: selected,
                   selectedColor: p.color,
                   side: BorderSide(color: p.color),
@@ -229,7 +222,9 @@ class _StampScreenState extends State<StampScreen> {
           const SizedBox(height: 8),
           TextButton(
             onPressed: () => setState(() => _useCustom = !_useCustom),
-            child: Text(_useCustom ? '← Tampons prédéfinis' : 'Texte personnalisé →'),
+            child: Text(
+              _useCustom ? '← Tampons prédéfinis' : 'Texte personnalisé →',
+            ),
           ),
 
           const SizedBox(height: 16),
@@ -248,8 +243,10 @@ class _StampScreenState extends State<StampScreen> {
               ),
               SizedBox(
                 width: 44,
-                child: Text('${(_opacity * 100).toInt()}%',
-                    style: const TextStyle(fontSize: 12)),
+                child: Text(
+                  '${(_opacity * 100).toInt()}%',
+                  style: const TextStyle(fontSize: 12),
+                ),
               ),
             ],
           ),
@@ -259,7 +256,7 @@ class _StampScreenState extends State<StampScreen> {
           const SizedBox(height: 8),
           SegmentedButton<String>(
             segments: const [
-              ButtonSegment(value: 'all',   label: Text('Toutes les pages')),
+              ButtonSegment(value: 'all', label: Text('Toutes les pages')),
               ButtonSegment(value: 'first', label: Text('Première page')),
             ],
             selected: {_pages},
@@ -283,9 +280,14 @@ class _StampScreenState extends State<StampScreen> {
 
   Future<void> _pickColor() async {
     final colors = [
-      Colors.red[700]!, Colors.green[700]!, Colors.blue[700]!,
-      Colors.orange[700]!, Colors.purple[700]!, Colors.teal[700]!,
-      Colors.brown[700]!, Colors.black,
+      Colors.red[700]!,
+      Colors.green[700]!,
+      Colors.blue[700]!,
+      Colors.orange[700]!,
+      Colors.purple[700]!,
+      Colors.teal[700]!,
+      Colors.brown[700]!,
+      Colors.black,
     ];
     final picked = await showDialog<Color>(
       context: context,
@@ -294,17 +296,27 @@ class _StampScreenState extends State<StampScreen> {
         content: Wrap(
           spacing: 10,
           runSpacing: 10,
-          children: colors.map((c) => GestureDetector(
-            onTap: () => Navigator.pop(context, c),
-            child: Container(
-              width: 40, height: 40,
-              decoration: BoxDecoration(
-                  color: c, shape: BoxShape.circle,
-                  border: Border.all(
-                      color: c == _customColor ? Colors.white : Colors.transparent,
-                      width: 3)),
-            ),
-          )).toList(),
+          children: colors
+              .map(
+                (c) => GestureDetector(
+                  onTap: () => Navigator.pop(context, c),
+                  child: Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: c,
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: c == _customColor
+                            ? Colors.white
+                            : Colors.transparent,
+                        width: 3,
+                      ),
+                    ),
+                  ),
+                ),
+              )
+              .toList(),
         ),
       ),
     );
@@ -316,25 +328,4 @@ class _StampPreset {
   final String text;
   final Color color;
   const _StampPreset(this.text, this.color);
-}
-
-class _FileHeader extends StatelessWidget {
-  final String name;
-  final VoidCallback onChange;
-  const _FileHeader({required this.name, required this.onChange});
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: [
-        const Icon(Icons.picture_as_pdf, color: Colors.red),
-        const SizedBox(width: 10),
-        Expanded(
-            child: Text(name,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontWeight: FontWeight.w500))),
-        TextButton(onPressed: onChange, child: const Text('Changer')),
-      ],
-    );
-  }
 }

@@ -1,7 +1,13 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
-import 'package:share_plus/share_plus.dart';
+import 'package:files_tech_core/files_tech_core.dart';
 import '../../services/pdf_tools_service.dart';
+import '../../services/secure_window.dart';
+import '../../utils/snack_utils.dart';
+import '../../widgets/pdf_file_header.dart';
 import '../../widgets/pdf_picker_screen.dart';
+import '../../widgets/result_sheet.dart';
 
 class DecryptScreen extends StatefulWidget {
   const DecryptScreen({super.key});
@@ -10,7 +16,8 @@ class DecryptScreen extends StatefulWidget {
   State<DecryptScreen> createState() => _DecryptScreenState();
 }
 
-class _DecryptScreenState extends State<DecryptScreen> {
+class _DecryptScreenState extends State<DecryptScreen>
+    with WidgetsBindingObserver {
   String? _path;
   String? _name;
   final _passwordCtrl = TextEditingController();
@@ -18,18 +25,40 @@ class _DecryptScreenState extends State<DecryptScreen> {
   bool _isProcessing = false;
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    unawaited(SecureWindow.enable());
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    unawaited(SecureWindow.disable());
     _passwordCtrl.dispose();
     super.dispose();
   }
 
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Le PDF déchiffré est en clair sur disque : on purge dès que l'app passe
+    // en arrière-plan pour minimiser la fenêtre d'exposition.
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached) {
+      unawaited(PdfToolsService.purgeDecryptedCache());
+    }
+  }
+
   Future<void> _pickFile() async {
-    final path = await PdfPickerScreen.pickOne(context,
-        title: 'Choisir le PDF à déchiffrer');
+    final path = await PdfPickerScreen.pickOne(
+      context,
+      title: 'Choisir le PDF à déchiffrer',
+    );
     if (path == null) return;
+    if (!mounted) return;
     setState(() {
       _path = path;
-      _name = path.split(RegExp(r'[/\\]')).last;
+      _name = PathUtils.fileName(path);
       _passwordCtrl.clear();
     });
   }
@@ -40,62 +69,78 @@ class _DecryptScreenState extends State<DecryptScreen> {
 
     // Avertissement explicite : le fichier de sortie sera EN CLAIR et persistant
     // sur le téléphone — l'utilisateur doit en être conscient.
+    // U3 v1.12.4 — dialog destructif : `autofocus` sur Annuler (safe
+    // default Enter clavier physique / TalkBack), icône + bouton confirme
+    // en `cs.error` plutôt que `Colors.amber` (daltonien + dark mode).
     final go = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        icon: const Icon(Icons.warning_amber_rounded,
-            color: Colors.amber, size: 36),
-        title: const Text('Le PDF déchiffré sera en clair'),
-        content: const Text(
-          'Le fichier de sortie ne sera plus protégé par mot de passe. '
-          'Il sera enregistré dans le stockage de l\'app et restera accessible '
-          'jusqu\'à ce que vous le supprimiez.\n\n'
-          'Pensez à le supprimer après usage si le contenu est sensible.',
-          style: TextStyle(fontSize: 12),
-        ),
-        actions: [
-          TextButton(
+      builder: (ctx) {
+        final cs = Theme.of(ctx).colorScheme;
+        return AlertDialog(
+          icon: Icon(Icons.warning_amber_rounded, color: cs.error, size: 36),
+          title: const Text('Le PDF déchiffré sera en clair'),
+          content: const Text(
+            'Le fichier de sortie ne sera plus protégé par mot de passe. '
+            'Il sera enregistré dans le stockage de l\'app et restera accessible '
+            'jusqu\'à ce que vous le supprimiez.\n\n'
+            'Pensez à le supprimer après usage si le contenu est sensible.',
+            style: TextStyle(fontSize: 12),
+          ),
+          actions: [
+            TextButton(
+              autofocus: true,
               onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Annuler')),
-          FilledButton(
+              child: const Text('Annuler'),
+            ),
+            FilledButton.tonal(
+              style: FilledButton.styleFrom(
+                backgroundColor: cs.errorContainer,
+                foregroundColor: cs.onErrorContainer,
+              ),
               onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('J\'ai compris')),
-        ],
-      ),
+              child: const Text('J\'ai compris'),
+            ),
+          ],
+        );
+      },
     );
     if (go != true || !mounted) return;
 
     setState(() => _isProcessing = true);
     try {
-      final outPath = await PdfToolsService()
-          .decryptPdf(_path!, _passwordCtrl.text);
+      final outPath = await PdfToolsService().decryptPdf(
+        _path!,
+        _passwordCtrl.text,
+      );
 
       if (!mounted) return;
-      setState(() => _isProcessing = false);
-      messenger.showSnackBar(SnackBar(
-        content: const Text('PDF déchiffré avec succès'),
-        action: SnackBarAction(
-          label: 'Partager',
-          onPressed: () => Share.shareXFiles([XFile(outPath)]),
-        ),
-      ));
+      // `_passwordCtrl.clear()` n'est pas du state Flutter — pas dans setState.
+      _passwordCtrl.clear();
       setState(() {
+        _isProcessing = false;
         _path = null;
         _name = null;
-        _passwordCtrl.clear();
       });
+      // G15 v1.12.3 — remplace SnackBarAction "Partager" qui pointait vers
+      // `decrypted/` purgé au lifecycle (F2 v1.12.2) → tap "Partager" après
+      // backgrounding produisait une erreur silencieuse share_plus.
+      // showResultSheet expose le partage immédiatement (modal), tant que le
+      // fichier existe encore : « Partager » passe par share_plus (qui copie
+      // dans son propre cache) et les cibles cloud par FileProvider sur le
+      // chemin `decrypted/` — aucune copie intermédiaire côté PdfToolsService.
+      await showResultSheet(
+        context,
+        outputPath: outPath,
+        operationLabel: 'PDF déchiffré avec succès',
+      );
     } on PdfValidationException catch (e) {
       if (!mounted) return;
       setState(() => _isProcessing = false);
-      messenger.showSnackBar(SnackBar(content: Text(e.message)));
+      messenger.showInfoSnack(e.message);
     } catch (_) {
       if (!mounted) return;
       setState(() => _isProcessing = false);
-      messenger.showSnackBar(
-        const SnackBar(
-          content: Text('Mot de passe incorrect ou PDF non chiffré'),
-        ),
-      );
+      messenger.showInfoSnack('Mot de passe incorrect ou PDF non chiffré');
     }
   }
 
@@ -110,78 +155,60 @@ class _DecryptScreenState extends State<DecryptScreen> {
           children: [
             // Illustration + description
             Center(
-              child: Icon(Icons.lock_open_outlined,
-                  size: 72,
-                  color: Theme.of(context)
-                      .colorScheme
-                      .primary
-                      .withValues(alpha: 0.5)),
+              child: Icon(
+                Icons.lock_open_outlined,
+                size: 72,
+                color: Theme.of(
+                  context,
+                ).colorScheme.primary.withValues(alpha: 0.5),
+              ),
             ),
             const SizedBox(height: 12),
             Center(
               child: Text(
                 'Retirez le mot de passe d\'un PDF protégé\n(vous devez connaître le mot de passe)',
-                style: Theme.of(context)
-                    .textTheme
-                    .bodySmall
-                    ?.copyWith(color: Colors.grey),
+                style: Theme.of(
+                  context,
+                ).textTheme.bodySmall?.copyWith(color: Colors.grey),
                 textAlign: TextAlign.center,
               ),
             ),
             const SizedBox(height: 32),
 
             // Fichier
-            Text('Fichier PDF',
-                style: Theme.of(context).textTheme.titleSmall),
+            Text('Fichier PDF', style: Theme.of(context).textTheme.titleSmall),
             const SizedBox(height: 8),
-            _path == null
-                ? SizedBox(
-                    width: double.infinity,
-                    child: OutlinedButton.icon(
-                      onPressed: _pickFile,
-                      icon: const Icon(Icons.folder_open),
-                      label: const Text('Choisir un PDF'),
-                      style: OutlinedButton.styleFrom(
-                          minimumSize: const Size(0, 48)),
-                    ),
-                  )
-                : ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: Container(
-                      width: 40,
-                      height: 40,
-                      decoration: BoxDecoration(
-                        color: Colors.red.withValues(alpha: 0.1),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: const Icon(Icons.picture_as_pdf,
-                          color: Colors.red, size: 22),
-                    ),
-                    title: Text(_name!,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 13)),
-                    trailing: TextButton(
-                        onPressed: _pickFile,
-                        child: const Text('Changer')),
-                  ),
+            PdfFilePickerCard(
+              fileName: _name,
+              onPick: _pickFile,
+              pickLabel: _path == null ? 'Choisir' : 'Changer',
+              emptyLabel: 'Choisir un PDF',
+            ),
             const SizedBox(height: 24),
 
             // Mot de passe
-            Text('Mot de passe actuel',
-                style: Theme.of(context).textTheme.titleSmall),
+            Text(
+              'Mot de passe actuel',
+              style: Theme.of(context).textTheme.titleSmall,
+            ),
             const SizedBox(height: 8),
             TextField(
               controller: _passwordCtrl,
               obscureText: _obscure,
               enableSuggestions: false,
               autocorrect: false,
+              // U4 v1.12.4 — anti Autofill + anti copy clipboard masqué.
+              autofillHints: const <String>[],
+              enableInteractiveSelection: !_obscure,
               keyboardType: TextInputType.visiblePassword,
               decoration: InputDecoration(
                 hintText: 'Entrez le mot de passe du PDF',
                 prefixIcon: const Icon(Icons.key_outlined),
                 suffixIcon: IconButton(
+                  tooltip: 'Afficher / masquer',
                   icon: Icon(
-                      _obscure ? Icons.visibility : Icons.visibility_off),
+                    _obscure ? Icons.visibility : Icons.visibility_off,
+                  ),
                   onPressed: () => setState(() => _obscure = !_obscure),
                 ),
                 border: const OutlineInputBorder(),
@@ -193,19 +220,21 @@ class _DecryptScreenState extends State<DecryptScreen> {
             SizedBox(
               width: double.infinity,
               child: FilledButton.icon(
-                onPressed:
-                    (_path != null && !_isProcessing) ? _decrypt : null,
+                onPressed: (_path != null && !_isProcessing) ? _decrypt : null,
                 icon: _isProcessing
                     ? const SizedBox(
                         width: 16,
                         height: 16,
                         child: CircularProgressIndicator(
-                            strokeWidth: 2, color: Colors.white))
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
                     : const Icon(Icons.lock_open_outlined),
                 label: Text(
-                    _isProcessing ? 'Déchiffrement…' : 'Déchiffrer le PDF'),
-                style: FilledButton.styleFrom(
-                    minimumSize: const Size(0, 48)),
+                  _isProcessing ? 'Déchiffrement…' : 'Déchiffrer le PDF',
+                ),
+                style: FilledButton.styleFrom(minimumSize: const Size(0, 48)),
               ),
             ),
           ],

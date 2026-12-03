@@ -1,11 +1,16 @@
-import 'package:file_picker/file_picker.dart';
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:googleapis/drive/v3.dart' as drive;
 import 'package:path_provider/path_provider.dart';
 
 import '../../services/google_drive_service.dart';
+import '../../utils/saf_picker.dart';
+import '../../utils/snack_utils.dart';
 import 'package:files_tech_core/files_tech_core.dart';
-import '../pdf_viewer_screen.dart';
+import '../../services/secure_recent_files_service.dart';
+import '../../features/pdf_viewer/pdf_viewer_screen.dart';
 
 class GoogleDriveScreen extends StatefulWidget {
   const GoogleDriveScreen({super.key});
@@ -16,7 +21,7 @@ class GoogleDriveScreen extends StatefulWidget {
 
 class _GoogleDriveScreenState extends State<GoogleDriveScreen> {
   final _service = GoogleDriveService();
-  final _recents = RecentFilesService();
+  final _recents = const SecureRecentFilesService();
 
   bool _checkingAuth = true;
   bool _signedIn = false;
@@ -34,10 +39,19 @@ class _GoogleDriveScreenState extends State<GoogleDriveScreen> {
     _checkSignIn();
   }
 
+  @override
+  void dispose() {
+    // Audit failles P1 : libère le client http persistant du service
+    // Drive (sinon socket keep-alive maintenu sur la durée du process).
+    _service.dispose();
+    super.dispose();
+  }
+
   Future<void> _checkSignIn() async {
     setState(() => _checkingAuth = true);
     try {
       final signedIn = await _service.isSignedIn();
+      if (!mounted) return;
       if (signedIn) {
         setState(() {
           _signedIn = true;
@@ -47,8 +61,9 @@ class _GoogleDriveScreenState extends State<GoogleDriveScreen> {
       } else {
         setState(() => _signedIn = false);
       }
-    } catch (_) {
-      setState(() => _signedIn = false);
+    } catch (e) {
+      if (kDebugMode) debugPrint('[GoogleDriveScreen._checkSignIn] $e');
+      if (mounted) setState(() => _signedIn = false);
     } finally {
       if (mounted) setState(() => _checkingAuth = false);
     }
@@ -58,6 +73,7 @@ class _GoogleDriveScreenState extends State<GoogleDriveScreen> {
     setState(() => _checkingAuth = true);
     try {
       final account = await _service.signIn();
+      if (!mounted) return;
       if (account == null) {
         setState(() => _checkingAuth = false);
         return;
@@ -69,15 +85,19 @@ class _GoogleDriveScreenState extends State<GoogleDriveScreen> {
       });
       await _loadFiles();
     } catch (e) {
+      if (kDebugMode) debugPrint('[GoogleDriveScreen._signIn] $e');
       if (!mounted) return;
       setState(() => _checkingAuth = false);
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('Erreur de connexion : $e')));
+      showErrorSnack(context, 'Erreur de connexion a Google Drive');
     }
   }
 
   Future<void> _signOut() async {
-    await _service.signOut();
+    // Audit failles P1 : `disconnect()` révoque AUSSI le refresh token
+    // côté Google (vs `signOut()` qui ne fait que vider le cache local
+    // et laisse l'app re-signer silencieusement).
+    await _service.disconnect();
+    if (!mounted) return;
     setState(() {
       _signedIn = false;
       _userEmail = null;
@@ -91,33 +111,32 @@ class _GoogleDriveScreenState extends State<GoogleDriveScreen> {
       final files = await _service.listPdfFiles();
       if (mounted) setState(() => _files = files);
     } catch (e) {
+      if (kDebugMode) debugPrint('[GoogleDriveScreen._loadFiles] $e');
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('Erreur chargement : $e')));
+      showErrorSnack(context, 'Erreur de chargement des fichiers Drive');
     } finally {
       if (mounted) setState(() => _loadingFiles = false);
     }
   }
 
   Future<void> _upload() async {
-    final result = await FilePicker.platform.pickFiles(
-      type: FileType.custom,
-      allowedExtensions: ['pdf'],
-    );
-    if (result?.files.single.path == null) return;
-    final path = result!.files.single.path!;
+    final path = await SafPicker.pickPdf();
+    if (path == null || !path.toLowerCase().endsWith('.pdf')) {
+      if (mounted) {
+        showInfoSnack(context, 'Veuillez sélectionner un fichier PDF');
+      }
+      return;
+    }
     setState(() => _uploading = true);
     try {
       await _service.uploadFile(path);
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Fichier envoyé sur Google Drive')),
-      );
+      showInfoSnack(context, 'Fichier envoyé sur Google Drive');
       await _loadFiles();
     } catch (e) {
+      if (kDebugMode) debugPrint('[GoogleDriveScreen._upload] $e');
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('Erreur upload : $e')));
+      showErrorSnack(context, 'Erreur d\'envoi sur Google Drive');
     } finally {
       if (mounted) setState(() => _uploading = false);
     }
@@ -127,40 +146,35 @@ class _GoogleDriveScreenState extends State<GoogleDriveScreen> {
     setState(() => _downloadingId = driveFile.id);
     try {
       final dir = await getApplicationDocumentsDirectory();
-      final localPath =
-          await _service.downloadFile(driveFile, dir.path);
+      final localPath = await _service.downloadFile(driveFile, dir.path);
       if (!mounted) return;
       final recentList = await _recents.load();
       await _recents.addOrUpdate(recentList, localPath);
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Téléchargement terminé')),
-      );
-      Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (_) => PdfViewerScreen(
-            path: localPath,
-            title: driveFile.name ?? 'document.pdf',
+      showInfoSnack(context, 'Téléchargement terminé');
+      unawaited(
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => PdfViewerScreen(
+              path: localPath,
+              title: driveFile.name ?? 'document.pdf',
+            ),
           ),
         ),
       );
     } catch (e) {
+      if (kDebugMode) debugPrint('[GoogleDriveScreen._download] $e');
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('Erreur téléchargement : $e')));
+      showErrorSnack(context, 'Erreur de telechargement depuis Google Drive');
     } finally {
       if (mounted) setState(() => _downloadingId = null);
     }
   }
 
   String _formatSize(String? sizeStr) {
-    if (sizeStr == null) return '';
-    final bytes = int.tryParse(sizeStr);
-    if (bytes == null) return '';
-    if (bytes < 1024) return '$bytes o';
-    if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} Ko';
-    return '${(bytes / (1024 * 1024)).toStringAsFixed(2)} Mo';
+    final n = int.tryParse(sizeStr ?? '') ?? 0;
+    return FormatUtils.bytes(n);
   }
 
   String _formatDate(DateTime? dt) {
@@ -175,9 +189,7 @@ class _GoogleDriveScreenState extends State<GoogleDriveScreen> {
   @override
   Widget build(BuildContext context) {
     if (_checkingAuth) {
-      return const Scaffold(
-        body: Center(child: CircularProgressIndicator()),
-      );
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
 
     if (!_signedIn) {
@@ -201,8 +213,8 @@ class _GoogleDriveScreenState extends State<GoogleDriveScreen> {
               Text(
                 'Google Drive',
                 style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                      fontWeight: FontWeight.bold,
-                    ),
+                  fontWeight: FontWeight.bold,
+                ),
               ),
               const SizedBox(height: 12),
               Text(
@@ -210,10 +222,9 @@ class _GoogleDriveScreenState extends State<GoogleDriveScreen> {
                 'téléchargez-les pour les consulter ou envoyez vos PDF locaux '
                 'vers le cloud.',
                 textAlign: TextAlign.center,
-                style: Theme.of(context)
-                    .textTheme
-                    .bodyMedium
-                    ?.copyWith(color: Colors.grey[600]),
+                style: Theme.of(
+                  context,
+                ).textTheme.bodyMedium?.copyWith(color: Colors.grey[600]),
               ),
               const SizedBox(height: 32),
               SizedBox(
@@ -229,9 +240,9 @@ class _GoogleDriveScreenState extends State<GoogleDriveScreen> {
                 'Nécessite une configuration Google Cloud (voir documentation)',
                 textAlign: TextAlign.center,
                 style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: Colors.grey[500],
-                      fontStyle: FontStyle.italic,
-                    ),
+                  color: Colors.grey[500],
+                  fontStyle: FontStyle.italic,
+                ),
               ),
             ],
           ),
@@ -276,52 +287,55 @@ class _GoogleDriveScreenState extends State<GoogleDriveScreen> {
                 width: 24,
                 height: 24,
                 child: CircularProgressIndicator(
-                    strokeWidth: 2, color: Colors.white),
+                  strokeWidth: 2,
+                  color: Colors.white,
+                ),
               )
             : const Icon(Icons.upload),
       ),
       body: _loadingFiles
           ? const Center(child: CircularProgressIndicator())
           : _files.isEmpty
-              ? _buildEmptyState()
-              : RefreshIndicator(
-                  onRefresh: _loadFiles,
-                  child: ListView.builder(
-                    itemCount: _files.length,
-                    itemBuilder: (context, index) {
-                      final file = _files[index];
-                      final isDownloading = _downloadingId == file.id;
-                      return ListTile(
-                        leading: const Icon(Icons.picture_as_pdf,
-                            color: Colors.red, size: 32),
-                        title: Text(
-                          file.name ?? 'Sans nom',
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        subtitle: Text(
-                          [
-                            _formatSize(file.size),
-                            _formatDate(file.modifiedTime),
-                          ]
-                              .where((s) => s.isNotEmpty)
-                              .join('  ·  '),
-                          style: const TextStyle(fontSize: 12),
-                        ),
-                        trailing: isDownloading
-                            ? const SizedBox(
-                                width: 24,
-                                height: 24,
-                                child: CircularProgressIndicator(strokeWidth: 2),
-                              )
-                            : IconButton(
-                                tooltip: 'Télécharger',
-                                icon: const Icon(Icons.download_outlined),
-                                onPressed: () => _download(file),
-                              ),
-                      );
-                    },
-                  ),
-                ),
+          ? _buildEmptyState()
+          : RefreshIndicator(
+              onRefresh: _loadFiles,
+              child: ListView.builder(
+                itemCount: _files.length,
+                itemBuilder: (context, index) {
+                  final file = _files[index];
+                  final isDownloading = _downloadingId == file.id;
+                  return ListTile(
+                    leading: const Icon(
+                      Icons.picture_as_pdf,
+                      color: Colors.red,
+                      size: 32,
+                    ),
+                    title: Text(
+                      file.name ?? 'Sans nom',
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    subtitle: Text(
+                      [
+                        _formatSize(file.size),
+                        _formatDate(file.modifiedTime),
+                      ].where((s) => s.isNotEmpty).join('  ·  '),
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                    trailing: isDownloading
+                        ? const SizedBox(
+                            width: 24,
+                            height: 24,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : IconButton(
+                            tooltip: 'Télécharger',
+                            icon: const Icon(Icons.download_outlined),
+                            onPressed: () => _download(file),
+                          ),
+                  );
+                },
+              ),
+            ),
     );
   }
 

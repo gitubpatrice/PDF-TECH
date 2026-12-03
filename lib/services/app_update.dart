@@ -1,10 +1,15 @@
-import 'package:files_tech_core/files_tech_core.dart';
+import 'secure_update_service.dart';
 
-/// Instance partagée de [UpdateService] configurée pour PDF Tech.
-/// La version doit rester synchronisée avec `pubspec.yaml` et
-/// `AboutScreen._version`.
-const appUpdateService = UpdateService(
+import '../core/app_info.dart';
+
+/// Instance partagee de [SecureUpdateService] configuree pour PDF Tech.
+///
+/// La version est lue depuis [AppInfo.version] (source unique de verite —
+/// alignee sur `pubspec.yaml`). Evite le drift constate en audit
+/// incoherences v1.11.2 ou la version etait dupliquee a 3 endroits
+/// (pubspec, about_screen, app_update).
+const appUpdateService = SecureUpdateService(
   owner: 'gitubpatrice',
   repo: 'PDF-TECH',
-  currentVersion: '1.8.0',
+  currentVersion: AppInfo.version,
 );

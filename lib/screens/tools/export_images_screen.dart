@@ -1,12 +1,17 @@
 import 'dart:io';
 import 'dart:async';
 import 'dart:typed_data';
-import 'dart:ui' as ui;
+import 'package:files_tech_core/files_tech_core.dart';
 import 'package:flutter/material.dart';
+import 'package:image/image.dart' as img;
 import 'package:path_provider/path_provider.dart';
-import 'package:pdfx/pdfx.dart' as pdfx;
+import 'package:pdfrx_engine/pdfrx_engine.dart' as pdfrx;
 import 'package:syncfusion_flutter_pdf/pdf.dart';
 import 'package:share_plus/share_plus.dart';
+import '../../services/pdf_tools_service.dart';
+import '../../utils/atomic_write.dart';
+import '../../utils/snack_utils.dart';
+import '../../widgets/pdf_file_header.dart';
 import '../../widgets/pdf_picker_screen.dart';
 
 class ExportImagesScreen extends StatefulWidget {
@@ -21,23 +26,40 @@ class _ExportImagesScreenState extends State<ExportImagesScreen> {
   String? _name;
   int _totalPages = 0;
   String _format = 'png'; // 'png' ou 'jpeg'
-  double _scale = 2.0;   // facteur de résolution (1x, 2x, 3x)
+  double _scale = 2.0; // facteur de résolution (1x, 2x, 3x)
   bool _isProcessing = false;
   int _processedPages = 0;
   List<String> _outputPaths = [];
   bool _isDone = false;
 
   Future<void> _pickFile() async {
-    final path = await PdfPickerScreen.pickOne(context, title: 'Choisir un PDF');
+    final path = await PdfPickerScreen.pickOne(
+      context,
+      title: 'Choisir un PDF',
+    );
     if (!mounted) return;
     if (path == null) return;
-    final bytes = await File(path).readAsBytes();
-    final doc = PdfDocument(inputBytes: bytes);
-    final count = doc.pages.count;
-    doc.dispose();
+    final int count;
+    try {
+      final bytes = await PdfToolsService.safeReadPdf(path);
+      // v1.12.5 (P2) — try/finally autour de doc.pages.count : si la
+      // lecture lève (PDF corrompu), doc.dispose() n'était jamais appelé
+      // → leak FD natif Syncfusion. Aligné sur le pattern P1.3 v1.12.4.
+      final doc = PdfDocument(inputBytes: bytes);
+      try {
+        count = doc.pages.count;
+      } finally {
+        doc.dispose();
+      }
+    } catch (e) {
+      if (!mounted) return;
+      showErrorSnack(context, e);
+      return;
+    }
+    if (!mounted) return;
     setState(() {
       _path = path;
-      _name = path.split(RegExp(r'[/\\]')).last;
+      _name = PathUtils.fileName(path);
       _totalPages = count;
       _outputPaths = [];
       _isDone = false;
@@ -54,73 +76,63 @@ class _ExportImagesScreenState extends State<ExportImagesScreen> {
       _isDone = false;
     });
     try {
-      final pdfDoc = await pdfx.PdfDocument.openFile(_path!);
-      final dir = await getApplicationDocumentsDirectory();
-      final ts = DateTime.now().millisecondsSinceEpoch;
-      final base = (_name ?? 'document').replaceAll('.pdf', '');
-      final outDir = Directory('${dir.path}/${base}_images_$ts');
-      await outDir.create(recursive: true);
+      final pdfDoc = await pdfrx.PdfDocument.openFile(_path!);
+      try {
+        final dir = await getApplicationDocumentsDirectory();
+        final ts = DateTime.now().millisecondsSinceEpoch;
+        final base = (_name ?? 'document').replaceAll('.pdf', '');
+        final outDir = Directory('${dir.path}/${base}_images_$ts');
+        await outDir.create(recursive: true);
 
-      final paths = <String>[];
+        final paths = <String>[];
 
-      for (int i = 1; i <= pdfDoc.pagesCount; i++) {
-        final page = await pdfDoc.getPage(i);
-        final pageImage = await page.render(
-          width: page.width * _scale,
-          height: page.height * _scale,
-          format: _format == 'png'
-              ? pdfx.PdfPageImageFormat.png
-              : pdfx.PdfPageImageFormat.jpeg,
-          backgroundColor: '#ffffff',
-        );
-        await page.close();
+        for (int i = 1; i <= pdfDoc.pages.length; i++) {
+          final page = pdfDoc.pages[i - 1];
+          // G13 v1.12.3 — clamp dimensions de sortie (1..6000) pour
+          // protéger contre les PDFs aux pages UserSpace pathologiques :
+          // une page 14400×14400 × scale=3 = 43200² ≈ 7 Go RAM.
+          final renderW = (page.width * _scale).toInt().clamp(1, 6000);
+          final renderH = (page.height * _scale).toInt().clamp(1, 6000);
+          final pageImage = await page.render(width: renderW, height: renderH);
 
-        if (pageImage?.bytes != null) {
-          Uint8List finalBytes;
-          if (_format == 'png') {
-            finalBytes = await _rawToPng(
-              pageImage!.bytes,
-              pageImage.width ?? (page.width * _scale).toInt(),
-              pageImage.height ?? (page.height * _scale).toInt(),
-            );
-          } else {
-            finalBytes = pageImage!.bytes;
+          if (pageImage != null) {
+            // P0 v1.13.2 — pdfrx_engine retourne un bitmap brut ; on encode
+            // en PNG ou JPEG via package:image (pas de format intégré).
+            final image = pageImage.createImageNF();
+            final Uint8List finalBytes;
+            if (_format == 'png') {
+              finalBytes = Uint8List.fromList(img.encodePng(image));
+            } else {
+              finalBytes = Uint8List.fromList(img.encodeJpg(image));
+            }
+            pageImage.dispose();
+            final pageNum = i.toString().padLeft(3, '0');
+            final outPath = '${outDir.path}/page_$pageNum.$_format';
+            await atomicWriteBytes(outPath, finalBytes);
+            paths.add(outPath);
           }
-          final pageNum = i.toString().padLeft(3, '0');
-          final outPath = '${outDir.path}/page_$pageNum.$_format';
-          await File(outPath).writeAsBytes(finalBytes);
-          paths.add(outPath);
+
+          if (mounted) setState(() => _processedPages = i);
+          // Yield au framework pour rafraîchir la barre de progression.
+          await Future<void>.delayed(Duration.zero);
         }
 
-        if (mounted) setState(() => _processedPages = i);
+        if (!mounted) return;
+        setState(() {
+          _outputPaths = paths;
+          _isDone = true;
+          _isProcessing = false;
+        });
+      } finally {
+        // G12 v1.12.3 — dispose pdfDoc DANS finally (avant : leak FD si render
+        // ou atomicWrite throw au milieu de la boucle).
+        await pdfDoc.dispose();
       }
-
-      await pdfDoc.close();
-
-      if (!mounted) return;
-      setState(() {
-        _outputPaths = paths;
-        _isDone = true;
-        _isProcessing = false;
-      });
     } catch (e) {
       if (!mounted) return;
       setState(() => _isProcessing = false);
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('Erreur : $e')));
+      showErrorSnack(context, e);
     }
-  }
-
-  Future<Uint8List> _rawToPng(Uint8List rawBytes, int width, int height) async {
-    final completer = Completer<ui.Image>();
-    ui.decodeImageFromPixels(
-      rawBytes, width, height,
-      ui.PixelFormat.rgba8888,
-      completer.complete,
-    );
-    final uiImage = await completer.future;
-    final byteData = await uiImage.toByteData(format: ui.ImageByteFormat.png);
-    return byteData!.buffer.asUint8List();
   }
 
   Future<void> _shareAll() async {
@@ -156,22 +168,26 @@ class _ExportImagesScreenState extends State<ExportImagesScreen> {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(Icons.image_outlined,
-                size: 88,
-                color: Theme.of(context)
-                    .colorScheme
-                    .primary
-                    .withValues(alpha: 0.35)),
+            Icon(
+              Icons.image_outlined,
+              size: 88,
+              color: Theme.of(
+                context,
+              ).colorScheme.primary.withValues(alpha: 0.35),
+            ),
             const SizedBox(height: 24),
-            Text('Exporter en images',
-                style: Theme.of(context).textTheme.titleLarge),
+            Text(
+              'Exporter en images',
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
             const SizedBox(height: 8),
-            Text('Convertissez chaque page du PDF en image PNG ou JPEG',
-                style: Theme.of(context)
-                    .textTheme
-                    .bodyMedium
-                    ?.copyWith(color: Colors.grey),
-                textAlign: TextAlign.center),
+            Text(
+              'Convertissez chaque page du PDF en image PNG ou JPEG',
+              style: Theme.of(
+                context,
+              ).textTheme.bodyMedium?.copyWith(color: Colors.grey),
+              textAlign: TextAlign.center,
+            ),
             const SizedBox(height: 32),
             FilledButton.icon(
               onPressed: _pickFile,
@@ -187,8 +203,13 @@ class _ExportImagesScreenState extends State<ExportImagesScreen> {
   Widget _buildContent() {
     return Column(
       children: [
-        _FileHeader(
-            name: _name!, onChange: _isProcessing ? null : _pickFile),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          child: PdfFileHeader(
+            name: _name!,
+            onChange: _isProcessing ? null : _pickFile,
+          ),
+        ),
         const Divider(height: 1),
         if (_isProcessing)
           _buildProgress()
@@ -207,16 +228,25 @@ class _ExportImagesScreenState extends State<ExportImagesScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('$_totalPages page${_totalPages > 1 ? 's' : ''}',
-                style: const TextStyle(color: Colors.grey, fontSize: 13)),
+            Text(
+              '$_totalPages page${_totalPages > 1 ? 's' : ''}',
+              style: const TextStyle(color: Colors.grey, fontSize: 13),
+            ),
             const SizedBox(height: 24),
-            Text('Format',
-                style: Theme.of(context).textTheme.titleSmall),
+            Text('Format', style: Theme.of(context).textTheme.titleSmall),
             const SizedBox(height: 8),
             SegmentedButton<String>(
               segments: const [
-                ButtonSegment(value: 'png', label: Text('PNG'), icon: Icon(Icons.image)),
-                ButtonSegment(value: 'jpeg', label: Text('JPEG'), icon: Icon(Icons.photo)),
+                ButtonSegment(
+                  value: 'png',
+                  label: Text('PNG'),
+                  icon: Icon(Icons.image),
+                ),
+                ButtonSegment(
+                  value: 'jpeg',
+                  label: Text('JPEG'),
+                  icon: Icon(Icons.photo),
+                ),
               ],
               selected: {_format},
               onSelectionChanged: (s) => setState(() => _format = s.first),
@@ -229,8 +259,7 @@ class _ExportImagesScreenState extends State<ExportImagesScreen> {
               style: const TextStyle(fontSize: 12, color: Colors.grey),
             ),
             const SizedBox(height: 24),
-            Text('Résolution',
-                style: Theme.of(context).textTheme.titleSmall),
+            Text('Résolution', style: Theme.of(context).textTheme.titleSmall),
             const SizedBox(height: 4),
             Row(
               children: [
@@ -246,8 +275,10 @@ class _ExportImagesScreenState extends State<ExportImagesScreen> {
                 ),
                 SizedBox(
                   width: 36,
-                  child: Text('${_scale.toInt()}x',
-                      style: const TextStyle(fontWeight: FontWeight.w600)),
+                  child: Text(
+                    '${_scale.toInt()}x',
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
                 ),
               ],
             ),
@@ -255,10 +286,10 @@ class _ExportImagesScreenState extends State<ExportImagesScreen> {
               _scale == 1.0
                   ? 'Basse (72 dpi)'
                   : _scale == 2.0
-                      ? 'Standard (144 dpi) — recommandé'
-                      : _scale == 3.0
-                          ? 'Haute (216 dpi)'
-                          : 'Très haute (288 dpi)',
+                  ? 'Standard (144 dpi) — recommandé'
+                  : _scale == 3.0
+                  ? 'Haute (216 dpi)'
+                  : 'Très haute (288 dpi)',
               style: const TextStyle(fontSize: 12, color: Colors.grey),
             ),
             const SizedBox(height: 40),
@@ -287,11 +318,15 @@ class _ExportImagesScreenState extends State<ExportImagesScreen> {
             children: [
               const CircularProgressIndicator(),
               const SizedBox(height: 24),
-              const Text('Export en cours…',
-                  style: TextStyle(fontWeight: FontWeight.w500, fontSize: 16)),
+              const Text(
+                'Export en cours…',
+                style: TextStyle(fontWeight: FontWeight.w500, fontSize: 16),
+              ),
               const SizedBox(height: 12),
-              Text('Page $_processedPages / $_totalPages',
-                  style: const TextStyle(color: Colors.grey)),
+              Text(
+                'Page $_processedPages / $_totalPages',
+                style: const TextStyle(color: Colors.grey),
+              ),
               const SizedBox(height: 8),
               LinearProgressIndicator(
                 value: _totalPages > 0 ? _processedPages / _totalPages : null,
@@ -317,7 +352,9 @@ class _ExportImagesScreenState extends State<ExportImagesScreen> {
                   child: Text(
                     '${_outputPaths.length} image${_outputPaths.length > 1 ? 's' : ''} exportée${_outputPaths.length > 1 ? 's' : ''} · ${_format.toUpperCase()}',
                     style: TextStyle(
-                        color: Colors.green[700], fontWeight: FontWeight.w500),
+                      color: Colors.green[700],
+                      fontWeight: FontWeight.w500,
+                    ),
                   ),
                 ),
                 TextButton.icon(
@@ -341,27 +378,35 @@ class _ExportImagesScreenState extends State<ExportImagesScreen> {
               itemCount: _outputPaths.length,
               itemBuilder: (_, i) {
                 return GestureDetector(
-                  onTap: () => Share.shareXFiles(
-                    [XFile(_outputPaths[i])],
-                    subject: 'Page ${i + 1}',
-                  ),
+                  onTap: () => Share.shareXFiles([
+                    XFile(_outputPaths[i]),
+                  ], subject: 'Page ${i + 1}'),
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(6),
                     child: Stack(
                       fit: StackFit.expand,
                       children: [
-                        Image.file(File(_outputPaths[i]),
-                            fit: BoxFit.cover),
+                        Image.file(
+                          File(_outputPaths[i]),
+                          fit: BoxFit.cover,
+                          cacheWidth: 240,
+                        ),
                         Positioned(
-                          bottom: 0, left: 0, right: 0,
+                          bottom: 0,
+                          left: 0,
+                          right: 0,
                           child: Container(
                             padding: const EdgeInsets.symmetric(
-                                vertical: 4, horizontal: 6),
+                              vertical: 4,
+                              horizontal: 6,
+                            ),
                             color: Colors.black54,
                             child: Text(
                               'Page ${i + 1}',
                               style: const TextStyle(
-                                  color: Colors.white, fontSize: 11),
+                                color: Colors.white,
+                                fontSize: 11,
+                              ),
                               textAlign: TextAlign.center,
                             ),
                           ),
@@ -373,31 +418,6 @@ class _ExportImagesScreenState extends State<ExportImagesScreen> {
               },
             ),
           ),
-        ],
-      ),
-    );
-  }
-}
-
-class _FileHeader extends StatelessWidget {
-  final String name;
-  final VoidCallback? onChange;
-  const _FileHeader({required this.name, this.onChange});
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-      child: Row(
-        children: [
-          const Icon(Icons.picture_as_pdf, color: Colors.red),
-          const SizedBox(width: 10),
-          Expanded(
-              child: Text(name,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontWeight: FontWeight.w500))),
-          if (onChange != null)
-            TextButton(onPressed: onChange, child: const Text('Changer')),
         ],
       ),
     );

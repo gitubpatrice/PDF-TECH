@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'fix/**', 'feat/**']
   pull_request:
     branches: [main]
 
@@ -34,6 +34,10 @@ jobs:
         uses: subosito/flutter-action@v2
         with:
           channel: stable
+          # Pinned, same version as release.yml. An unpinned "stable" moved to 3.50.1 on 2026-12-03,
+          # which requires Gradle >= 9.3.1, and every build broke. 3.47.9 built release 1.13.7.
+          # Move it on purpose, together with the Android toolchain (Gradle, AGP, Kotlin).
+          flutter-version: 3.47.9
           cache: true
 
       - name: Flutter version
