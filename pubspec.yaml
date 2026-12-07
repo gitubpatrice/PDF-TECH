@@ -50,7 +50,7 @@ dependencies:
 
   # Google Drive
   google_sign_in: ^6.2.1
-  googleapis: ^13.2.0
+  googleapis: ^19.0.0
   http: ^1.2.0
 
   # Formatage des dates
