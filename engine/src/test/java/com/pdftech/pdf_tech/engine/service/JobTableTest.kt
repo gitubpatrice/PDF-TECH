@@ -1,82 +1,59 @@
 package com.pdftech.pdf_tech.engine.service
 
 import com.google.common.truth.Truth.assertThat
-import com.pdftech.pdf_tech.engine.service.JobTable.Admission
 import org.junit.jupiter.api.Test
 
 class JobTableTest {
-    private val table = JobTable(maxMarks = 2)
+    private val table = JobTable()
 
     private class FakeJob(override val id: Long) : JobTable.Entry {
-        var cancelled = false
+        var cancels = 0
 
         override fun cancel() {
-            cancelled = true
+            cancels++
         }
     }
 
     @Test
-    fun `a job is admitted, and cancelling it raises its flag`() {
+    fun `a job is admitted, and cancelling it cancels it`() {
         val job = FakeJob(1)
 
-        assertThat(table.admit(job)).isEqualTo(Admission.ADMITTED)
+        assertThat(table.admit(job)).isTrue()
         table.cancel(1)
 
-        assertThat(job.cancelled).isTrue()
+        assertThat(job.cancels).isEqualTo(1)
     }
 
     @Test
-    fun `a cancel that arrives before its start stops the job from starting`() {
-        table.cancel(7)
+    fun `a second job under an admitted id is refused, and the first one stays`() {
+        val first = FakeJob(3)
+        table.admit(first)
 
-        assertThat(table.admit(FakeJob(7))).isEqualTo(Admission.CANCELLED_BEFORE)
-    }
-
-    @Test
-    fun `the mark of an early cancel is read once`() {
-        table.cancel(7)
-        table.admit(FakeJob(7))
-
-        assertThat(table.admit(FakeJob(7))).isEqualTo(Admission.ADMITTED)
-    }
-
-    @Test
-    fun `cancelling twice is cancelling once`() {
-        table.cancel(7)
-        table.cancel(7)
-
-        assertThat(table.admit(FakeJob(7))).isEqualTo(Admission.CANCELLED_BEFORE)
-        assertThat(table.admit(FakeJob(7))).isEqualTo(Admission.ADMITTED)
-    }
-
-    @Test
-    fun `a second job under a running id is refused`() {
-        table.admit(FakeJob(3))
-
-        assertThat(table.admit(FakeJob(3))).isEqualTo(Admission.DUPLICATE)
-    }
-
-    @Test
-    fun `marks never read are bounded, the oldest forgotten first`() {
-        table.cancel(1)
-        table.cancel(2)
+        assertThat(table.admit(FakeJob(3))).isFalse()
         table.cancel(3)
 
-        assertThat(table.admit(FakeJob(1))).isEqualTo(Admission.ADMITTED)
-        assertThat(table.admit(FakeJob(2))).isEqualTo(Admission.CANCELLED_BEFORE)
-        assertThat(table.admit(FakeJob(3))).isEqualTo(Admission.CANCELLED_BEFORE)
+        assertThat(first.cancels).isEqualTo(1)
     }
 
     @Test
-    fun `a finished job leaves only a mark to a late cancel`() {
+    fun `a cancel for an unknown id does nothing, and leaves no trace`() {
+        table.cancel(7)
+        val job = FakeJob(7)
+
+        assertThat(table.admit(job)).isTrue()
+        assertThat(job.cancels).isEqualTo(0)
+    }
+
+    @Test
+    fun `a finished job is out of reach of a late cancel, and its id free again`() {
         val job = FakeJob(4)
         table.admit(job)
         table.remove(job)
 
         table.cancel(4)
 
-        assertThat(job.cancelled).isFalse()
-        assertThat(table.admit(FakeJob(4))).isEqualTo(Admission.CANCELLED_BEFORE)
+        assertThat(job.cancels).isEqualTo(0)
+        assertThat(table.admit(FakeJob(4))).isTrue()
     }
 
     @Test
@@ -87,6 +64,20 @@ class JobTableTest {
 
         table.cancel(5)
 
-        assertThat(first.cancelled).isTrue()
+        assertThat(first.cancels).isEqualTo(1)
+    }
+
+    @Test
+    fun `a job that ends when cancelled leaves the table from within its cancel`() {
+        val job = object : JobTable.Entry {
+            override val id = 6L
+
+            override fun cancel() = table.remove(this)
+        }
+        table.admit(job)
+
+        table.cancel(6)
+
+        assertThat(table.admit(FakeJob(6))).isTrue()
     }
 }

@@ -11,9 +11,9 @@ interface IEngineService {
     int pid();
 
     // Admet la tâche et rend la main aussitôt ; la suite arrive à `listener`. Ne lève jamais : une tâche refusée
-    // l'est par `listener.finished`.
+    // l'est par `listener.finished`. Synchrone : le client n'annule qu'après son retour.
     void start(in JobRequest request, IInputSource inputs, IJobListener listener);
 
-    // Annule la tâche `id`, même si son `start` n'est pas encore arrivé ; idempotent.
+    // Annule la tâche `id` ; sans effet sur une tâche finie ou inconnue. Idempotent.
     oneway void cancel(long id);
 }

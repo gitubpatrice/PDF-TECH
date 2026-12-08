@@ -11,8 +11,9 @@ import kotlinx.parcelize.Parcelize
  * Ouvre, pour le moteur, les entrées d'une tâche : seule l'appli sait où elles vivent (`data.files`). Appelé sur un fil
  * du Binder, une entrée à la fois, au moment où l'outil la lit.
  *
- * Ne lève jamais : une exception levée là, sur un fil du Binder du processus principal, l'arrêterait. Ce qui ne s'ouvre
- * pas se dit par [InputOpening.Unavailable].
+ * Ne lève pas : ce qui ne s'ouvre pas se dit par [InputOpening.Unavailable], avec son motif. Une exception levée quand
+ * même devient `Unavailable(OPEN_FAILED)` à la frontière ([InputSource]) : laissée passer, Binder la journaliserait
+ * avec son message, où vit souvent le chemin du fichier (R-25).
  */
 public fun interface InputOpener {
     public fun open(input: InputRef): InputOpening
@@ -35,21 +36,46 @@ public sealed interface InputOpening : Parcelable {
 @Parcelize
 internal class InputReply(val opening: InputOpening) : Parcelable
 
-/** La source d'entrées d'une tâche, côté appli (§3) : le binder que `:pdf` appelle pour chaque entrée. */
+/**
+ * La source d'entrées d'une tâche, côté appli (§3) : le binder que `:pdf` appelle pour chaque entrée.
+ *
+ * `:pdf` en garde le proxy jusqu'à son prochain ramasse-miettes : la tâche finie ou abandonnée, [close] lâche
+ * l'ouvreur, et plus rien ne s'ouvre pour elle.
+ */
 internal class InputSource(
     private val inputs: List<InputRef>,
-    private val opener: InputOpener,
-) : IInputSource.Stub() {
+    opener: InputOpener,
+) : IInputSource.Stub(), AutoCloseable {
+    @Volatile
+    private var opener: InputOpener? = opener
+
     override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean =
         callerIsThisApp() && super.onTransact(code, data, reply, flags)
 
     /**
+     * [index] est celui d'une [InputRef] de la demande, pas sa place dans la liste : l'appli n'ouvre que ce que la
+     * demande nomme. Le reste est une erreur de programmation, et `IllegalArgumentException` repasse la frontière.
+     *
      * La souche écrit la réponse avec `PARCELABLE_WRITE_RETURN_VALUE`, que l'enveloppe passe au descripteur : il se
      * ferme une fois copié, et le processus principal n'en garde aucun.
      */
     override fun open(index: Int): InputReply {
-        // Une entrée hors de la demande est une erreur de programmation : IllegalArgumentException repasse la frontière.
-        val input = requireNotNull(inputs.getOrNull(index)) { "entrée $index hors de la demande" }
-        return InputReply(opener.open(input))
+        val input = InputRef(index)
+        require(input in inputs) { "entrée $index hors de la demande" }
+        val opening = opener?.openOrUnavailable(input) ?: InputOpening.Unavailable(InputProblem.ACCESS_LOST)
+        return InputReply(opening)
+    }
+
+    override fun close() {
+        opener = null
+    }
+
+    // TooGenericExceptionCaught : un ouvreur qui lève malgré son contrat, l'un des attrape-tout de R-22. Sur ce fil du
+    // Binder, l'exception serait journalisée avec son message, où vit souvent le chemin du fichier (R-25).
+    @Suppress("TooGenericExceptionCaught")
+    private fun InputOpener.openOrUnavailable(input: InputRef): InputOpening = try {
+        open(input)
+    } catch (expected: Exception) {
+        InputOpening.Unavailable(InputProblem.OPEN_FAILED)
     }
 }

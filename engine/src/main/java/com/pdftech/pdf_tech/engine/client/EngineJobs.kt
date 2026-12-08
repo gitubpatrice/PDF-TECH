@@ -11,7 +11,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
-import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.channelFlow
@@ -23,14 +23,14 @@ import kotlin.random.Random
 
 /**
  * Les tâches du moteur, côté appli (§3, §4). Chacune est un `Flow` froid : sa collecte démarre la tâche dans `:pdf`, en
- * reçoit la progression (regroupée : seule la dernière compte) puis l'issue, toujours le dernier événement ; une
- * collecte quittée avant la fin annule la tâche.
+ * reçoit la progression puis l'issue, toujours le dernier événement ; une collecte quittée avant la fin annule la tâche.
+ * Une collecte lente perd des progressions intermédiaires, jamais la dernière, ni l'issue qui la suit.
  *
  * Une tâche annulée qui ne rend pas la main dans [graceMillis] fait arrêter `:pdf` : c'est la seule issue face à un
  * appel natif bloqué (chien de garde, R-10). Il vit dans [scope], la portée de l'appli : il survit à l'écran quitté.
  *
- * Le lien avec `:pdf` reste établi jusqu'à [close] ; quand le délier faute de travail se décidera avec le squelette de
- * l'appli (§18, étape 3).
+ * Le lien avec `:pdf` reste établi jusqu'à [close], après quoi aucune tâche ne se lance plus ; quand le délier faute de
+ * travail se décidera avec le squelette de l'appli (§18, étape 3).
  */
 internal class EngineJobs(
     private val context: Context,
@@ -42,6 +42,7 @@ internal class EngineJobs(
     // Un point de départ au hasard : un `:pdf` qui survivrait au processus principal ne confond pas deux tâches.
     private val ids = AtomicLong(Random.nextLong())
     private var connection: EngineConnection? = null
+    private var closed = false
 
     fun <V : ToolValue> run(request: ToolRequest<V>, inputs: InputOpener): Flow<JobEvent<V>> = channelFlow {
         val id = ids.incrementAndGet()
@@ -51,47 +52,75 @@ internal class EngineJobs(
             onProgress = { done, total -> trySend(JobEvent.Progress(done, total)) },
             onFinished = { end.complete(it) },
         )
+        val source = InputSource(request.inputs, inputs)
         val engineStopped = link.whenStopped { end.complete(JobEnd.Failed(Failure.EngineStopped)) }
         var started = false
         try {
-            val engine = link.ready()
-            if (engine == null) {
-                end.complete(JobEnd.Failed(Failure.EngineStopped))
-            } else {
-                try {
-                    engine.start(JobRequest(id, request), InputSource(request.inputs, inputs), listener)
-                    started = true
-                } catch (expected: RemoteException) {
-                    end.complete(JobEnd.Failed(Failure.EngineStopped))
-                }
-            }
+            started = start(link, JobRequest(id, request), source, listener)
+            if (!started) end.complete(JobEnd.Failed(Failure.EngineStopped))
             val result = end.await()
-            // Le tas de `:pdf` est épuisé : son état n'est plus sûr. Le client l'arrête, l'issue déjà reçue (§3).
-            if (result == JobEnd.Failed(Failure.OutOfMemory)) link.kill()
+            listener.muteProgress()
+            if (result.exhaustsEngine) link.kill()
             send(JobEvent.Finished(result.toOutcome(request)))
         } finally {
             engineStopped.dispose()
+            listener.muteProgress()
+            source.close()
             if (started && !end.isCompleted) abandon(link, id, end)
         }
-    }.buffer(Channel.CONFLATED).flowOn(io)
+    }.buffer(LAST_PROGRESS_AND_OUTCOME, BufferOverflow.DROP_OLDEST).flowOn(io)
 
     override fun close() {
-        synchronized(this) { connection }?.close()
+        synchronized(this) {
+            closed = true
+            connection
+        }?.close()
     }
 
-    /** Le lien courant, ou un neuf si `:pdf` s'est arrêté sous l'ancien. */
-    @Synchronized
-    private fun connection(): EngineConnection =
-        connection?.takeUnless { it.stopped } ?: EngineConnection(context, service).also { connection = it }
+    /**
+     * Le lien courant, ou un neuf si `:pdf` s'est arrêté sous l'ancien. Un `:pdf` que le client vient d'arrêter est
+     * attendu mort d'abord ([EngineConnection.settleKill]).
+     */
+    private suspend fun connection(): EngineConnection {
+        synchronized(this) {
+            check(!closed) { "tâche lancée après la fermeture du client" }
+            connection
+        }?.settleKill()
+        return synchronized(this) {
+            connection?.takeUnless { it.stopped } ?: EngineConnection(context, service).also { connection = it }
+        }
+    }
+
+    /** Confie la tâche à `:pdf` ; faux s'il est arrêté, ou s'arrête avant de l'avoir admise. */
+    private suspend fun start(
+        link: EngineConnection,
+        request: JobRequest,
+        source: InputSource,
+        listener: JobListener,
+    ): Boolean {
+        val engine = link.ready() ?: return false
+        return try {
+            engine.start(request, source, listener)
+            true
+        } catch (expected: RemoteException) {
+            false
+        }
+    }
 
     /**
      * La collecte a cessé avant la fin : `:pdf` est prié d'arrêter la tâche, qui finira en `Cancelled` à son prochain
-     * `checkpoint()`. Si elle ne finit pas dans le délai de grâce, `:pdf` est arrêté.
+     * `checkpoint()`. Si elle ne finit pas dans le délai de grâce, ou finit sur un tas épuisé, `:pdf` est arrêté.
      */
     private fun abandon(link: EngineConnection, id: Long, end: Deferred<JobEnd>) {
         link.cancel(id)
         scope.launch {
-            if (withTimeoutOrNull(graceMillis) { end.await() } == null) link.kill()
+            val result = withTimeoutOrNull(graceMillis) { end.await() }
+            if (result == null || result.exhaustsEngine) link.kill()
         }
+    }
+
+    private companion object {
+        /** La dernière progression et l'issue : le tampon perd les plus vieilles progressions, jamais ces deux-là. */
+        const val LAST_PROGRESS_AND_OUTCOME = 2
     }
 }

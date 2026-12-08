@@ -1,6 +1,7 @@
 package com.pdftech.pdf_tech.engine.service
 
 import com.pdftech.pdf_tech.engine.client.JobEnd
+import com.pdftech.pdf_tech.engine.client.exhaustsEngine
 import com.pdftech.pdf_tech.engine.contract.Failure
 import com.pdftech.pdf_tech.engine.contract.Outcome
 import com.pdftech.pdf_tech.engine.contract.ToolRequest
@@ -8,6 +9,7 @@ import com.pdftech.pdf_tech.engine.contract.ToolValue
 import com.pdftech.pdf_tech.engine.job.InputUnavailableException
 import com.pdftech.pdf_tech.engine.job.JobCancelledException
 import com.pdftech.pdf_tech.engine.job.JobScope
+import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
 /** Donne chaque demande à son outil : un `when` exhaustif, sans branche `else` (R-07). */
@@ -16,18 +18,21 @@ internal fun interface ToolDispatcher {
 }
 
 /**
- * La voie « outil » (§3) : une tâche à la fois, sur un fil à elle, pour que deux outils lourds ne se disputent pas le
- * tas d'un processus borné.
+ * La voie « outil » (§3) : une tâche à la fois, sur un fil unique dans le processus, pour que deux outils lourds ne se
+ * disputent pas le tas d'un processus borné.
  */
-internal class ToolLane(private val dispatcher: ToolDispatcher, private val table: JobTable) {
-    private val thread = Executors.newSingleThreadExecutor { Thread(it, "pdf-tool") }
-
+internal class ToolLane(private val dispatcher: ToolDispatcher) {
     fun submit(job: RunningJob) = thread.execute {
-        val end = if (job.isCancelled) JobEnd.Cancelled else execute(job)
-        table.remove(job)
-        // Une bibliothèque qui aurait avalé l'annulation n'en fait pas une tâche finie : personne n'attend sa valeur.
-        job.finish(if (job.isCancelled) JobEnd.Cancelled else end)
+        // Annulée pendant qu'elle attendait, elle est déjà finie (RunningJob.cancel).
+        if (job.begin()) job.finish(settle(job, if (job.isCancelled) JobEnd.Cancelled else execute(job)))
     }
+
+    /**
+     * Une tâche annulée finit en `Cancelled`, même si une bibliothèque a avalé l'annulation : personne n'attend sa
+     * valeur. Sauf sur un tas épuisé, que le client doit apprendre pour arrêter `:pdf` (§3).
+     */
+    private fun settle(job: RunningJob, end: JobEnd): JobEnd =
+        if (job.isCancelled && !end.exhaustsEngine) JobEnd.Cancelled else end
 
     /**
      * L'issue de [job] : ce que rend l'outil, ou ce qu'il a levé changé en issue. C'est le premier attrape-tout de la
@@ -53,5 +58,13 @@ internal class ToolLane(private val dispatcher: ToolDispatcher, private val tabl
         JobEnd.Failed(Failure.Internal)
     } catch (expected: Exception) {
         JobEnd.Failed(Failure.Internal)
+    }
+
+    private companion object {
+        /**
+         * Un fil pour tout le processus, quel que soit le nombre de voies : Android recrée le `Service`, et son binder,
+         * à chaque liaison qui suit une déliaison, alors que `:pdf` peut encore exécuter une tâche de l'ancien.
+         */
+        val thread: ExecutorService = Executors.newSingleThreadExecutor { Thread(it, "pdf-tool") }
     }
 }

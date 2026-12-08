@@ -25,6 +25,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 internal class EngineConnection(context: Context, component: ComponentName) : AutoCloseable {
     private val app = context.applicationContext
     private val connected = CompletableDeferred<IEngineService?>()
+    private val gone = CompletableDeferred<Unit>()
     private val unbound = AtomicBoolean(false)
     private val lost = AtomicBoolean(false)
     private val stopListeners = CopyOnWriteArrayList<() -> Unit>()
@@ -34,6 +35,9 @@ internal class EngineConnection(context: Context, component: ComponentName) : Au
 
     @Volatile
     private var pid = 0
+
+    @Volatile
+    private var killed = false
 
     /** `:pdf` s'est arrêté sous ce lien, ou n'a pas démarré : il ne sert plus. */
     val stopped: Boolean get() = lost.get()
@@ -93,11 +97,24 @@ internal class EngineConnection(context: Context, component: ComponentName) : Au
 
     /**
      * Arrête `:pdf` (§3) : une tâche annulée qui ne rend pas la main, un tas épuisé. Sa mort arrive ensuite par
-     * [death], comme toute autre. Rien à faire si ce lien n'a plus de `:pdf` : son pid pourrait être celui d'un autre.
+     * [death], comme toute autre ; d'ici là, la tâche suivante l'attend ([settleKill]). Rien à faire si ce lien n'a
+     * plus de `:pdf` : son pid pourrait être celui d'un autre.
      */
     fun kill() {
         val target = pid
-        if (target != 0 && !stopped) Process.killProcess(target)
+        if (target == 0 || stopped) return
+        killed = true
+        Process.killProcess(target)
+    }
+
+    /**
+     * Si ce lien a arrêté `:pdf`, attend que sa mort soit vue ici (bornée), puis le tient pour arrêté : un lien neuf
+     * créé avant recevrait le binder déjà publié du processus mourant, et sa tâche finirait sans avoir tourné.
+     */
+    suspend fun settleKill() {
+        if (!killed) return
+        withTimeoutOrNull(Frontier.DEATH_NOTICE_MILLIS) { gone.await() }
+        lost()
     }
 
     override fun close() {
@@ -120,6 +137,7 @@ internal class EngineConnection(context: Context, component: ComponentName) : Au
     private fun lost() {
         if (!lost.compareAndSet(false, true)) return
         connected.complete(null)
+        gone.complete(Unit)
         stopListeners.forEach { it() }
         close()
     }

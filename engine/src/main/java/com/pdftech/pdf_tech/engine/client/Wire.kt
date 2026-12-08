@@ -15,7 +15,7 @@ import kotlinx.parcelize.Parcelize
 
 /**
  * L'enveloppe d'une demande : une classe concrète, dont la souche AIDL lit le `CREATOR`, qui porte la demande scellée.
- * [id] vient du client : son `cancel` peut arriver au service avant son `start`.
+ * [id] vient du client, qui le connaît avant que `start` rende la main.
  */
 @Parcelize
 internal class JobRequest(val id: Long, val request: ToolRequest<*>) : Parcelable
@@ -55,6 +55,12 @@ internal fun <V : ToolValue> JobEnd.toOutcome(request: ToolRequest<V>): Outcome<
 }
 
 /**
+ * Le tas de `:pdf` est épuisé : son état n'est plus sûr. Le client l'arrête dès qu'il reçoit cette fin, même d'une
+ * tâche qu'il a annulée (§3) ; le service la lui dit donc plutôt que `Cancelled`.
+ */
+internal val JobEnd.exhaustsEngine: Boolean get() = this == JobEnd.Failed(Failure.OutOfMemory)
+
+/**
  * L'appelant de la transaction en cours est un processus de cette appli. Chaque binder de la frontière le vérifie,
  * comme `PdfBinder` de Read Files Tech (3f474a8, `PdfService.kt:82`) : le service n'est pas exporté, mais la garde tient
  * quoi qu'en dise un manifeste futur, et les binders du processus principal ouvrent des fichiers de l'utilisateur.
@@ -71,4 +77,10 @@ internal object Frontier {
      * par la mesure de la latence d'annulation sur le Galaxy S9 (§16).
      */
     const val GRACE_MILLIS = 5_000L
+
+    /**
+     * Le temps, au plus, qu'un `:pdf` arrêté par le client soit vu mort ici ; au-delà, son lien est quitté sans
+     * l'attendre. Quelques millisecondes d'ordinaire.
+     */
+    const val DEATH_NOTICE_MILLIS = 2_000L
 }

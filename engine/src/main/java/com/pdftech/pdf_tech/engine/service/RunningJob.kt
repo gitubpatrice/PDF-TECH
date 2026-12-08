@@ -9,6 +9,7 @@ import com.pdftech.pdf_tech.engine.client.IJobListener
 import com.pdftech.pdf_tech.engine.client.InputOpening
 import com.pdftech.pdf_tech.engine.client.JobEnd
 import com.pdftech.pdf_tech.engine.client.JobResult
+import com.pdftech.pdf_tech.engine.contract.InputProblem
 import com.pdftech.pdf_tech.engine.contract.InputRef
 import com.pdftech.pdf_tech.engine.contract.ToolRequest
 import com.pdftech.pdf_tech.engine.job.InputUnavailableException
@@ -17,10 +18,13 @@ import com.pdftech.pdf_tech.engine.job.JobScope
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 /**
- * Une tâche admise par le service : sa demande, la source de ses entrées, son écouteur, et le drapeau que lève
- * l'annulation. C'est aussi le [JobScope] que reçoit l'outil.
+ * Une tâche admise par le service : sa demande, la source de ses entrées, son écouteur, le drapeau que lève
+ * l'annulation, et où elle en est (en attente de la voie, en cours, finie). C'est aussi le [JobScope] que reçoit
+ * l'outil. Elle finit une fois, par la voie ou par une annulation reçue pendant qu'elle attendait ; [forget] est
+ * alors appelé.
  */
 internal class RunningJob(
     override val id: Long,
@@ -28,19 +32,33 @@ internal class RunningJob(
     private val inputs: IInputSource,
     private val listener: IJobListener,
     clock: () -> Long,
+    private val forget: (RunningJob) -> Unit,
 ) : JobScope, JobTable.Entry {
     private val cancelled = AtomicBoolean(false)
+    private val stage = AtomicReference(Stage.WAITING)
     private val progress = ProgressGate(clock)
     private val opened = ArrayList<ParcelFileDescriptor>()
-    private var clientDeath: IBinder.DeathRecipient? = null
 
     @Volatile
-    var finished: Boolean = false
-        private set
+    private var clientDeath: IBinder.DeathRecipient? = null
+
+    private enum class Stage { WAITING, RUNNING, ENDED }
+
+    val finished: Boolean get() = stage.get() == Stage.ENDED
 
     val isCancelled: Boolean get() = cancelled.get()
 
-    override fun cancel() = cancelled.set(true)
+    /** La voie la prend ; faux si elle a fini en attendant (annulée) : il n'y a plus rien à exécuter. */
+    fun begin(): Boolean = stage.compareAndSet(Stage.WAITING, Stage.RUNNING)
+
+    /**
+     * Lève le drapeau que lit [checkpoint]. Une tâche qui attend encore la voie finit aussitôt : sinon le chien de
+     * garde du client, qui ne voit pas la file, arrêterait `:pdf`, et avec lui la tâche saine qui la précède (§3).
+     */
+    override fun cancel() {
+        cancelled.set(true)
+        if (stage.compareAndSet(Stage.WAITING, Stage.ENDED)) report(JobEnd.Cancelled)
+    }
 
     override fun checkpoint() {
         if (cancelled.get()) throw JobCancelledException()
@@ -53,24 +71,23 @@ internal class RunningJob(
     override fun openInput(input: InputRef): ParcelFileDescriptor {
         checkpoint()
         val reply = try {
-            checkNotNull(inputs.open(input.index)) { "entrée ${input.index} sans réponse" }
+            inputs.open(input.index)
         } catch (expected: RemoteException) {
-            // L'appli est morte : personne n'attend plus cette tâche.
-            cancel()
-            throw JobCancelledException()
+            // L'appli morte, son `linkToDeath` annule la tâche ; vivante, l'entrée ne lui est pas parvenue.
+            throw InputUnavailableException(input, InputProblem.OPEN_FAILED)
         }
-        val descriptor = when (val opening = reply.opening) {
+        val descriptor = when (val opening = checkNotNull(reply) { "entrée ${input.index} sans réponse" }.opening) {
             is InputOpening.Opened -> opening.descriptor
             is InputOpening.Unavailable -> throw InputUnavailableException(input, opening.problem)
         }
         opened += descriptor
-        check(isReadOnly(descriptor)) { "entrée ${input.index} ouverte en écriture" }
+        check(descriptor.isReadOnly()) { "entrée ${input.index} ouverte en écriture" }
         return descriptor
     }
 
     /**
-     * Fait appeler [onDeath] si le processus de l'appli meurt pendant la tâche (§3) : sans cela, le service ne le
-     * verrait qu'au premier envoi qui échoue. Faux s'il est déjà mort.
+     * Fait appeler [onDeath] si le processus de l'appli meurt pendant la tâche (§3) : c'est ainsi que le service le
+     * voit, pas à un envoi qui échoue. Faux s'il est déjà mort.
      */
     fun watchClient(onDeath: () -> Unit): Boolean {
         val recipient = IBinder.DeathRecipient(onDeath)
@@ -83,40 +100,46 @@ internal class RunningJob(
         }
     }
 
-    /** Dit [end] à l'appli, après avoir fermé ce que l'outil aurait laissé ouvert. */
+    /** Finit la tâche, exécutée par la voie ou refusée avant d'y entrer ; sans effet si elle est déjà finie. */
     fun finish(end: JobEnd) {
+        if (stage.getAndSet(Stage.ENDED) != Stage.ENDED) report(end)
+    }
+
+    /** Ferme ce que l'outil aurait laissé ouvert, oublie la tâche, et dit [end] à l'appli. */
+    private fun report(end: JobEnd) {
         clientDeath?.let { listener.asBinder().unlinkToDeath(it, 0) }
-        opened.forEach(::closeQuietly)
+        opened.forEach { it.closeQuietly() }
         opened.clear()
-        finished = true
+        forget(this)
         send { listener.finished(JobResult(end)) }
     }
 
-    /** Un envoi à l'appli. S'il échoue, elle est morte : la tâche s'annule, personne ne l'attend plus. */
+    /** Un envoi à l'appli. Qu'il échoue n'annule pas la tâche. */
     private inline fun send(call: () -> Unit) {
         try {
             call()
         } catch (expected: RemoteException) {
-            cancel()
+            // L'appli est morte, et son `linkToDeath` annule la tâche ([watchClient]) ; ou l'envoi s'est perdu, et la
+            // progression suivante le remplace.
         }
     }
+}
 
-    /**
-     * Le mode d'accès du descripteur, lu par le noyau dans `/proc/self/fdinfo` (champ `flags`, en octal) : `fcntl` n'est
-     * public qu'à partir de l'API 30, et le moteur tourne dès la 26. Un mode illisible est une erreur, pas un accord.
-     */
-    private fun isReadOnly(descriptor: ParcelFileDescriptor): Boolean {
-        val flags = File("/proc/self/fdinfo/${descriptor.fd}").useLines { lines ->
-            lines.firstOrNull { it.startsWith("flags:") }?.substringAfter(':')?.trim()?.toIntOrNull(radix = 8)
-        }
-        return checkNotNull(flags) { "mode d'accès illisible" } and OsConstants.O_ACCMODE == OsConstants.O_RDONLY
+/**
+ * Le mode d'accès du descripteur, lu par le noyau dans `/proc/self/fdinfo` (champ `flags`, en octal) : `fcntl` n'est
+ * public qu'à partir de l'API 30, et le moteur tourne dès la 26. Un mode illisible est une erreur, pas un accord.
+ */
+private fun ParcelFileDescriptor.isReadOnly(): Boolean {
+    val flags = File("/proc/self/fdinfo/$fd").useLines { lines ->
+        lines.firstOrNull { it.startsWith("flags:") }?.substringAfter(':')?.trim()?.toIntOrNull(radix = 8)
     }
+    return checkNotNull(flags) { "mode d'accès illisible" } and OsConstants.O_ACCMODE == OsConstants.O_RDONLY
+}
 
-    private fun closeQuietly(descriptor: ParcelFileDescriptor) {
-        try {
-            descriptor.close()
-        } catch (expected: IOException) {
-            // Déjà fermé par l'outil, ou fermeture refusée : il n'y a rien d'autre à en faire.
-        }
+private fun ParcelFileDescriptor.closeQuietly() {
+    try {
+        close()
+    } catch (expected: IOException) {
+        // Déjà fermé par l'outil, ou fermeture refusée : il n'y a rien d'autre à en faire.
     }
 }
