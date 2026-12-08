@@ -195,12 +195,28 @@ android {
     // du x86 32 bits, qu'aucun APK séparé ne couvre et que la 1.13.7 ne livrait pas (vu dans l'APK le 2026-12-08 ;
     // même règle que Read Files Tech pour Tesseract).
     packaging {
+        resources {
+            // bcprov, bcpkix et bcutil 1.86 portent chacun le MÊME `META-INF/LICENSE.md` : un seul est gardé (Read
+            // Files Tech, `app/build.gradle.kts:219-220`, commit 3f474a8).
+            pickFirsts += "META-INF/LICENSE.md"
+        }
         jniLibs {
             excludes += "lib/x86/**"
         }
     }
 
     androidResources {
+        // Les CMaps CJK prédéfinies de PdfBox-Android, retirées (D-004, Patrice, 2026-12-04 : −1,26 Mo d'APK). Liste
+        // de Read Files Tech (`app/build.gradle.kts:229-240`, commit 3f474a8, D-016). Gardées : Identity-H/V, celles
+        // des polices CID EMBARQUÉES d'Edge, de Word et de LibreOffice. Leur prix, mesuré par le prototype : le texte
+        // d'un PDF CJK dont la police n'est pas embarquée (`UniJIS-UCS2-H`) est perdu pour l'extraction ; son rendu,
+        // celui de PdfRenderer, reste entier. Des FICHIERS seulement (`<file>`) : les motifs ignorent la casse, et un
+        // `Uni*` nu retirait aussi le dossier `unicode/` de FontBox (son Scripts.txt, 167 Ko), vu par Read Files Tech.
+        ignoreAssetsPatterns += listOf(
+            "83pv-*", "90ms-*", "90msp-*", "90pv-*", "Add-*", "Ext-*", "Adobe-*", "B5pc-*", "CNS-*", "ETen*",
+            "EUC-*", "GB-*", "GBK-*", "GBK2K-*", "GBKp-*", "GBpc-*", "HKscs-*", "KSC-*", "KSCms-*", "KSCpc-*",
+            "Uni*", "H", "V",
+        ).map { "<file>$it" }
         localeFilters += shippedLanguages
         generateLocaleConfig = true
     }

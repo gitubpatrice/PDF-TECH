@@ -1,20 +1,25 @@
 #!/usr/bin/env python3
-"""Banc de sabotage de la frontière avec `:pdf` (docs/03-ARCHITECTURE.md §3, R-26).
+"""Banc de sabotage des gardes du moteur (docs/03-ARCHITECTURE.md §13, R-26 : chaque garde vue échouer).
 
-Chaque garde du code de la frontière est retirée à son tour, dans une copie du commit courant (`git archive
-HEAD`) : le test instrumenté qui la couvre (`FrontierTest`) doit alors échouer. Sans sabotage, chacun de ces tests
-doit passer (témoins). Un sabotage « NON VU » veut dire qu'un test vert ne prouve pas ce qu'il dit.
+Chaque garde d'une suite est retirée à son tour, dans une copie du commit courant (`git archive HEAD`) : le test qui
+la couvre doit alors échouer. Sans sabotage, chacun de ces tests doit passer (témoins). Un sabotage « NON VU » veut
+dire qu'un test vert ne prouve pas ce qu'il dit. Un test est instrumenté (joué sur l'émulateur) ou JVM (les tests
+unitaires de `:engine`), selon sa classe (TESTS).
+
+Suites :
+  - `frontiere` : la frontière avec `:pdf` (§3 ; client, service, `FrontierTest`) ;
+  - `document` : l'ouverture unique et les faits (R-14, R-15, R-16 ; paquet `document`, `DocumentOpenerTest`).
 
 Une garde contre une course que l'émulateur ne montre pas (le système y traite une mort avant que le client la
 voie) porte où elle a été vue échouer : le banc la nomme sans la jouer, son témoin passe ici comme les autres, et
 sa preuve est au journal des relectures (§17).
 
-À relancer quand la frontière change (client, service, `FrontierTest`), avant la PR. Il compile une fois par
-sabotage : une demi-heure environ.
+À relancer quand le code d'une suite ou ses tests changent, avant la PR. Il compile une fois par sabotage : une
+demi-heure environ pour la frontière.
 
 Usage
 -----
-    python3 tools/sabotage-frontiere.py <numéro de l'émulateur>
+    python3 tools/sabotage.py <suite> <numéro de l'émulateur>
 
 L'émulateur est nommé exprès, jamais déduit (`emulator-5554`…) : l'APK de test s'y installe, et ses tests y tuent
 des processus. Un téléphone est refusé : le banc ne touche pas aux données d'un appareil réel. `ANDROID_HOME` doit
@@ -35,11 +40,23 @@ import tempfile
 from pathlib import Path
 from typing import NamedTuple
 
-TEST = "com.pdftech.pdf_tech.engine.service.FrontierTest"
+PACKAGE = "com.pdftech.pdf_tech.engine"
 RUNNER = "com.pdftech.pdf_tech.engine.test/androidx.test.runner.AndroidJUnitRunner"
 SOURCES = "engine/src/main/java/com/pdftech/pdf_tech/engine"
 APK = "engine/build/outputs/apk/androidTest/debug/engine-debug-androidTest.apk"
+JVM_RESULTS = "engine/build/test-results/testDebugUnitTest"
 NL = chr(10)
+INSTRUMENTED, JVM = "instrumenté", "JVM"
+
+# Chaque classe de test que nomme un sabotage, sous PACKAGE, et où elle tourne.
+TESTS = {
+    "FrontierTest": ("service.FrontierTest", INSTRUMENTED),
+    "DocumentOpenerTest": ("document.DocumentOpenerTest", INSTRUMENTED),
+    "ChannelRandomAccessTest": ("document.ChannelRandomAccessTest", JVM),
+    "ChannelBytesTest": ("document.ChannelBytesTest", JVM),
+    "StructureCheckTest": ("document.StructureCheckTest", JVM),
+    "PasswordTest": ("contract.PasswordTest", JVM),
+}
 
 
 class Sabotage(NamedTuple):
@@ -47,11 +64,11 @@ class Sabotage(NamedTuple):
     file: str  # sous SOURCES
     old: str  # texte d'origine, présent une seule fois
     new: str  # texte saboté
-    test: str  # test de FrontierTest qui doit échouer
+    test: str  # « Classe#méthode » qui doit échouer ; une méthode seule est de la classe de la suite
     seen_elsewhere: str = ""  # une course que l'émulateur ne montre pas : où elle a été vue échouer
 
 
-SABOTAGES = [Sabotage(*entry) for entry in [
+FRONTIER = [Sabotage(*entry) for entry in [
     ("chien de garde muet", "client/EngineJobs.kt",
      "            withTimeoutOrNull(graceMillis) { end.await() } ?: link.kill()",
      "            withTimeoutOrNull(graceMillis) { end.await() }",
@@ -174,6 +191,118 @@ SABOTAGES = [Sabotage(*entry) for entry in [
      "anEngineThatDiesFailsTheJobAndTheNextOneStartsAfresh"),
 ]]
 
+DOCUMENT = [Sabotage(*entry) for entry in [
+    ("certificat pris pour un fichier abîmé", "document/DocumentOpener.kt",
+     "            PUBLIC_KEY -> Refusal.CertificateEncryption",
+     "            PUBLIC_KEY -> Refusal.Unreadable",
+     "aFileEncryptedForCertificatesIsRefusedWithoutTouchingTheCryptographyProviders"),
+    ("mot de passe manquant pris pour un faux", "document/DocumentOpener.kt",
+     "        if (password == null) Refusal.PasswordRequired else Refusal.WrongPassword",
+     "        Refusal.WrongPassword",
+     "anEncryptedFileAsksForItsPasswordThenSaysAWrongOneIsWrong"),
+    ("mot de passe vide jamais essayé", "document/DocumentOpener.kt",
+     "FilterRecordingParser(source, password?.text.orEmpty(), streams)",
+     'FilterRecordingParser(source, password?.text ?: "-", streams)',
+     "everySoundFileOpensWithTheFactsItsProducerReadBack"),
+    ("descripteur laissé par une ouverture qui ne démarre pas", "document/DocumentOpener.kt",
+     "        try {" + NL + "            val source = ChannelRandomAccess(channel, checkpoint)" + NL
+     + "            val streams = ScratchFile(memory).also { scratch = it }",
+     "        val streams = ScratchFile(memory).also { scratch = it }" + NL + "        try {" + NL
+     + "            val source = ChannelRandomAccess(channel, checkpoint)",
+     "anOpeningThatCannotStartStillClosesTheDescriptorItWasGiven"),
+    ("refus laissé ouvert", "document/DocumentOpener.kt",
+     "            if (opening !is Opening.Opened) closeTogether(document, channel, scratch)",
+     "            if (opening == null) closeTogether(document, channel, scratch)",
+     "aRefusedFileIsClosedWithItsScratchFiles"),
+    ("annulation laissée ouverte", "document/DocumentOpener.kt",
+     "            if (opening !is Opening.Opened) closeTogether(document, channel, scratch)",
+     "            if (opening != null && opening !is Opening.Opened) closeTogether(document, channel, scratch)",
+     "anOpeningCancelledByItsCheckpointClosesEverythingAndLetsTheCancellationOut"),
+    ("fichier abîmé qui fait lever l'ouverture", "document/DocumentOpener.kt",
+     "    } catch (expected: IOException) {" + NL + "        // Le gestionnaire",
+     "    } catch (expected: IllegalArgumentException) {" + NL + "        // Le gestionnaire",
+     "noDamagedFileLetsAnExceptionOut"),
+    ("document jamais fermé", "document/DocumentOpener.kt",
+     "    override fun close() = closeTogether(document, channel, scratch)",
+     "    override fun close() = closeTogether(null, channel, scratch)",
+     "anOpenedDocumentClosesWithItsDescriptorAndItsScratchFiles"),
+    ("faits illisibles laissés sortir", "document/DocumentOpener.kt",
+     "    } catch (expected: IOException) {" + NL + "        null" + NL + "    }",
+     "    } catch (expected: IllegalArgumentException) {" + NL + "        null" + NL + "    }",
+     "aFileShortenedBeforeItsFactsAreReadIsRefusedAsUnreadable"),
+    ("propriétaire jamais reconnu", "document/EncryptionFacts.kt",
+     "            val openedAsOwner = document.currentAccessPermission.isOwnerPermission",
+     "            val openedAsOwner = false",
+     "anEncryptedFileOpenedByItsOwnerGivesEveryRightAndItsUserPasswordWhereTheNormKeepsIt"),
+    ("mot de passe utilisateur de R2 à R4 perdu", "document/EncryptionFacts.kt",
+     'listOfNotNull(decryptedFromOwnerKey(ownerPassword), "", ownerPassword)',
+     'listOfNotNull("", ownerPassword)',
+     "anEncryptedFileOpenedByItsOwnerGivesEveryRightAndItsUserPasswordWhereTheNormKeepsIt"),
+    ("droits lus sans leur révision", "document/Rights.kt",
+     "if (revision < FIRST_REVISION_WITH_ALL_BITS) REVISION_2_BITS else REVISION_3_BITS",
+     "REVISION_3_BITS",
+     "everySoundFileOpensWithTheFactsItsProducerReadBack"),
+    ("champ signature vide compté", "document/SignatureFacts.kt",
+     "                ?.filter { it.cosObject.getDictionaryObject(COSName.V) != null }.orEmpty()",
+     "                .orEmpty()",
+     "everySoundFileOpensWithTheFactsItsProducerReadBack"),
+    ("niveau de certification ignoré", "document/SignatureFacts.kt",
+     "transformParameters(signature, COSName.DOCMDP)?.getInt(COSName.P, DEFAULT_CERTIFICATION)",
+     "transformParameters(signature, COSName.DOCMDP)?.let { DEFAULT_CERTIFICATION }",
+     "everySoundFileOpensWithTheFactsItsProducerReadBack"),
+    ("droits d'usage UR3 ignorés", "document/SignatureFacts.kt",
+     "(permissions.containsKey(UR3) || permissions.containsKey(UR))",
+     "permissions.containsKey(UR)",
+     "everySoundFileOpensWithTheFactsItsProducerReadBack"),
+    ("ajouts seulement ignorés", "document/SignatureFacts.kt",
+     "                appendOnly = form?.isAppendOnly == true,",
+     "                appendOnly = false,",
+     "everySoundFileOpensWithTheFactsItsProducerReadBack"),
+    ("structure toujours saine", "document/StructureCheck.kt",
+     "            pending += linksOfSectionAt(source, offset) ?: return false",
+     "            pending += linksOfSectionAt(source, offset).orEmpty()",
+     "everySoundFileOpensWithTheFactsItsProducerReadBack"),
+    ("lecture de PdfBox jamais annulée", "document/ChannelRandomAccess.kt",
+     "            checkpoint()" + NL + "            pageStart = position - position % PAGE",
+     "            pageStart = position - position % PAGE",
+     "ChannelRandomAccessTest"),
+    ("contrôle de structure jamais annulé", "document/StructureCheck.kt",
+     "        checkpoint()" + NL + "        val buffer = ByteBuffer.allocate(size)",
+     "        val buffer = ByteBuffer.allocate(size)",
+     "ChannelBytesTest"),
+    ("fichier raccourci lu à moitié", "document/StructureCheck.kt",
+     '                throw EOFException("$size octets demandés en $offset, ${buffer.remaining()} manquent")',
+     "                break",
+     "ChannelBytesTest"),
+    ("mot de passe écrit en clair", "contract/Password.kt",
+     '    override fun toString(): String = "Password(masqué)"',
+     '    override fun toString(): String = "Password($text)"',
+     "PasswordTest"),
+]]
+
+SUITES = {
+    "frontiere": ("FrontierTest", FRONTIER),
+    "document": ("DocumentOpenerTest", DOCUMENT),
+}
+
+
+class Test(NamedTuple):
+    cls: str  # nom complet de la classe
+    method: str | None  # None : la classe entière
+    where: str  # INSTRUMENTED ou JVM
+
+    @staticmethod
+    def of(test: str, suite_class: str) -> Test:
+        """« Classe#méthode », « Classe » (entière), ou « méthode » (de la classe de la suite)."""
+        if "#" in test:
+            name, method = test.split("#", 1)
+        elif test in TESTS:
+            name, method = test, None
+        else:
+            name, method = suite_class, test
+        path, where = TESTS[name]
+        return Test(f"{PACKAGE}.{path}", method, where)
+
 
 def run(args: list[str], cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
     return subprocess.run(args, cwd=cwd, capture_output=True, text=True, encoding="utf-8", errors="replace")
@@ -186,6 +315,15 @@ class Bench:
         self.adb = str(Path(os.environ["ANDROID_HOME"]) / "platform-tools" / "adb")
         self.gradlew = str(copy / ("gradlew.bat" if os.name == "nt" else "gradlew"))
 
+    def judge(self, test: Test, install: bool = True) -> bool | None:
+        """Vrai si [test] passe sur la copie, faux s'il échoue, None si rien ne se lit : une copie qui ne compile pas
+        n'est pas un test qui échoue."""
+        if test.where == JVM:
+            return self.jvm(test)
+        if install and not self.install():
+            return None
+        return self.instrumented(test)
+
     def install(self) -> bool:
         """Compile l'APK de test de la copie et l'installe. Faux sur un échec : l'APK précédent serait jugé."""
         for args, cwd in (([self.gradlew, "-q", ":engine:assembleDebugAndroidTest"], self.copy),
@@ -196,39 +334,55 @@ class Bench:
                 return False
         return True
 
-    def passes(self, method: str) -> bool | None:
-        """Vrai si le test passe, faux s'il échoue, None si le résultat ne se lit pas."""
+    def instrumented(self, test: Test) -> bool | None:
+        target = test.cls if test.method is None else f"{test.cls}#{test.method}"
         output = run([self.adb, "-s", self.serial, "shell", "am", "instrument", "-w", "-r",
-                      "-e", "class", f"{TEST}#{method}", RUNNER]).stdout
-        if "OK (1 test)" in output:
+                      "-e", "class", target, RUNNER]).stdout
+        if re.search(r"^OK \(\d+ tests?\)", output, re.MULTILINE):
             return True
-        if "FAILURES!!!" in output and "Tests run: 1," in output:
+        if "FAILURES!!!" in output:
             return False
         print(output[-3000:])
         return None
 
+    def jvm(self, test: Test) -> bool | None:
+        compiled = run([self.gradlew, "-q", ":engine:compileDebugUnitTestKotlin"], cwd=self.copy)
+        if compiled.returncode != 0:
+            print(compiled.stdout[-2000:], compiled.stderr[-2000:])
+            return None
+        target = test.cls if test.method is None else f"{test.cls}.{test.method}"
+        result = run([self.gradlew, "-q", ":engine:testDebugUnitTest", "--tests", target], cwd=self.copy)
+        if result.returncode == 0:
+            return True
+        report = self.copy / JVM_RESULTS / f"TEST-{test.cls}.xml"
+        if report.exists() and re.search(r'failures="[1-9]', report.read_text(encoding="utf-8", errors="replace")):
+            return False
+        print(result.stdout[-2000:], result.stderr[-2000:])
+        return None
+
 
 def main() -> int:
-    if len(sys.argv) != 2:
+    if len(sys.argv) != 3 or sys.argv[1] not in SUITES:
         print(__doc__)
         return 2
-    serial = sys.argv[1]
+    suite, serial = sys.argv[1], sys.argv[2]
     if not re.fullmatch(r"emulator-\d+", serial):
         print(f"{serial} : un émulateur seulement (emulator-NNNN). Le banc installe un APK et tue des processus.")
         return 2
+    suite_class, sabotages = SUITES[suite]
     repo = Path(__file__).resolve().parent.parent
     # Sous build/ (ignoré par Git), sur le disque du dépôt : la copie compile, et le dossier temporaire du système
     # peut être sur un disque plein. Un démon Gradle peut retenir un fichier sous Windows : le ménage n'échoue pas.
     scratch = repo / "build"
     scratch.mkdir(exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="sabotage-frontiere-", dir=scratch, ignore_cleanup_errors=True) as temp:
+    with tempfile.TemporaryDirectory(prefix=f"sabotage-{suite}-", dir=scratch, ignore_cleanup_errors=True) as temp:
         copy = Path(temp)
         archive = subprocess.run(["git", "archive", "HEAD"], cwd=repo, capture_output=True, check=True).stdout
         with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
             tar.extractall(copy, filter="data")
         bench = Bench(serial, copy)
         failures = 0
-        for sabotage in SABOTAGES:
+        for sabotage in sabotages:
             path = copy / SOURCES / sabotage.file
             pristine = path.read_bytes().decode("utf-8")
             if pristine.count(sabotage.old) != 1:
@@ -240,19 +394,19 @@ def main() -> int:
                 continue
             path.write_bytes(pristine.replace(sabotage.old, sabotage.new).encode("utf-8"))
             try:
-                seen = bench.install() and bench.passes(sabotage.test) is False
+                seen = bench.judge(Test.of(sabotage.test, suite_class)) is False
             finally:
                 path.write_bytes(pristine.encode("utf-8"))
             print(f"{sabotage.name:42} {sabotage.test:62} {'vu' if seen else 'NON VU'}", flush=True)
             failures += 0 if seen else 1
         if not bench.install():
             return 1
-        for test in sorted({sabotage.test for sabotage in SABOTAGES}):
-            green = bench.passes(test) is True
+        for test in sorted({sabotage.test for sabotage in sabotages}):
+            green = bench.judge(Test.of(test, suite_class), install=False) is True
             print(f"{'(témoin)':42} {test:62} {'vert' if green else 'ROUGE'}", flush=True)
             failures += 0 if green else 1
         run([bench.gradlew, "--stop"], cwd=copy)
-    print(f"{len(SABOTAGES)} sabotages, {failures} défaut(s)")
+    print(f"{len(sabotages)} sabotages, {failures} défaut(s)")
     return 0 if failures == 0 else 1
 
 

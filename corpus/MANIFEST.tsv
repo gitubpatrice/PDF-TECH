@@ -1,0 +1,23 @@
+nom	octets	sha256	pages	producteur	objet
+texte-latin.pdf	28085	5f51e9ab042d7141e74cde5ba402e33a4f98e9956bc1fbf5aa5ef17962d7b76c	3	Edge headless	3 pages : accents, œ, €, « », mots à ligatures, U+00A0, lien externe et interne, Liberation Sans embarquée en sous-ensemble
+long-250p.pdf	324060	96f50cbca0cffabe4bf1f387f6f0fb896ee6bf3b0de1b69893ee871b6f98a907	250	Edge headless	250 pages, un jeton unique par page (recherche, performance, annulation)
+signets.pdf	18544	7904a5cdc16e5dccfc8ce4ae95531df2b31626975e366d7e24448a87254a1bdf	4	Edge headless	4 pages, signets à 2 niveaux (Chapitre / Section) : fusion de P6, visionneuse
+formulaire.pdf	14151	ab2fb0dde6392b8173c544dff52d62ed05ac768c2723e7928c2853ef26968501	2	reportlab	AcroForm 2 pages : texte (accents), multiligne, case, radio, liste déroulante, liste ; police standard non embarquée
+tailles-variees.pdf	2572	e260f3524623761ecbcb6bd69e584a55ada81e01d367d136c2fafe0a13a07d6e	4	reportlab	4 pages de tailles différentes (fusion, numérotation, en-tête, filigrane)
+chiffre-rc4-40.pdf	28879	e705111c2947a1f74d526ea96bb998f32285d56a2686087f896096f8ef82f94a	3	pikepdf/qpdf	RC4 40 bits (R2) ; utilisateur « motdepasse », propriétaire « proprietaire »
+chiffre-rc4-128.pdf	28882	46079f26ce89e9182f19043e624a18afecc18dde14fd249c69f59de57a2c3d66	3	pikepdf/qpdf	RC4 128 bits (R3) ; utilisateur « motdepasse », propriétaire « proprietaire »
+chiffre-aes-128.pdf	29781	d19e3d44273be8f75649f1ca622af5aea2a78b18a6a30f05e9b37f831a0eebdc	3	pikepdf/qpdf	AES-128 (R4) ; utilisateur « motdepasse », propriétaire « proprietaire »
+chiffre-aes-256.pdf	30081	9b378f081f4f4efba6d414990ab41943be85ee939139430dd4d2af9b0cd0077f	3	pikepdf/qpdf	AES-256 (R6), mot de passe NON ASCII ; utilisateur « été€2026 », propriétaire « proprietaire »
+chiffre-aes-256-r5.pdf	30081	d8d0819bdaf6de5300452b693ce4ca68ba8173ee206734fa038c20872f187e90	3	pikepdf/qpdf	AES-256 révision 5 (dépréciée) : le format que « Protéger » produit en 1.13.7 ; utilisateur « motdepasse », propriétaire « proprietaire »
+chiffre-proprietaire-seul.pdf	30081	1fad9142fce7b0569b087b1295e66b6b30992a30d80a18fb9214ca11ed5e38d2	3	pikepdf/qpdf	AES-256 sans mot de passe d'ouverture, permissions restreintes ; utilisateur «  », propriétaire « proprietaire »
+chiffre-certificat.pdf	31371	2bbe8222e38792e4f208d86790323bc67f6e91c2e14bc17dd43eb179cbcb00d6	3	pyHanko	texte-latin chiffré par certificat (/Adobe.PubSec, AES-256) pour un destinataire jetable dont la clé n'a jamais été écrite : aucun mot de passe ne l'ouvre (D-004 : refus avant PdfBox)
+rotation-crop.pdf	28458	72e19f08ee95f463ef37ea49f958a9180d6ecfda6837a22b7fe435ab22b6c7c6	3	pikepdf/qpdf	pages /Rotate 90, 180, 270 ; page 2 avec CropBox ≠ MediaBox (placement filigrane, signature, annotations)
+flux-objets.pdf	23376	385d17c5d184f9503129b94152cc3e5d979ea2a954b0b8ab3828c9fa2bf83502	3	pikepdf/qpdf	PDF 1.5 à flux d'objets et table xref en flux (lecture, et référence de taille pour Compresser)
+annotations.pdf	29553	f486a4d4be300cbd7df68b499d4457599aec07a52ea1ef34ca14ebe9cd462731	3	pikepdf/qpdf	page 1 : surlignage (avec apparence), note (sans apparence), encre (avec apparence) + les 2 liens d'Edge en page 2
+xfa-hybride.pdf	14339	979783e63b607d8a435141e60d8e3eefd1c223ef8664dea3c7ca2987d1650d04	2	pikepdf/qpdf	formulaire AcroForm + flux XFA minimal (hybride) : remplissage, refus ou retrait propre de l'XFA
+signe-certificat.pdf	36354	c964bd931f10e6bb2f8e17e891dd25173efc9d01ec6be26240eda0b8fc07c5b5	3	pyHanko	signature PAdES par certificat auto-signé (jetable), en ajout incrémental : toute modification l'invalide
+tronque-moitie.pdf	14042	931aa68709f86bb7ee271d44e6a78ca52c5a1d23508b1c694eebb9e940167900	-	script	fichier abîmé : texte-latin coupé à 50 % (aucune exception ne doit échapper)
+tronque-40-octets.pdf	28045	70a6d3bf42558063e4b0b2378552e8eb277b1e0c39ebc09b3efcb6ca60812ce8	-	script	fichier abîmé : texte-latin sans ses 40 derniers octets (RFT : PdfRenderer le refuse) (aucune exception ne doit échapper)
+corrompu-milieu.pdf	28085	2237a872a0aee065492988aeac19b8f99539dbf5a2a17477ac889c21f62bfdfc	-	script	fichier abîmé : 2 Kio de zéros au milieu (RFT : PdfRenderer rend une page blanche sans erreur) (aucune exception ne doit échapper)
+pas-un-pdf.pdf	76	78839b778f9fd4e77be5e902f14b837c931bee793455217958fcf2a21fa7e5e4	-	script	fichier abîmé : un PNG nommé .pdf (aucune exception ne doit échapper)
+vide.pdf	0	e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855	-	script	fichier abîmé : 0 octet (aucune exception ne doit échapper)

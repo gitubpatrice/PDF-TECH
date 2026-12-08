@@ -1,0 +1,14 @@
+nom	octets	sha256	producteur	objet
+approbation.pdf	16450	3671057db4ca7a2c05e85302f50074117bd2fc61c5bcb9342806586bd6103817	reportlab + pikepdf/qpdf + pyHanko 0.38.2	une signature d'approbation (sans certification), champs libres
+certifie-p1.pdf	16597	248288a658acbd2b571940c9cec0a540331eca13bd6f27a9addc7f1a41548361	reportlab + pikepdf/qpdf + pyHanko 0.38.2	certification DocMDP P = 1
+certifie-p2.pdf	16597	2b173e42fe4fcfd3edc5a40349d522634804aaa1b6ed4781e547061d44f0dc36	reportlab + pikepdf/qpdf + pyHanko 0.38.2	certification DocMDP P = 2
+certifie-p3.pdf	16597	c07245f2ea6b1fb5cab473bfa22afb2e590977f15ef448456b734079de52725b	reportlab + pikepdf/qpdf + pyHanko 0.38.2	certification DocMDP P = 3
+deux-signatures.pdf	26016	cdd54f7ac5eaa13873b42a36146d7f225a84021f352f02a646d517f98c10d7a5	reportlab + pikepdf/qpdf + pyHanko 0.38.2	deux signatures d'approbation, deux révisions signées
+champ-verrouille.pdf	16737	8ef70f1bc938b0666eba0e46309df3049052b7f74174a34dbba4c01a008328e3	reportlab + pikepdf/qpdf + pyHanko 0.38.2	signature qui verrouille le champ « verrouille » (FieldMDP), pas « libre »
+signe-chiffre.pdf	18195	23da90f9ca8746fa7a45c451f9527a553e889ae262b5375965f5fcdc161578d5	reportlab + pikepdf/qpdf + pyHanko 0.38.2	AES-256 (R6 ; « motdepasse » / « proprietaire »), puis signé
+signe-flux-objets.pdf	13861	67a9d8f0db60178c3704c2c7c52a6278bfe44a2bab719ba0e190719cd41f997c	reportlab + pikepdf/qpdf + pyHanko 0.38.2	flux d'objets et table en flux, puis signé
+signe-xref-faux.pdf	18526	e8a91c853b95840d957aca3658c5a48c9a5b70b25bf2cac418cafbae96bc3cc9	reportlab + pikepdf/qpdf + pyHanko 0.38.2	signé, puis une révision non signée dont le startxref est faux
+champ-signature-vide.pdf	9364	cd8f0a5809429bfdce15d3ad23fbcb0bcd8c70bfc814711482ac7a7ad68f73e8	reportlab + pikepdf/qpdf + pyHanko 0.38.2	un champ signature jamais signé : le document n'est pas signé
+ur3-seul.pdf	7830	3617f1c471b21c3298a254cc5f9056ae50d2f6cee9749e056a3ad3a456cf0c05	reportlab + pikepdf/qpdf	/Perms /UR3 (droits d'usage d'Adobe), sans signature d'auteur
+historique.pdf	9739	8ac6a190494d0ae1084532e19771cc1d1f48852c0352d7fb096ff31d17744a9e	reportlab + pikepdf/qpdf + pyHanko 0.38.2	deux révisions : la première porte les sentinelles (auteur, valeur, note), la seconde les remplace ou les retire
+chiffre-xref-faux.pdf	29781	6b9a2fc91f654ecc5ab4c989e4978d105d31774007311637b08bd85015bf9079	make_corpus.py + script	chiffre-aes-128 dont le startxref est faux

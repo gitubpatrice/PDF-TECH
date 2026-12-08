@@ -25,6 +25,26 @@ plugins {
     alias(libs.plugins.detekt)
 }
 
+// Une seule famille BouncyCastle (Read Files Tech, `app/build.gradle.kts:348-363`, commit 3f474a8, D-016).
+// PdfBox-Android 2.0.27.0 tire la famille `jdk15to18` en 1.72 (10 avis OSV) : elle est remplacée en entier par
+// `jdk18on` à la version du catalogue, plutôt qu'exclue — exclue, PdfBox ne peut même plus construire le
+// gestionnaire qui refuse en mots un fichier chiffré par certificat (`NoClassDefFoundError` sur
+// `org.bouncycastle.cms.CMSException`, mesuré par Read Files Tech). Posée ici, pour toutes les configurations de
+// tous les modules (docs/03-ARCHITECTURE.md §13) : dans `:engine` seul, elle ne toucherait pas le classpath de
+// `:app`, d'où sort l'APK, et l'ancienne famille y reviendrait en silence.
+allprojects {
+    configurations.configureEach {
+        resolutionStrategy.dependencySubstitution {
+            substitute(module("org.bouncycastle:bcprov-jdk15to18")).using(module(rootProject.libs.bcprov.get().toString()))
+                .because("même famille que bcprov-jdk18on ; la 1.72 a 10 avis OSV")
+            substitute(module("org.bouncycastle:bcpkix-jdk15to18")).using(module(rootProject.libs.bcpkix.get().toString()))
+                .because("même famille que bcprov-jdk18on")
+            substitute(module("org.bouncycastle:bcutil-jdk15to18")).using(module(rootProject.libs.bcutil.get().toString()))
+                .because("même famille que bcprov-jdk18on")
+        }
+    }
+}
+
 // detekt, bloquant, sans liste d'exceptions tolérées (baseline) : config/detekt/detekt.yml.
 allprojects {
     apply(plugin = rootProject.libs.plugins.detekt.get().pluginId)

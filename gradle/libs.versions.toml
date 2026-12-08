@@ -21,6 +21,17 @@ composeBom              = "2026.09.00"
 # en `api`. Version de Read Files Tech (3f474a8).
 coroutines              = "1.11.0"
 
+# --- PDF (docs/03-ARCHITECTURE.md §5, §13) ---
+# PdfBox-Android lit et écrit les PDF, dans le seul processus `:pdf` (`:engine`, en `implementation` : invisible de
+# `:app`). Apache-2.0 (son POM). 2.0.27.0, publiée en 2023, mesurée par le prototype de la phase 1 (P1 à P6) et en
+# production dans Read Files Tech (3f474a8). Elle tire BouncyCastle `*-jdk15to18:1.72` (10 avis OSV), remplacé par
+# la famille ci-dessous dans tout le build (build.gradle.kts racine).
+pdfboxAndroid           = "2.0.27.0"
+# Une seule famille BouncyCastle dans l'APK, celle de Read Files Tech (3f474a8). Le moteur ne s'en sert que par
+# PdfBox : le chiffrement par certificat, qu'il refuse en mots (D-004) ; un mot de passe passe par `javax.crypto`
+# de la plateforme (lu dans le bytecode par Read Files Tech).
+bouncycastle            = "1.86"
+
 # --- Tests ---
 junit                   = "6.1.3"
 truth                   = "1.4.5"
@@ -43,6 +54,13 @@ compose-material3                       = { group = "androidx.compose.material3"
 
 coroutines-core                         = { group = "org.jetbrains.kotlinx",           name = "kotlinx-coroutines-core",           version.ref = "coroutines" }
 coroutines-test                         = { group = "org.jetbrains.kotlinx",           name = "kotlinx-coroutines-test",           version.ref = "coroutines" }
+
+pdfbox-android                          = { group = "com.tom-roush",                   name = "pdfbox-android",                    version.ref = "pdfboxAndroid" }
+# Pas des dépendances déclarées : les CIBLES de la substitution du build racine (PdfBox-Android tire bcprov, bcpkix
+# et bcutil dans la famille jdk15to18).
+bcprov                                  = { group = "org.bouncycastle",                name = "bcprov-jdk18on",                    version.ref = "bouncycastle" }
+bcpkix                                  = { group = "org.bouncycastle",                name = "bcpkix-jdk18on",                    version.ref = "bouncycastle" }
+bcutil                                  = { group = "org.bouncycastle",                name = "bcutil-jdk18on",                    version.ref = "bouncycastle" }
 
 # Tests — JUnit Jupiter. Le lanceur de la plateforme est déclaré et aligné par la BOM : sans lui, Gradle lance
 # les tests avec le lanceur qu'il embarque, et sous JUnit 6 la tâche de test mourait à 0 test exécuté (App

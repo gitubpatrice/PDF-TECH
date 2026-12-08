@@ -32,6 +32,19 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    // Le corpus de PDF d'essai (corpus/, produit SANS PdfBox par tools/make_corpus.py, D-054) devient l'asset des
+    // tests instrumentés : une seule copie, celle du dépôt. Il n'entre dans aucun APK livré.
+    sourceSets {
+        getByName("androidTest").assets.directories.add(rootProject.layout.projectDirectory.dir("corpus").asFile.path)
+    }
+
+    // L'APK de test du moteur embarque BouncyCastle : même règle que l'APK de l'appli (app/build.gradle.kts).
+    packaging {
+        resources {
+            pickFirsts += "META-INF/LICENSE.md"
+        }
+    }
+
     testOptions {
         unitTests {
             all { it.useJUnitPlatform() }
@@ -49,6 +62,8 @@ kotlin {
 dependencies {
     // `api` : le client rend des `Flow` à `:app`.
     api(libs.coroutines.core)
+    // `implementation` : invisible de `:app` (R-01, R-03). Sa famille BouncyCastle est remplacée dans le build racine.
+    implementation(libs.pdfbox.android)
 
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter.api)

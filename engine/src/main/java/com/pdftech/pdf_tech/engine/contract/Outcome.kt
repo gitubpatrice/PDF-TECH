@@ -29,6 +29,22 @@ public sealed interface Refusal : Parcelable {
     /** Le document ne se lit pas : abîmé, ou ce n'est pas un PDF. */
     @Parcelize
     public data object Unreadable : Refusal
+
+    /** Le document est protégé par un mot de passe, et la demande n'en porte pas. */
+    @Parcelize
+    public data object PasswordRequired : Refusal
+
+    /** Le mot de passe de la demande n'ouvre pas le document. */
+    @Parcelize
+    public data object WrongPassword : Refusal
+
+    /** Chiffré pour les certificats de ses destinataires (`/Adobe.PubSec`) : aucun mot de passe ne l'ouvre (D-004). */
+    @Parcelize
+    public data object CertificateEncryption : Refusal
+
+    /** Chiffré par un procédé que le moteur ne connaît pas. */
+    @Parcelize
+    public data object UnknownEncryption : Refusal
 }
 
 /** Ce qui a empêché une tâche de finir : un code, jamais un texte (R-23). */
