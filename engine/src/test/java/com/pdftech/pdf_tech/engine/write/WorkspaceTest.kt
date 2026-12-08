@@ -1,6 +1,8 @@
 package com.pdftech.pdf_tech.engine.write
 
 import com.google.common.truth.Truth.assertThat
+import com.pdftech.pdf_tech.engine.contract.OutputFile
+import com.pdftech.pdf_tech.engine.contract.OutputKind
 import com.pdftech.pdf_tech.engine.contract.WorkspaceRef
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
@@ -18,6 +20,7 @@ class WorkspaceTest {
     private val workspaces by lazy { Workspaces(Workspaces.rootIn(cache)) }
     private val directory by lazy { File(Workspaces.rootIn(cache), ref.name) }
     private val scratch by lazy { File(directory, Workspace.SCRATCH) }
+    private val outputs by lazy { File(directory, Workspace.OUT) }
 
     /** Un dossier hors de l'espace, et un fichier à garder. */
     private val outside by lazy { File(cache, "dehors").apply { mkdirs() } }
@@ -67,5 +70,87 @@ class WorkspaceTest {
         assertThat(kept.exists()).isTrue()
 
         assertThrows<IOException> { workspaces.resolve(ref) }
+    }
+
+    @Test
+    fun `a stage starts with an empty scratch, whatever the one before left`() {
+        File(scratch, "sous-dossier").mkdirs()
+        File(scratch, "sous-dossier/reste").writeText("débordement d'un :pdf mort")
+
+        workspaces.resolve(ref)
+
+        assertThat(scratch.list()).isEmpty()
+    }
+
+    @Test
+    fun `an output is named only once committed`() {
+        directory.mkdirs()
+        val workspace = workspaces.resolve(ref)
+
+        val committed = workspace.newOutput(OUTPUT).use { pending ->
+            pending.stream.write(CONTENT)
+            assertThat(outputs.list()).asList().containsExactly(".${OUTPUT.name}${Workspace.PART}")
+            pending.commit()
+        }
+
+        assertThat(committed).isEqualTo(OUTPUT)
+        assertThat(outputs.list()).asList().containsExactly(OUTPUT.name)
+        assertThat(File(outputs, OUTPUT.name).readBytes()).isEqualTo(CONTENT)
+    }
+
+    @Test
+    fun `an output closed without commit leaves nothing`() {
+        directory.mkdirs()
+        val workspace = workspaces.resolve(ref)
+
+        workspace.newOutput(OUTPUT).use { pending -> pending.stream.write(CONTENT) }
+
+        assertThat(outputs.list()).isEmpty()
+    }
+
+    @Test
+    fun `a part left by an earlier attempt is overwritten, not extended`() {
+        outputs.mkdirs()
+        File(outputs, ".${OUTPUT.name}${Workspace.PART}").writeText("le début d'une sortie bien plus longue")
+        val workspace = workspaces.resolve(ref)
+
+        workspace.newOutput(OUTPUT).use { pending ->
+            pending.stream.write(CONTENT)
+            pending.commit()
+        }
+
+        assertThat(File(outputs, OUTPUT.name).readBytes()).isEqualTo(CONTENT)
+    }
+
+    @Test
+    fun `a name already written is a programming error, until the start of a run empties the outputs`() {
+        File(outputs, "dossier").mkdirs()
+        File(outputs, OUTPUT.name).writeText("sortie d'un essai précédent")
+        val workspace = workspaces.resolve(ref)
+
+        assertThrows<IllegalStateException> { workspace.newOutput(OUTPUT) }
+        workspace.clearOutputs()
+
+        assertThat(outputs.list()).isEmpty()
+        workspace.newOutput(OUTPUT).use { it.commit() }
+        assertThat(outputs.list()).asList().containsExactly(OUTPUT.name)
+    }
+
+    @Test
+    fun `outputs that are a link are not the engine's`() {
+        directory.mkdirs()
+        Files.createSymbolicLink(outputs.toPath(), outside.toPath())
+        assertThat(kept.exists()).isTrue()
+        val workspace = workspaces.resolve(ref)
+
+        assertThrows<IOException> { workspace.newOutput(OUTPUT) }
+        workspace.clearOutputs()
+
+        assertThat(outside.list()).asList().containsExactly(kept.name)
+    }
+
+    private companion object {
+        val OUTPUT = OutputFile("sortie.pdf", OutputKind.PDF)
+        val CONTENT = "%PDF-1.7 neuf".toByteArray()
     }
 }

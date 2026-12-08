@@ -10,7 +10,8 @@ Suites :
   - `frontiere` : la frontière avec `:pdf` (§3 ; client, service, `FrontierTest`) ;
   - `document` : l'ouverture unique et les faits (R-14, R-15, R-16 ; paquet `document`, `DocumentOpenerTest`) ;
   - `garde` : la garde des outils qui modifient un document (D-049, D-056 ; `Guard`, `GuardOracleTest`, `GuardTest`) ;
-  - `ecriture` : les écrivains recopiés du prototype (D-057 ; `ChangeTracker`, `FullWriter`, `IncrementalWriter`).
+  - `ecriture` : les écrivains recopiés du prototype et les sorties de l'espace (D-057 ; `ChangeTracker`, `FullWriter`,
+    `IncrementalWriter`, `Workspace`, `PendingOutput`).
 
 Une garde contre une course que l'émulateur ne montre pas (le système y traite une mort avant que le client la
 voie) porte où elle a été vue échouer : le banc la nomme sans la jouer, son témoin passe ici comme les autres, et
@@ -716,6 +717,36 @@ ECRITURE = [Sabotage(*entry) for entry in [
      "                addXRefEntry(COSWriterXRefEntry(standardOutput.pos, null, COSObjectKey(number + 1, 0)))",
      "                number.hashCode()",
      "IncrementalWriterTest"),
+    # L'espace de travail, côté sorties (D-057) : scratch/ vidé au début, out/, .part.
+    ("scratch laissé au début de l'étape", "write/Workspace.kt",
+     "        // Le début d'une étape : une mort de `:pdf` a pu laisser plein le `scratch/` de la précédente." + NL
+     + "        clearScratch()",
+     "        // Le début d'une étape : une mort de `:pdf` a pu laisser plein le `scratch/` de la précédente.",
+     "WorkspaceTest"),
+    ("sorties d'un essai gardées", "write/Workspace.kt",
+     "        if (outputs.isRealDirectory()) outputs.listFiles()?.forEach(::deleteTree)",
+     "        if (outputs.isRealDirectory()) outputs.listFiles()?.forEach { it.hashCode() }",
+     "WorkspaceTest"),
+    ("nom de sortie pris écrasé", "write/Workspace.kt",
+     '        check(!target.exists()) { "sortie déjà écrite" }',
+     "        target.delete()",
+     "WorkspaceTest"),
+    ("sorties en lien acceptées", "write/Workspace.kt",
+     "        if (!outputs.isRealDirectory() && !outputs.mkdir())",
+     "        if (!outputs.isDirectory && !outputs.mkdir())",
+     "WorkspaceTest"),
+    ("sortie écrite sous son nom", "write/Workspace.kt",
+     '        return PendingOutput(File(outputs, ".${file.name}$PART"), target, file)',
+     "        return PendingOutput(target, target, file)",
+     "WorkspaceTest"),
+    ("sortie abandonnée gardée", "write/PendingOutput.kt",
+     "            if (!committed) part.delete()",
+     "            if (!committed) part.hashCode()",
+     "WorkspaceTest"),
+    ("ancien .part prolongé", "write/PendingOutput.kt",
+     "BufferedOutputStream(FileOutputStream(part), BUFFER_BYTES)",
+     "BufferedOutputStream(FileOutputStream(part, true), BUFFER_BYTES)",
+     "WorkspaceTest"),
 ]]
 
 SUITES = {
