@@ -9,7 +9,8 @@ unitaires de `:engine`), selon sa classe (TESTS).
 Suites :
   - `frontiere` : la frontière avec `:pdf` (§3 ; client, service, `FrontierTest`) ;
   - `document` : l'ouverture unique et les faits (R-14, R-15, R-16 ; paquet `document`, `DocumentOpenerTest`) ;
-  - `garde` : la garde des outils qui modifient un document (D-049, D-056 ; `Guard`, `GuardOracleTest`, `GuardTest`).
+  - `garde` : la garde des outils qui modifient un document (D-049, D-056 ; `Guard`, `GuardOracleTest`, `GuardTest`) ;
+  - `ecriture` : les écrivains recopiés du prototype (D-057 ; `ChangeTracker`, `FullWriter`, `IncrementalWriter`).
 
 Une garde contre une course que l'émulateur ne montre pas (le système y traite une mort avant que le client la
 voie) porte où elle a été vue échouer : le banc la nomme sans la jouer, son témoin passe ici comme les autres, et
@@ -69,6 +70,9 @@ TESTS = {
     "GuardTest": ("document.GuardTest", JVM),
     "PlanTest": ("contract.PlanTest", JVM),
     "WorkspaceTest": ("write.WorkspaceTest", JVM),
+    "ChangeTrackerTest": ("write.ChangeTrackerTest", JVM),
+    "FullWriterTest": ("write.FullWriterTest", JVM),
+    "IncrementalWriterTest": ("write.IncrementalWriterTest", JVM),
 }
 
 
@@ -682,10 +686,43 @@ GARDE = [Sabotage(*entry) for entry in [
      "everyCaseOfP6GetsTheVerdictOfTheIndependentRule"),
 ]]
 
+# Les écrivains de l'étape 2.4 (D-057), recopiés du prototype : chaque correctif de PdfBox, chaque règle des drapeaux.
+ECRITURE = [Sabotage(*entry) for entry in [
+    ("flux empreint sur son premier morceau", "write/ChangeTracker.kt",
+     "                    read = input.read(buffer)",
+     "                    read = -1",
+     "ChangeTrackerTest"),
+    ("dictionnaire changé aussi marqué", "write/ChangeTracker.kt",
+     "        form.flagOnly(flagged)",
+     "        form.flagOnly(changed)",
+     "ChangeTrackerTest"),
+    ("drapeaux de PdfBox laissés", "write/ChangeTracker.kt",
+     "        val flag = key in keys",
+     "        val flag = key in keys || holder.isNeedToBeUpdated",
+     "ChangeTrackerTest"),
+    ("table en flux gardée à la réécriture", "write/FullWriter.kt",
+     "            cos.setIsXRefStream(false)",
+     "            cos.setIsXRefStream(true)",
+     "FullWriterTest"),
+    ("entrées de la table en flux gardées au trailer", "write/FullWriter.kt",
+     "            STREAM_ENTRIES.forEach(cos.trailer::removeItem)",
+     "            STREAM_ENTRIES.forEach { it.hashCode() }",
+     "FullWriterTest"),
+    ("/Size de l'ajout laissé à PdfBox", "write/IncrementalWriter.kt",
+     "            if (obj === document.trailer) obj.setLong(COSName.SIZE, maxOf(obj.getLong(COSName.SIZE), number + 1))",
+     "            if (obj === document.trailer) obj.hashCode()",
+     "IncrementalWriterTest"),
+    ("table en flux de l'ajout sans entrée pour elle-même", "write/IncrementalWriter.kt",
+     "                addXRefEntry(COSWriterXRefEntry(standardOutput.pos, null, COSObjectKey(number + 1, 0)))",
+     "                number.hashCode()",
+     "IncrementalWriterTest"),
+]]
+
 SUITES = {
     "frontiere": ("FrontierTest", FRONTIER),
     "document": ("DocumentOpenerTest", DOCUMENT),
     "garde": ("GuardOracleTest", GARDE),
+    "ecriture": ("ChangeTrackerTest", ECRITURE),
 }
 
 
