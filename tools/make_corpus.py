@@ -600,7 +600,7 @@ def qpdf_opens(raw: bytes, password: str) -> bool:
 #
 # Partagé avec make_corpus_p6.py et make_corpus_limites.py, qui le réécrivent avec leurs fichiers. Clés
 # (corpus/README.md) : damaged (et encrypted pour un abîmé), pages, encryption (filter, revision, permissions, user,
-# owner, user_rights), signatures, certification, locks, usage_rights, append_only, perms, structure_sound. Seuls
+# owner, user_rights), signatures, certification, signature_lock, locks, usage_rights, append_only, structure_sound. Seuls
 # damaged, encrypted, user, owner et structure_sound viennent du générateur (`Known`) ; structure_sound est recoupé
 # par qpdf (reconstruction de la table des références à l'ouverture).
 
@@ -608,7 +608,8 @@ FACTS_ABOUT = ("Faits de chaque PDF du corpus, attentes des tests du moteur : re
                "produit, sauf damaged, user, owner et structure_sound, que seul le générateur connaît "
                "(tools/make_corpus.py, tools/make_corpus_p6.py, tools/make_corpus_limites.py) ; clés : "
                "corpus/README.md")
-LATER_KEYS = ("signatures", "certification", "locks", "usage_rights", "append_only", "perms", "structure_sound")
+LATER_KEYS = ("signatures", "certification", "signature_lock", "locks", "usage_rights", "append_only",
+              "structure_sound")
 
 
 def read_facts(path: Path, known: Known) -> tuple[dict, list[str]]:
@@ -640,11 +641,11 @@ def read_facts(path: Path, known: Known) -> tuple[dict, list[str]]:
             "encryption": standard_encryption(pdf, raw, known, problems) if pdf.is_encrypted else None,
             "signatures": sum(1 for kind, node in terminal_fields(pdf) if kind == pikepdf.Name.Sig and "/V" in node),
             "certification": certification(perms),
+            "signature_lock": signature_lock(pdf, perms),
             "locks": [lock for kind, node in terminal_fields(pdf) if kind == pikepdf.Name.Sig and "/V" in node
                       for lock in locks_of(node)],
             "usage_rights": perms is not None and ("/UR3" in perms or "/UR" in perms),
             "append_only": acroform is not None and bool(int(acroform.get("/SigFlags", 0)) & 2),
-            "perms": perms is not None,
             "structure_sound": known.structure_sound,
         }
         rebuilt = any("reconstruct cross-reference table" in warning for warning in pdf.get_warnings())
@@ -702,15 +703,62 @@ def terminal_fields(pdf: pikepdf.Pdf) -> Iterable[tuple[pikepdf.Object | None, p
         yield from walk(node, None)
 
 
+NO_CHANGES = 1  # le /P d'une certification ou d'un verrou qui ne permet rien (ISO 32000-1, tableau 254)
+DEFAULT_P = 2  # un /P absent (tableau 254)
+
+
 def certification(perms: pikepdf.Dictionary | None) -> int | None:
-    """Le /P de la référence /DocMDP de /Perms /DocMDP (2 s'il manque), null sans /Perms /DocMDP."""
+    """Le /P de la référence /DocMDP de la signature de /Perms /DocMDP, null sans /Perms /DocMDP. Lu par prudence
+    (architecture R-15) : /TransformParams ou /P absent, 2 ; un /P qui n'est pas un entier, ou un /DocMDP mal formé
+    (pas un dictionnaire, sans référence /DocMDP, paramètres qui ne sont pas un dictionnaire), 1 : une certification
+    qui ne permet rien."""
     if perms is None or "/DocMDP" not in perms:
         return None
-    for reference in perms.DocMDP.get("/Reference", []):
-        if reference.get("/TransformMethod") == pikepdf.Name.DocMDP:
-            params = reference.get("/TransformParams")
-            return int(params.get("/P", 2)) if params is not None else 2
-    return 2
+    signature = perms.DocMDP
+    if not isinstance(signature, pikepdf.Dictionary):
+        return NO_CHANGES
+    for reference in signature.get("/Reference", []):
+        if isinstance(reference, pikepdf.Dictionary) and reference.get("/TransformMethod") == pikepdf.Name.DocMDP:
+            if "/TransformParams" not in reference:
+                return DEFAULT_P
+            params = reference.TransformParams
+            return p_of(params.get("/P", DEFAULT_P)) if isinstance(params, pikepdf.Dictionary) else NO_CHANGES
+    return NO_CHANGES
+
+
+def signature_lock(pdf: pikepdf.Pdf, perms: pikepdf.Dictionary | None) -> int | None:
+    """Ce que les signatures d'approbation permettent encore, le plus strict de leurs /P : le /P du /Lock de chaque
+    champ signé (PDF 2.0) et celui des /TransformParams de chaque référence /FieldMDP ou /DocMDP de sa signature (ce
+    qu'écrit Acrobat) ; hors de la signature de certification, déjà lue par `certification`. Null si aucune n'en
+    porte ; un /P qui n'est pas un entier compte comme 1."""
+    certifying = perms.get("/DocMDP") if perms is not None else None
+    # Un /DocMDP direct, ou qui n'est pas un objet (un entier), ne désigne aucune signature.
+    certifying_objgen = certifying.objgen if isinstance(certifying, pikepdf.Object) and certifying.is_indirect \
+        else None
+    levels: list[int] = []
+    for kind, node in terminal_fields(pdf):
+        if kind != pikepdf.Name.Sig or "/V" not in node:
+            continue
+        signature = node.V
+        if certifying_objgen is not None and signature.is_indirect and signature.objgen == certifying_objgen:
+            continue
+        lock = node.get("/Lock")
+        if isinstance(lock, pikepdf.Dictionary) and "/P" in lock:
+            levels.append(p_of(lock.P))
+        if isinstance(signature, pikepdf.Dictionary):
+            for reference in signature.get("/Reference", []):
+                if not isinstance(reference, pikepdf.Dictionary) or \
+                        reference.get("/TransformMethod") not in (pikepdf.Name.FieldMDP, pikepdf.Name.DocMDP):
+                    continue
+                params = reference.get("/TransformParams")
+                if isinstance(params, pikepdf.Dictionary) and "/P" in params:
+                    levels.append(p_of(params.P))
+    return min(levels, default=None)
+
+
+def p_of(value: object) -> int:
+    """Un /P tel qu'il est écrit s'il est entier (un P hors de 1 à 3 se juge plus loin), 1 sinon."""
+    return value if isinstance(value, int) and not isinstance(value, bool) else NO_CHANGES
 
 
 def locks_of(field: pikepdf.Dictionary) -> list[dict]:

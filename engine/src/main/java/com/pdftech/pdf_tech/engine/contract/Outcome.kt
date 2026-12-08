@@ -46,33 +46,44 @@ public sealed interface Refusal : Parcelable {
     @Parcelize
     public data object UnknownEncryption : Refusal
 
-    /** Ouvert avec le mot de passe utilisateur, le document refuse [right], le plus direct de ceux qu'il faudrait. */
+    /**
+     * Ouvert avec le mot de passe utilisateur, le document refuse [right], le plus direct de ceux qu'il faudrait. Le
+     * mot de passe du propriétaire le lève.
+     */
     @Parcelize
     public data class RightDenied(val right: DocumentRight) : Refusal
 
-    /** Le document est certifié par son auteur ([level]) : il ne permet pas ce genre de modification. */
+    /** Le document est certifié par son auteur, et ne permet plus que [allowed]. Rien ne le lève. */
     @Parcelize
-    public data class Certified(val level: CertificationLevel) : Refusal
+    public data class Certified(val allowed: AllowedChanges) : Refusal
 
-    /** Le champ [field], que la demande écrit, est verrouillé par une signature (FieldMDP). */
+    /**
+     * Une signature d'approbation a verrouillé le document (PDF 2.0), qui ne permet plus que [allowed]. Rien ne le
+     * lève.
+     */
+    @Parcelize
+    public data class SignatureLocked(val allowed: AllowedChanges) : Refusal
+
+    /** Le champ [field], que la demande écrit, est verrouillé par une signature (FieldMDP). Rien ne le lève. */
     @Parcelize
     public data class LockedField(val field: String) : Refusal
 
     /**
      * La structure du document est à réparer, ce qui demande de le réécrire en entier ; chiffré, il ne se réécrit
-     * qu'avec ses deux mots de passe, que seul celui du propriétaire donne.
+     * qu'avec ses deux mots de passe. Ouvert par le propriétaire d'un AES-256, celui de l'utilisateur ne se retrouve
+     * pas : il faut alors les deux.
      */
     @Parcelize
-    public data object RepairNeedsOwnerPassword : Refusal
+    public data object RepairNeedsBothPasswords : Refusal
 
     /**
-     * Le document a changé depuis le plan accepté : voici ses termes [now]. Rien n'est écrit ; l'écran les montre, et
-     * repasse par `check` (R-12).
+     * Le document a changé depuis le plan accepté, et ses termes avec lui ; aucune sortie. L'écran repasse par `check`,
+     * qui rend les termes nouveaux (R-12).
      */
     @Parcelize
-    public data class PlanChanged(val now: PlanTerms) : Refusal
+    public data object PlanChanged : Refusal
 
-    /** Les conséquences [missing] du plan n'ont pas été acceptées ; rien n'est écrit (R-12). */
+    /** Les conséquences [missing] du plan n'ont pas été acceptées ; aucune sortie (R-12). */
     @Parcelize
     public data class NeedsConsent(val missing: Set<Consequence>) : Refusal {
         init {

@@ -1,14 +1,22 @@
 nom	octets	sha256	producteur	objet
-approbation.pdf	16450	3671057db4ca7a2c05e85302f50074117bd2fc61c5bcb9342806586bd6103817	reportlab + pikepdf/qpdf + pyHanko 0.38.2	une signature d'approbation (sans certification), champs libres
-certifie-p1.pdf	16597	248288a658acbd2b571940c9cec0a540331eca13bd6f27a9addc7f1a41548361	reportlab + pikepdf/qpdf + pyHanko 0.38.2	certification DocMDP P = 1
-certifie-p2.pdf	16597	2b173e42fe4fcfd3edc5a40349d522634804aaa1b6ed4781e547061d44f0dc36	reportlab + pikepdf/qpdf + pyHanko 0.38.2	certification DocMDP P = 2
-certifie-p3.pdf	16597	c07245f2ea6b1fb5cab473bfa22afb2e590977f15ef448456b734079de52725b	reportlab + pikepdf/qpdf + pyHanko 0.38.2	certification DocMDP P = 3
-deux-signatures.pdf	26016	cdd54f7ac5eaa13873b42a36146d7f225a84021f352f02a646d517f98c10d7a5	reportlab + pikepdf/qpdf + pyHanko 0.38.2	deux signatures d'approbation, deux révisions signées
-champ-verrouille.pdf	16737	8ef70f1bc938b0666eba0e46309df3049052b7f74174a34dbba4c01a008328e3	reportlab + pikepdf/qpdf + pyHanko 0.38.2	signature qui verrouille le champ « verrouille » (FieldMDP), pas « libre »
-signe-chiffre.pdf	18195	23da90f9ca8746fa7a45c451f9527a553e889ae262b5375965f5fcdc161578d5	reportlab + pikepdf/qpdf + pyHanko 0.38.2	AES-256 (R6 ; « motdepasse » / « proprietaire »), puis signé
-signe-flux-objets.pdf	13861	67a9d8f0db60178c3704c2c7c52a6278bfe44a2bab719ba0e190719cd41f997c	reportlab + pikepdf/qpdf + pyHanko 0.38.2	flux d'objets et table en flux, puis signé
-signe-xref-faux.pdf	18526	e8a91c853b95840d957aca3658c5a48c9a5b70b25bf2cac418cafbae96bc3cc9	reportlab + pikepdf/qpdf + pyHanko 0.38.2	signé, puis une révision non signée dont le startxref est faux
-champ-signature-vide.pdf	9364	cd8f0a5809429bfdce15d3ad23fbcb0bcd8c70bfc814711482ac7a7ad68f73e8	reportlab + pikepdf/qpdf + pyHanko 0.38.2	un champ signature jamais signé : le document n'est pas signé
-ur3-seul.pdf	7830	3617f1c471b21c3298a254cc5f9056ae50d2f6cee9749e056a3ad3a456cf0c05	reportlab + pikepdf/qpdf	/Perms /UR3 (droits d'usage d'Adobe), sans signature d'auteur
-historique.pdf	9739	8ac6a190494d0ae1084532e19771cc1d1f48852c0352d7fb096ff31d17744a9e	reportlab + pikepdf/qpdf + pyHanko 0.38.2	deux révisions : la première porte les sentinelles (auteur, valeur, note), la seconde les remplace ou les retire
+approbation.pdf	16450	cf621528ef2246046c46aaee02f49bdd40faa5183bd5b6f40c76b32053c15e44	reportlab + pikepdf/qpdf + pyHanko 0.38.2	une signature d'approbation (sans certification), champs libres
+certifie-p1.pdf	16597	f2d93cd234b9115ad488c14853831e501d494842aa2daff0004a0f3bc9da1019	reportlab + pikepdf/qpdf + pyHanko 0.38.2	certification DocMDP P = 1
+certifie-p2.pdf	16597	7420f7c9d54d0cf68210244dc714eb344993aa0980f023e0cd5cc8d01093f67c	reportlab + pikepdf/qpdf + pyHanko 0.38.2	certification DocMDP P = 2
+certifie-p3.pdf	16597	577e4113982dca7cf54cd4c23a84d41f51fe1d0be427677cb64884b7591eca06	reportlab + pikepdf/qpdf + pyHanko 0.38.2	certification DocMDP P = 3
+deux-signatures.pdf	26016	95244a6b9c9b21a1f7d739b188ab2e2c02a6dae2107ac52dc935a1a9ac0d021a	reportlab + pikepdf/qpdf + pyHanko 0.38.2	deux signatures d'approbation, deux révisions signées
+champ-verrouille.pdf	16737	94557ae079811bcb75343a9c09d7374591bf47f63e2358de0ed93ea3bdaa72eb	reportlab + pikepdf/qpdf + pyHanko 0.38.2	signature qui verrouille le champ « verrouille » (FieldMDP), pas « libre »
+signe-chiffre.pdf	18211	5fa528443cb3ea43ec369f39ea8af542ddb049634927940ee6a4b910fb43d3b7	reportlab + pikepdf/qpdf + pyHanko 0.38.2	AES-256 (R6 ; « motdepasse » / « proprietaire »), puis signé
+signe-flux-objets.pdf	13861	0d977a5422a6e799307931a8c66c9d77ec4000ad2d274ce7acb4901b9a706cbd	reportlab + pikepdf/qpdf + pyHanko 0.38.2	flux d'objets et table en flux, puis signé
+signe-xref-faux.pdf	18526	0de8092db46fb2b828e0791adcffd32b8fede661cb1eca44b6b850dcf7a90406	reportlab + pikepdf/qpdf + pyHanko 0.38.2 + script	signé, puis une révision non signée dont le startxref est faux
+champ-signature-vide.pdf	9364	ed3e840872a683158bcbc039ef02fc1bd5d6bdf16f984c93905834902bee5539	reportlab + pikepdf/qpdf + pyHanko 0.38.2	un champ signature jamais signé : le document n'est pas signé
+ur3-seul.pdf	7830	ddf991799fea0fce37fbea9b19ef21bb44c264bd7b7dc9464c7a72797b24e4f3	reportlab + pikepdf/qpdf	/Perms /UR3 (droits d'usage d'Adobe), sans signature d'auteur
+historique.pdf	9739	12f7ecba0afbb060fe545508bacfa4735bc3ecc637245a962c987bca501d96b3	reportlab + pikepdf/qpdf + pyHanko 0.38.2	deux révisions : la première porte les sentinelles (auteur, valeur, note), la seconde les remplace ou les retire
 chiffre-xref-faux.pdf	29781	6b9a2fc91f654ecc5ab4c989e4978d105d31774007311637b08bd85015bf9079	make_corpus.py + script	chiffre-aes-128 dont le startxref est faux
+certifie-hors-formulaire.pdf	18517	64908ac2a926a1348951fd25046a7a3c7d37bff9a8bce31ff9d993f9251c8e1b	reportlab + pikepdf/qpdf + pyHanko 0.38.2	certifié P = 2, puis une révision retire le champ signature de /Fields (son widget reste sur la page) : aucun champ signé, toujours certifié
+ajouts-seulement.pdf	6911	615ae62a15336802da70444217709a84749d85203ed0b96175b3ead1a91b2268	reportlab + pikepdf/qpdf	/SigFlags « ajouts seulement » sans aucune signature
+approbation-verrouillee-p1.pdf	16747	d054bf545a49f499d98e032f4cdefd10962e25ba2fecb6f5b091bc45ae6f1227	reportlab + pikepdf/qpdf + pyHanko 0.38.2	signature d'approbation qui verrouille le champ « verrouille » et le document (/Lock /P 1, PDF 2.0 ; transformation FieldMDP, Acrobat)
+approbation-verrouillee-p2.pdf	16747	6558cb4399835b0149468ca130f2452de5bbe14f661d4295f729fbef1fe0b5bc	reportlab + pikepdf/qpdf + pyHanko 0.38.2	signature d'approbation qui verrouille le champ « verrouille » et le document (/Lock /P 2, PDF 2.0 ; transformation FieldMDP, Acrobat)
+signe-droits-usage.pdf	17407	2b1674555f6ff3743524e962e90cabd4f16dd3944665d0f46a5f37f511c52f1a	reportlab + pikepdf/qpdf + pyHanko 0.38.2	/Perms /UR3 (droits d'usage d'Adobe), puis une signature d'approbation
+certifie-chiffre.pdf	18006	699cb36e0812617b560c97b619c253d396875290412fec99f394d5d226fbc8a3	reportlab + pikepdf/qpdf + pyHanko 0.38.2	AES-128 (R4 ; « motdepasse » / « proprietaire » ; annoter et remplir refusés à l'utilisateur), puis certifié P = 1
+certifie-chiffre-xref-faux.pdf	18006	fdaa80fa77fa89509de432a58dda46a85cd349488ac0052c0275bac34d027d00	reportlab + pikepdf/qpdf + pyHanko 0.38.2 + script	certifie-chiffre dont le startxref est faux
+chiffre-aes256-xref-faux.pdf	8426	2fb7422f752865fd5a325dc3be4db6a9657a29e1c7cb6b3da76faa4bfc474b66	reportlab + pikepdf/qpdf + script	AES-256 (R6 ; « motdepasse » / « proprietaire ») dont le startxref est faux : ouvert par le propriétaire, le mot de passe de l'utilisateur ne se retrouve pas

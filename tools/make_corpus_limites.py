@@ -6,7 +6,10 @@ docs/03-ARCHITECTURE.md §17). Chacun porte une seule particularité, dite dans 
 - chiffrement : AESV2 sans /Length (conforme : /Length ne vaut que pour V 2 et 3), impression fidèle sans impression
   (bit 12 sans le bit 3), filtre inconnu, R6 dont les deux mots de passe sont le même, R6 à l'/ID vide ;
 - signatures : droits d'usage sous /UR (la clé d'avant /UR3), verrous multiples (un /Lock d'action inconnue, deux
-  références FieldMDP) ;
+  références FieldMDP) ; puis, après la relecture adverse de l'étape 2.3 (lecture prudente de ce qu'une signature
+  permet encore, R-15) : une certification au /P illisible, un /DocMDP qui n'est pas un dictionnaire, une signature de
+  certification sans /Reference, le verrou d'une signature d'approbation dans sa seule transformation FieldMDP, et un
+  /Lock /P illisible ;
 - malformés exprès, « abîmés » dans FACTS.json : un champ dont /Kids n'est pas un tableau, un champ sans /FT qui est
   son propre parent, des tableaux imbriqués sur 60 000 niveaux, un chiffré à table des références en flux privé de ses
   40 derniers octets (sa réparation ne retrouve pas /Encrypt) ; celui-ci garde son mot de passe utilisateur dans
@@ -47,7 +50,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))  # -I retire le dossier
 import check_corpus_fonts  # noqa: E402
 import make_corpus_p6  # noqa: E402 - ce que le générateur de p6 sait de ses fichiers
 from make_corpus import (  # noqa: E402 - mots de passe, faits relus par qpdf
-    OWNER_PW, PASSWORDS, USER_PW, Known, corpus_facts, known_of, locks_of, qpdf_opens, write_facts_json)
+    OWNER_PW, PASSWORDS, USER_PW, Known, certification, corpus_facts, known_of, locks_of, qpdf_opens, signature_lock,
+    write_facts_json)
 
 FOLDER = "limites"
 NESTING = 60_000  # niveaux de tableaux imbriqués : bien plus que ce que tient la pile d'un fil Android
@@ -200,6 +204,11 @@ def empty_id() -> bytes:
 # --- Signatures ------------------------------------------------------------------------------------------------------
 
 
+def signed_field(pdf: pikepdf.Pdf) -> pikepdf.Dictionary:
+    """Le premier champ signature rempli du formulaire."""
+    return next(f for f in pdf.Root.AcroForm.Fields if f.get("/FT") == pikepdf.Name.Sig and "/V" in f)
+
+
 def usage_rights_ur() -> bytes:
     """/Perms /UR, la clé des droits d'usage d'Acrobat 6 et 7, avant /UR3 ; contenu factice, comme ur3-seul.pdf de
     p6 : la règle lit la structure."""
@@ -224,7 +233,7 @@ def multiple_locks(p6: Path) -> bytes:
     signature reçoit une seconde référence FieldMDP (Exclude « libre ») : trois verrous, à lire tous. Récrit par
     qpdf, la signature n'est plus valide ; la règle lit la structure, pas la validité."""
     with pikepdf.open(p6 / "champ-verrouille.pdf") as pdf:
-        field = next(f for f in pdf.Root.AcroForm.Fields if f.get("/FT") == pikepdf.Name.Sig and "/V" in f)
+        field = signed_field(pdf)
         field.Lock = pikepdf.Dictionary(Type=pikepdf.Name.SigFieldLock, Action=pikepdf.Name("/Inconnue"),
                                         Fields=pikepdf.Array([pikepdf.String("libre")]))
         field.V.Reference.append(pikepdf.Dictionary(
@@ -234,10 +243,102 @@ def multiple_locks(p6: Path) -> bytes:
                                                V=pikepdf.Name("/1.2"))))
         data = saved(pdf)
     with pikepdf.open(io.BytesIO(data)) as pdf:
-        field = next(f for f in pdf.Root.AcroForm.Fields if f.get("/FT") == pikepdf.Name.Sig and "/V" in f)
+        field = signed_field(pdf)
         actions = [lock["action"] for lock in locks_of(field)]
         expect(actions == ["Inconnue", "Include", "Exclude"], f"verrous lus {actions}")
     return data
+
+
+def rewritten(p6: Path, name: str, change: Callable[[pikepdf.Pdf], None], certified: int | None,
+              locked: int | None) -> bytes:
+    """p6/[name], changé par [change] et récrit par qpdf (la signature n'est plus valide : la règle lit la structure),
+    puis relu : la certification et le verrou des signatures d'approbation doivent valoir [certified] et [locked],
+    lus avec la prudence de R-15 (make_corpus.py)."""
+    with pikepdf.open(p6 / name) as pdf:
+        change(pdf)
+        data = saved(pdf)
+    with pikepdf.open(io.BytesIO(data)) as pdf:
+        perms = pdf.Root.get("/Perms")
+        read = (certification(perms), signature_lock(pdf, perms))
+    expect(read == (certified, locked), f"{name} changé : certification et verrou lus {read}")
+    return data
+
+
+def certifying_reference(pdf: pikepdf.Pdf) -> pikepdf.Dictionary:
+    """La référence DocMDP de la signature de certification."""
+    return next(r for r in pdf.Root.Perms.DocMDP.Reference if r.TransformMethod == pikepdf.Name.DocMDP)
+
+
+def certification_p_unreadable(p6: Path) -> bytes:
+    """Le /P de la certification de p6/certifie-p2.pdf devient le nom /Deux : illisible, il compte comme 1."""
+    def change(pdf: pikepdf.Pdf) -> None:
+        certifying_reference(pdf).TransformParams.P = pikepdf.Name("/Deux")
+    return rewritten(p6, "certifie-p2.pdf", change, certified=1, locked=None)
+
+
+def certification_parameters_not_a_dictionary(p6: Path) -> bytes:
+    """Les /TransformParams de la certification de p6/certifie-p3.pdf deviennent l'entier 3 : mal formés, ils comptent
+    comme une certification qui ne permet rien."""
+    def change(pdf: pikepdf.Pdf) -> None:
+        certifying_reference(pdf).TransformParams = 3
+    return rewritten(p6, "certifie-p3.pdf", change, certified=1, locked=None)
+
+
+def certification_without_parameters(p6: Path) -> bytes:
+    """La certification de p6/certifie-p3.pdf perd ses /TransformParams : P vaut 2, sa valeur par défaut (ISO 32000-1
+    tableau 254)."""
+    def change(pdf: pikepdf.Pdf) -> None:
+        del certifying_reference(pdf).TransformParams
+    return rewritten(p6, "certifie-p3.pdf", change, certified=2, locked=None)
+
+
+def certification_without_p(p6: Path) -> bytes:
+    """Les /TransformParams de la certification de p6/certifie-p3.pdf perdent leur /P : 2, sa valeur par défaut."""
+    def change(pdf: pikepdf.Pdf) -> None:
+        del certifying_reference(pdf).TransformParams.P
+    return rewritten(p6, "certifie-p3.pdf", change, certified=2, locked=None)
+
+
+def certification_not_a_dictionary(p6: Path) -> bytes:
+    """/Perms /DocMDP de p6/certifie-p3.pdf devient l'entier 3 : mal formé, il compte comme une certification qui ne
+    permet rien. Sa signature n'est plus celle de la certification : sa référence /DocMDP (P = 3) se lit en verrou."""
+    def change(pdf: pikepdf.Pdf) -> None:
+        pdf.Root.Perms.DocMDP = 3
+    return rewritten(p6, "certifie-p3.pdf", change, certified=1, locked=3)
+
+
+def certification_without_reference(p6: Path) -> bytes:
+    """La signature de certification de p6/certifie-p3.pdf perd sa /Reference : mal formée, P = 1."""
+    def change(pdf: pikepdf.Pdf) -> None:
+        del pdf.Root.Perms.DocMDP.Reference
+    return rewritten(p6, "certifie-p3.pdf", change, certified=1, locked=None)
+
+
+def lock_in_transform_only(p6: Path) -> bytes:
+    """Le /Lock de p6/approbation-verrouillee-p1.pdf perd son /P : le verrou se lit encore dans la transformation
+    FieldMDP de la signature, où Acrobat l'écrit."""
+    def change(pdf: pikepdf.Pdf) -> None:
+        del signed_field(pdf).Lock.P
+    return rewritten(p6, "approbation-verrouillee-p1.pdf", change, certified=None, locked=1)
+
+
+def lock_p_unreadable(p6: Path) -> bytes:
+    """Le /P du /Lock de p6/approbation-verrouillee-p2.pdf devient le nom /Deux : illisible, il compte comme 1, plus
+    strict que le 2 de la transformation : c'est le plus strict qui vaut."""
+    def change(pdf: pikepdf.Pdf) -> None:
+        signed_field(pdf).Lock.P = pikepdf.Name("/Deux")
+    return rewritten(p6, "approbation-verrouillee-p2.pdf", change, certified=None, locked=1)
+
+
+def lock_in_docmdp_reference(p6: Path) -> bytes:
+    """La signature d'approbation de p6/approbation-verrouillee-p2.pdf reçoit une seconde référence, DocMDP, de P = 1 :
+    hors norme (seule la certification en porte une, ISO 32000-1 §12.8.2.2), elle se lit pourtant en verrou, et c'est
+    la plus stricte qui vaut."""
+    def change(pdf: pikepdf.Pdf) -> None:
+        parameters = pikepdf.Dictionary(Type=pikepdf.Name.TransformParams, P=1, V=pikepdf.Name("/1.2"))
+        signed_field(pdf).V.Reference.append(pikepdf.Dictionary(
+            Type=pikepdf.Name.SigRef, TransformMethod=pikepdf.Name.DocMDP, TransformParams=parameters))
+    return rewritten(p6, "approbation-verrouillee-p2.pdf", change, certified=None, locked=1)
 
 
 # --- Malformés exprès ------------------------------------------------------------------------------------------------
@@ -306,6 +407,27 @@ def produce(p6: Path) -> list[Limit]:
         Limit(f"{FOLDER}/verrous-multiples.pdf", "pikepdf/qpdf, de p6/champ-verrouille.pdf", "/Lock d'action "
               "inconnue, et deux références FieldMDP (Include « verrouille », Exclude « libre »)", Known(),
               multiple_locks(p6)),
+        Limit(f"{FOLDER}/certification-p-illisible.pdf", "pikepdf/qpdf, de p6/certifie-p2.pdf", "certification dont "
+              "le /P est le nom /Deux", Known(), certification_p_unreadable(p6)),
+        Limit(f"{FOLDER}/certification-pas-un-dictionnaire.pdf", "pikepdf/qpdf, de p6/certifie-p3.pdf",
+              "/Perms /DocMDP est l'entier 3", Known(), certification_not_a_dictionary(p6)),
+        Limit(f"{FOLDER}/certification-sans-reference.pdf", "pikepdf/qpdf, de p6/certifie-p3.pdf", "signature de "
+              "certification sans /Reference", Known(), certification_without_reference(p6)),
+        Limit(f"{FOLDER}/certification-parametres-pas-un-dictionnaire.pdf", "pikepdf/qpdf, de p6/certifie-p3.pdf",
+              "/TransformParams de la certification est l'entier 3", Known(),
+              certification_parameters_not_a_dictionary(p6)),
+        Limit(f"{FOLDER}/certification-sans-parametres.pdf", "pikepdf/qpdf, de p6/certifie-p3.pdf", "certification "
+              "sans /TransformParams", Known(), certification_without_parameters(p6)),
+        Limit(f"{FOLDER}/certification-p-absent.pdf", "pikepdf/qpdf, de p6/certifie-p3.pdf", "certification dont les "
+              "/TransformParams n'ont pas de /P", Known(), certification_without_p(p6)),
+        Limit(f"{FOLDER}/verrou-signature-transformation-seule.pdf", "pikepdf/qpdf, de "
+              "p6/approbation-verrouillee-p1.pdf", "verrou du document dans la transformation FieldMDP seule (/Lock "
+              "sans /P)", Known(), lock_in_transform_only(p6)),
+        Limit(f"{FOLDER}/verrou-signature-p-illisible.pdf", "pikepdf/qpdf, de p6/approbation-verrouillee-p2.pdf",
+              "/Lock /P est le nom /Deux, la transformation dit 2", Known(), lock_p_unreadable(p6)),
+        Limit(f"{FOLDER}/verrou-signature-docmdp.pdf", "pikepdf/qpdf, de p6/approbation-verrouillee-p2.pdf",
+              "signature d'approbation qui porte aussi une référence DocMDP de P = 1", Known(),
+              lock_in_docmdp_reference(p6)),
         Limit(f"{FOLDER}/champ-kids-pas-un-tableau.pdf", "pikepdf/qpdf", "champ texte dont /Kids est l'entier 1",
               Known(damaged=True), kids_not_an_array()),
         Limit(f"{FOLDER}/champ-son-propre-parent.pdf", "pikepdf/qpdf", "champ sans /FT dont /Parent est lui-même",

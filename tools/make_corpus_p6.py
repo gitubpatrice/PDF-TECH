@@ -4,7 +4,11 @@ et MANIFEST.tsv ; puis réécrit corpus/FACTS.json avec les faits de tout le cor
 Recopié de pdf_tech_kotlin_proto, tools/make_corpus_p6.py, commit 6450d40. Écarts : le cas tiré d'une sortie de
 PDF Tech 1.13.7 (`sorties-1137/`, produite sur un émulateur, qu'aucun script ne refait) est retiré ; le certificat
 s'appelle `.crt` (le `.gitignore` du dépôt ignore tout `*.pem`, forme des clés) ; FACTS.json et la garde des polices
-(D-054) sont ajoutés.
+(D-054) sont ajoutés. Puis, après la relecture adverse de l'étape 2.3 (pdf_tech_kotlin_proto, docs/03-ARCHITECTURE.md
+§5 et §17, D-056) : un cas peut porter plusieurs genres (un enregistrement de la visionneuse en mêle) ; le plan dit
+tous les refus, puis les conséquences à accepter et les avis ; « signé » veut dire un champ signé ou une
+certification ; « ajouts seulement » sans signature et le verrou d'une signature d'approbation sont lus ; huit
+fichiers et leurs cas départagent ce que les 74 cas de P6 ne départageaient pas.
 
 Usage :
     python -I -X utf8 tools/make_corpus_p6.py corpus corpus/p6
@@ -15,9 +19,10 @@ reportlab (la base), pikepdf/qpdf (XMP, chiffrement, flux d'objets, droits d'usa
 révisions incrémentales). Les signatures viennent d'une clé jetable, tenue en mémoire et jamais écrite ; seul le
 certificat est gardé, racine de confiance du juge de P6 (tools/check_p6.py du prototype, qui entrera avec son test).
 
-plan.json fixe AVANT toute mesure, pour chaque cas (une entrée, une ouverture, une modification), ce que la règle de
-choix exige (D-049 ; prototype, docs/phase1/P6-enregistrement.md § Règle de choix) : enregistrement complet ou
-incrémental, avec ses avertissements et le sort du chiffrement, ou refus et sa raison. La règle est écrite ici une
+plan.json fixe AVANT toute mesure, pour chaque cas (une entrée, une ouverture, un ou plusieurs genres de
+modification), ce que la règle de choix exige (D-049, D-056 ; prototype, docs/phase1/P6-enregistrement.md § Règle de
+choix) : enregistrement complet ou incrémental, avec ses conséquences à accepter, ses avis et le sort du chiffrement,
+ou tous ses refus. La règle est écrite ici une
 seule fois, sur les faits que ce script connaît de chaque entrée ; le moteur l'implémente de son côté, sur ce qu'il
 lit ; le contrôle compare. Chaque fait déclaré est relu sur le fichier avant que le plan soit écrit, puis recoupé avec
 FACTS.json (lu par qpdf) : un écart arrête le script.
@@ -111,10 +116,12 @@ class Facts:
     """Ce que le producteur sait d'une entrée : chaque fait est relu sur le fichier par `check_facts`."""
 
     fields: tuple[str, ...] = ()  # champs texte que le plan remplit
-    signatures: int = 0  # champs signature remplis
-    certification: int | None = None  # P de /DocMDP
+    signatures: int = 0  # champs signature remplis (dans /Fields)
+    certification: int | None = None  # P de /Perms /DocMDP
+    signature_lock: int | None = None  # le P le plus strict des signatures d'approbation (/Lock /P, PDF 2.0)
     locked: frozenset[str] = frozenset()  # champs verrouillés par une signature (FieldMDP)
-    usage_rights: bool = False  # /Perms /UR3 (droits d'usage d'Adobe), sans signature d'auteur
+    usage_rights: bool = False  # /Perms /UR3 (droits d'usage d'Adobe)
+    append_only: bool = False  # /AcroForm /SigFlags « ajouts seulement » (pyHanko le lève en signant)
     broken_structure: bool = False  # le dernier startxref ne désigne pas une table de références
     encryption: Encryption | None = None
     revisions: int = 1
@@ -132,15 +139,21 @@ class Source:
 @dataclass(frozen=True)
 class Case:
     source: Source
-    kind: Kind
-    field: str | None = None
+    kinds: tuple[Kind, ...]  # dans l'ordre de Kind, celui où le moteur nomme les droits refusés
+    field: str | None = None  # le champ que remplit FILL
     opening: str | None = None  # "user" ou "owner" pour une entrée chiffrée
+
+    def __post_init__(self) -> None:
+        if not self.kinds or list(self.kinds) != [kind for kind in Kind if kind in self.kinds]:
+            raise ValueError(f"genres vides, en double ou dans le désordre : {self.kinds}")
+        if (self.field is not None) != (Kind.FILL in self.kinds):
+            raise ValueError(f"un champ va avec FILL, et seulement avec lui : {self.kinds}, {self.field}")
 
     @property
     def id(self) -> str:
         stem = Path(self.source.name).stem
-        parts = [stem, self.kind.value.lower() + (f"-{self.field}" if self.field else "")]
-        return "--".join(parts + ([self.opening] if self.opening else []))
+        kinds = "+".join(kind.value.lower() + (f"-{self.field}" if kind is Kind.FILL else "") for kind in self.kinds)
+        return "--".join([stem, kinds] + ([self.opening] if self.opening else []))
 
     @property
     def password(self) -> str | None:
@@ -154,40 +167,72 @@ class Case:
 
 
 def expected(case: Case) -> dict:
-    """Le résultat que la règle exige pour un cas. L'ordre des refus est celui de la règle : un droit refusé par le
-    chiffrement, puis la certification, puis le verrou d'un champ ; une structure à réparer interdit l'ajout, et
-    un document chiffré ne se réécrit en entier que si l'on tient ses deux mots de passe."""
-    facts, kind, encryption = case.source.facts, case.kind, case.source.facts.encryption
-    if encryption and case.opening == "user" and all(right in encryption.forbidden for right in PERMITTED_BY[kind]):
-        return {"mode": "refused", "reason": "permission", "permission": PERMITTED_BY[kind][0]}
-    if facts.certification is not None and not certification_allows(facts.certification, kind):
-        return {"mode": "refused", "reason": "certification", "p": facts.certification}
-    if kind is Kind.FILL and case.field in facts.locked:
-        return {"mode": "refused", "reason": "locked_field", "field": case.field}
-    rewritable = encryption is None or encryption.both_passwords_known(case.opening)
+    """Le résultat que la règle exige pour un cas : tous ses refus ; sinon le mode d'enregistrement, les conséquences
+    à accepter, les avis et le sort du chiffrement.
+
+    « Signé » : un champ signé ou une certification, une signature qu'une réécriture détruirait. Une structure à
+    réparer se réécrit (l'ajout supposerait une chaîne saine) ; un document signé reçoit un ajout, qui garde la
+    version signée ; un document « ajouts seulement » sans signature, ou chiffré sans ses deux mots de passe, aussi,
+    et ce qu'il contenait reste lisible (historique gardé, à accepter) ; tout autre se réécrit. Les droits d'usage
+    d'Adobe sont perdus dans tous les cas : retirés par une réécriture, invalidés par un ajout qui sort de ce qu'ils
+    permettent."""
+    reasons = refusals(case)
+    if reasons:
+        return {"mode": "refused", "reasons": reasons}
+    facts, encryption = case.source.facts, case.source.facts.encryption
+    signed = facts.signatures > 0 or facts.certification is not None
+    lost = ["usage_rights_lost"] if facts.usage_rights else []
+    rewritten, kept = ("reencrypted", "kept") if encryption else ("none", "none")
     if facts.broken_structure:
-        if not rewritable:  # ni ajout sûr, ni rechiffrement avec les mêmes mots de passe
-            return {"mode": "refused", "reason": "broken_structure"}
-        return outcome("full", rewrite_warnings(facts, "signature_lost"), "reencrypted" if encryption else "none")
-    if facts.signatures:
-        return outcome("incremental", ["signed"], "kept" if encryption else "none")
-    if not rewritable:
-        return outcome("incremental", [], "kept")
-    return outcome("full", rewrite_warnings(facts, None), "reencrypted" if encryption else "none")
+        return outcome("full", (["signature_lost"] if signed else []) + lost, [], rewritten)
+    if signed:
+        return outcome("incremental", lost, ["signed_revision_kept"], kept)
+    if facts.append_only or not rewritable(case):
+        return outcome("incremental", ["history_kept"] + lost, [], kept)
+    return outcome("full", lost, [], rewritten)
 
 
-def rewrite_warnings(facts: Facts, lost: str | None) -> list[str]:
-    """Ce qu'une réécriture fait perdre : la signature ([lost], si l'entrée est signée), les droits d'usage."""
-    return ([lost] if lost and facts.signatures else []) + (["usage_rights_removed"] if facts.usage_rights else [])
+def refusals(case: Case) -> list[dict]:
+    """Tous les refus, dans l'ordre de la règle, chacun une fois : les droits que le chiffrement refuse à
+    l'utilisateur (pour chaque genre qu'aucun de ses droits ne permet, le plus direct), la certification, le verrou
+    d'une signature d'approbation, le champ écrit et verrouillé, puis une structure à réparer qui ne peut être
+    réécrite (ni ajout sûr, ni rechiffrement avec les mêmes mots de passe)."""
+    facts, encryption = case.source.facts, case.source.facts.encryption
+    reasons: list[dict] = []
+    if encryption and case.opening == "user":
+        for kind in case.kinds:
+            reason = {"reason": "permission", "permission": PERMITTED_BY[kind][0]}
+            if all(right in encryption.forbidden for right in PERMITTED_BY[kind]) and reason not in reasons:
+                reasons.append(reason)
+    for name, p in (("certification", facts.certification), ("signature_lock", facts.signature_lock)):
+        if p is not None and not all(allows(p, kind) for kind in case.kinds):
+            reasons.append({"reason": name, "allowed": allowed_changes(p)})
+    if Kind.FILL in case.kinds and case.field in facts.locked:
+        reasons.append({"reason": "locked_field", "field": case.field})
+    if facts.broken_structure and not rewritable(case):
+        reasons.append({"reason": "repair_needs_both_passwords"})
+    return reasons
 
 
-def certification_allows(p: int, kind: Kind) -> bool:
-    """ISO 32000-1 § 12.8.2.2 : P = 1 rien ; P = 2 remplir (et signer) ; P = 3 remplir et annoter."""
+def rewritable(case: Case) -> bool:
+    """Pas chiffré, ou chiffré et ouvert avec ses deux mots de passe : il peut être réécrit, rechiffré à l'identique."""
+    encryption = case.source.facts.encryption
+    return encryption is None or encryption.both_passwords_known(case.opening)
+
+
+def allowed_changes(p: int) -> str:
+    """Ce que permet le P d'une certification ou d'un verrou (ISO 32000-1 § 12.8.2.2, tableau 254), nommé comme
+    AllowedChanges dans le moteur ; un P hors de 1 à 3 n'est pas conforme, et compte comme 1 (architecture R-15)."""
+    return {2: "FORM_FILLING", 3: "FORM_FILLING_AND_ANNOTATIONS"}.get(p, "NONE")
+
+
+def allows(p: int, kind: Kind) -> bool:
+    """P = 1 rien ; P = 2 remplir (et signer) ; P = 3 remplir et annoter."""
     return (p == 2 and kind is Kind.FILL) or (p == 3 and kind in (Kind.FILL, Kind.ANNOTATE))
 
 
-def outcome(mode: str, warnings: list[str], encryption: str) -> dict:
-    return {"mode": mode, "warnings": warnings, "encryption": encryption}
+def outcome(mode: str, consequences: list[str], notices: list[str], encryption: str) -> dict:
+    return {"mode": mode, "consequences": consequences, "notices": notices, "encryption": encryption}
 
 
 # --- Fichiers produits ----------------------------------------------------------------------------------------------
@@ -255,15 +300,20 @@ def incremental(source: bytes, change: Callable[[IncrementalPdfFileWriter], None
 
 
 def sign(source: bytes, signing: Signing, field: str, password: str | None = None, certify: int | None = None,
-         lock: tuple[str, ...] = ()) -> bytes:
-    """Une signature invisible dans un nouveau champ [field], ajoutée en incrémental."""
+         lock: tuple[str, ...] = (), lock_document: int | None = None) -> bytes:
+    """Une signature invisible dans un nouveau champ [field], ajoutée en incrémental. [lock] : les champs qu'elle
+    verrouille (FieldMDP) ; [lock_document] : le P qu'elle impose au document (PDF 2.0, /Lock /P ; pyHanko l'écrit
+    aussi dans la transformation FieldMDP de la signature, comme Acrobat)."""
+    if lock_document is not None and not lock:
+        raise ValueError("le verrou du document s'écrit dans celui des champs")
     writer = IncrementalPdfFileWriter(io.BytesIO(source), strict=False)
     if password is not None:
         writer.encrypt(password)
     meta = signers.PdfSignatureMetadata(field_name=field, certify=certify is not None,
-                                        docmdp_permissions=fields.MDPPerm(certify or 2))
-    spec = fields.SigFieldSpec(field, field_mdp_spec=fields.FieldMDPSpec(fields.FieldMDPAction.INCLUDE,
-                                                                         fields=list(lock))) if lock else None
+                                        docmdp_permissions=fields.MDPPerm(certify or lock_document or 2))
+    spec = fields.SigFieldSpec(
+        field, field_mdp_spec=fields.FieldMDPSpec(fields.FieldMDPAction.INCLUDE, fields=list(lock)),
+        doc_mdp_update_value=fields.MDPPerm(lock_document) if lock_document is not None else None) if lock else None
     buffer = io.BytesIO()
     signers.sign_pdf(writer, meta, signer=signing.signer, output=buffer, new_field_spec=spec)
     return buffer.getvalue()
@@ -338,6 +388,8 @@ class Corpus:
         approval = sign(base, self.signing, "Signature1")
         encrypted_base = with_encryption(base)
         historique = incremental(base_document(SENTINEL_AUTHOR, SENTINEL_VALUE, SENTINEL_NOTE), revise)
+        certified_restricted = sign(with_encryption(base, R=4, aes=True, allow=NO_ANNOTATING_NOR_FILLING),
+                                    self.signing, "Signature1", password=OWNER_PW, certify=1)
         produced = {
             "approbation.pdf": (approval, "une signature d'approbation (sans certification), champs libres"),
             **{f"certifie-p{p}.pdf": (sign(base, self.signing, "Signature1", certify=p),
@@ -359,6 +411,27 @@ class Corpus:
                                            "la seconde les remplace ou les retire"),
             "chiffre-xref-faux.pdf": (break_startxref((self.phase0 / "chiffre-aes-128.pdf").read_bytes()),
                                       "chiffre-aes-128 dont le startxref est faux"),
+            # Ce que les fichiers d'avant ne départageaient pas (relecture adverse de l'étape 2.3, D-056).
+            "certifie-hors-formulaire.pdf": (
+                incremental(sign(base, self.signing, "Signature1", certify=2), without_field("Signature1")),
+                "certifié P = 2, puis une révision retire le champ signature de /Fields (son widget reste sur la "
+                "page) : aucun champ signé, toujours certifié"),
+            "ajouts-seulement.pdf": (with_append_only(base),
+                                     "/SigFlags « ajouts seulement » sans aucune signature"),
+            **{f"approbation-verrouillee-p{p}.pdf": (
+                sign(base, self.signing, "Signature1", lock=("verrouille",), lock_document=p),
+                f"signature d'approbation qui verrouille le champ « verrouille » et le document (/Lock /P {p}, PDF 2.0 ;"
+                " transformation FieldMDP, Acrobat)") for p in (1, 2)},
+            "signe-droits-usage.pdf": (sign(add_usage_rights(base), self.signing, "Signature1"),
+                                       "/Perms /UR3 (droits d'usage d'Adobe), puis une signature d'approbation"),
+            "certifie-chiffre.pdf": (certified_restricted, f"AES-128 (R4 ; « {USER_PW} » / « {OWNER_PW} » ; annoter "
+                                                           "et remplir refusés à l'utilisateur), puis certifié P = 1"),
+            "certifie-chiffre-xref-faux.pdf": (break_startxref(certified_restricted),
+                                               "certifie-chiffre dont le startxref est faux"),
+            "chiffre-aes256-xref-faux.pdf": (break_startxref(encrypted_base),
+                                             f"AES-256 (R6 ; « {USER_PW} » / « {OWNER_PW} ») dont le startxref est "
+                                             "faux : ouvert par le propriétaire, le mot de passe de l'utilisateur ne "
+                                             "se retrouve pas"),
         }
         for name, (data, _) in produced.items():
             (self.out / name).write_bytes(data)
@@ -366,9 +439,30 @@ class Corpus:
         return [source(f"p6/{name}", purpose, producer_of(name)) for name, (_, purpose) in produced.items()]
 
 
-def with_encryption(source: bytes) -> bytes:
+NO_ANNOTATING_NOR_FILLING = pikepdf.Permissions(modify_annotation=False, modify_form=False)
+
+
+def with_encryption(source: bytes, **options) -> bytes:
+    """Chiffré par qpdf, « motdepasse » / « proprietaire » ; R6 par défaut, ou ce que disent [options]."""
     with pikepdf.open(io.BytesIO(source)) as pdf:
-        return saved(pdf, encryption=pikepdf.Encryption(user=USER_PW, owner=OWNER_PW, R=6))
+        return saved(pdf, encryption=pikepdf.Encryption(user=USER_PW, owner=OWNER_PW, **({"R": 6} | options)))
+
+
+def with_append_only(source: bytes) -> bytes:
+    """/AcroForm /SigFlags 3 (signatures présentes, ajouts seulement), sans aucune signature : ce que laisse un outil
+    qui retire les signatures sans baisser le drapeau."""
+    with pikepdf.open(io.BytesIO(source)) as pdf:
+        pdf.Root.AcroForm.SigFlags = 3
+        return saved(pdf)
+
+
+def without_field(name: str) -> Callable[[IncrementalPdfFileWriter], None]:
+    """Une révision qui retire le champ [name] de /AcroForm /Fields ; son widget reste dans les /Annots de sa page."""
+    def change(writer: IncrementalPdfFileWriter) -> None:
+        form = writer.root["/AcroForm"]
+        form["/Fields"] = generic.ArrayObject(ref for ref in form["/Fields"] if ref.get_object()["/T"] != name)
+        writer.update_container(form)
+    return change
 
 
 def with_object_streams(source: bytes) -> bytes:
@@ -393,33 +487,51 @@ def empty_signature_field(writer: IncrementalPdfFileWriter) -> None:
 
 
 def producer_of(name: str) -> str:
-    if name in ("ur3-seul.pdf",):
+    if name in ("ur3-seul.pdf", "ajouts-seulement.pdf"):
         return "reportlab + pikepdf/qpdf"
+    if name == "chiffre-aes256-xref-faux.pdf":
+        return "reportlab + pikepdf/qpdf + script"
     if name == "chiffre-xref-faux.pdf":
         return "make_corpus.py + script"
-    return f"reportlab + pikepdf/qpdf + pyHanko {version('pyHanko')}"
+    return f"reportlab + pikepdf/qpdf + pyHanko {version('pyHanko')}" + (" + script" if "xref-faux" in name else "")
 
 
 # --- Les faits de chaque entrée, et les cas ------------------------------------------------------------------------
 
 BASE = dict(fields=BASE_FIELDS)
+SIGNED = dict(fields=BASE_FIELDS, append_only=True)  # pyHanko lève « ajouts seulement » (/SigFlags 3) en signant
 ALL_RIGHTS_BUT_ASSEMBLY = frozenset({"modify_assembly"})  # pikepdf.Permissions() par défaut
+NEITHER_ANNOTATE_NOR_FILL = ALL_RIGHTS_BUT_ASSEMBLY | {"modify_annotation", "modify_form"}
 FACTS = {
-    "p6/approbation.pdf": Facts(**BASE, signatures=1, revisions=2),
-    "p6/certifie-p1.pdf": Facts(**BASE, signatures=1, certification=1, revisions=2),
-    "p6/certifie-p2.pdf": Facts(**BASE, signatures=1, certification=2, revisions=2),
-    "p6/certifie-p3.pdf": Facts(**BASE, signatures=1, certification=3, revisions=2),
-    "p6/deux-signatures.pdf": Facts(**BASE, signatures=2, revisions=3),
-    "p6/champ-verrouille.pdf": Facts(**BASE, signatures=1, locked=frozenset({"verrouille"}), revisions=2),
-    "p6/signe-chiffre.pdf": Facts(**BASE, signatures=1, revisions=2,
+    "p6/approbation.pdf": Facts(**SIGNED, signatures=1, revisions=2),
+    "p6/certifie-p1.pdf": Facts(**SIGNED, signatures=1, certification=1, revisions=2),
+    "p6/certifie-p2.pdf": Facts(**SIGNED, signatures=1, certification=2, revisions=2),
+    "p6/certifie-p3.pdf": Facts(**SIGNED, signatures=1, certification=3, revisions=2),
+    "p6/deux-signatures.pdf": Facts(**SIGNED, signatures=2, revisions=3),
+    "p6/champ-verrouille.pdf": Facts(**SIGNED, signatures=1, locked=frozenset({"verrouille"}), revisions=2),
+    "p6/signe-chiffre.pdf": Facts(**SIGNED, signatures=1, revisions=2,
                                   encryption=Encryption(USER_PW, OWNER_PW, 6, ALL_RIGHTS_BUT_ASSEMBLY)),
-    "p6/signe-flux-objets.pdf": Facts(**BASE, signatures=1, revisions=2),
-    "p6/signe-xref-faux.pdf": Facts(**BASE, signatures=1, broken_structure=True, revisions=3),
+    "p6/signe-flux-objets.pdf": Facts(**SIGNED, signatures=1, revisions=2),
+    "p6/signe-xref-faux.pdf": Facts(**SIGNED, signatures=1, broken_structure=True, revisions=3),
     "p6/champ-signature-vide.pdf": Facts(**BASE, revisions=2),
     "p6/ur3-seul.pdf": Facts(**BASE, usage_rights=True),
     "p6/historique.pdf": Facts(**BASE, revisions=2, sentinels=(SENTINEL_AUTHOR, SENTINEL_VALUE, SENTINEL_NOTE)),
     "p6/chiffre-xref-faux.pdf": Facts(broken_structure=True,
                                       encryption=Encryption(USER_PW, OWNER_PW, 4, ALL_RIGHTS_BUT_ASSEMBLY)),
+    "p6/certifie-hors-formulaire.pdf": Facts(**SIGNED, certification=2, revisions=3),
+    "p6/ajouts-seulement.pdf": Facts(**BASE, append_only=True),
+    "p6/approbation-verrouillee-p1.pdf": Facts(**SIGNED, signatures=1, signature_lock=1,
+                                               locked=frozenset({"verrouille"}), revisions=2),
+    "p6/approbation-verrouillee-p2.pdf": Facts(**SIGNED, signatures=1, signature_lock=2,
+                                               locked=frozenset({"verrouille"}), revisions=2),
+    "p6/signe-droits-usage.pdf": Facts(**SIGNED, signatures=1, usage_rights=True, revisions=2),
+    "p6/certifie-chiffre.pdf": Facts(**SIGNED, signatures=1, certification=1, revisions=2,
+                                     encryption=Encryption(USER_PW, OWNER_PW, 4, NEITHER_ANNOTATE_NOR_FILL)),
+    "p6/certifie-chiffre-xref-faux.pdf": Facts(**SIGNED, signatures=1, certification=1, broken_structure=True,
+                                               revisions=2,
+                                               encryption=Encryption(USER_PW, OWNER_PW, 4, NEITHER_ANNOTATE_NOR_FILL)),
+    "p6/chiffre-aes256-xref-faux.pdf": Facts(**BASE, broken_structure=True,
+                                             encryption=Encryption(USER_PW, OWNER_PW, 6, ALL_RIGHTS_BUT_ASSEMBLY)),
     # Repris du corpus de base (tools/make_corpus.py) ; les chiffrés tels qu'il les déclare.
     "texte-latin.pdf": Facts(),
     "formulaire.pdf": Facts(fields=("nom",)),
@@ -427,7 +539,7 @@ FACTS = {
     "signets.pdf": Facts(),
     "rotation-crop.pdf": Facts(),
     "flux-objets.pdf": Facts(),
-    "signe-certificat.pdf": Facts(signatures=1, revisions=2),
+    "signe-certificat.pdf": Facts(signatures=1, append_only=True, revisions=2),
     **{spec.name: Facts(encryption=Encryption(spec.user, OWNER_PW, spec.revision, spec.refused))
        for spec in ENCRYPTED},
 }
@@ -439,12 +551,18 @@ def source(name: str, purpose: str, producer: str) -> Source:
 
 
 def cases(sources: dict[str, Source]) -> list[Case]:
-    """Chaque ligne de la règle exercée au moins une fois, et chaque entrée par les genres qui la concernent."""
-    everything = (Kind.ANNOTATE, Kind.FILL, Kind.METADATA, Kind.ROTATE, Kind.DRAW)
+    """Chaque ligne de la règle exercée au moins une fois, et chaque entrée par les genres qui la concernent ; puis
+    des enregistrements de plusieurs genres, comme ceux de la visionneuse."""
+    everything = tuple(Kind)
 
     def of(name: str, kinds=everything, field: str | None = "libre", openings=(None,)) -> list[Case]:
-        return [Case(sources[name], kind, field if kind is Kind.FILL else None, opening)
+        """Un cas par genre et par ouverture."""
+        return [Case(sources[name], (kind,), field if kind is Kind.FILL else None, opening)
                 for opening in openings for kind in kinds]
+
+    def together(name: str, kinds: tuple[Kind, ...], field: str | None = None, opening: str | None = None) -> Case:
+        """Un cas de plusieurs genres à la fois."""
+        return Case(sources[name], kinds, field, opening)
 
     no_fill = (Kind.ANNOTATE, Kind.METADATA, Kind.ROTATE, Kind.DRAW)
     result = [
@@ -473,6 +591,28 @@ def cases(sources: dict[str, Source]) -> list[Case]:
           + of(name, (Kind.METADATA,), openings=("owner",))],
         *of("chiffre-proprietaire-seul.pdf", no_fill, openings=("user",)),
         *of("chiffre-proprietaire-seul.pdf", (Kind.METADATA,), openings=("owner",)),
+        # Ce que les 74 cas de P6 ne départageaient pas (relecture adverse de l'étape 2.3, D-056) : « signé » sans champ
+        # signé, « ajouts seulement » sans signature, le verrou d'une signature d'approbation, les droits d'usage
+        # perdus par un ajout, plusieurs refus à la fois, un AES-256 à réparer ouvert par le propriétaire.
+        *of("p6/certifie-hors-formulaire.pdf", (Kind.ANNOTATE, Kind.FILL)),
+        *of("p6/ajouts-seulement.pdf", (Kind.FILL, Kind.METADATA, Kind.ROTATE)),
+        *of("p6/approbation-verrouillee-p1.pdf"),
+        *of("p6/approbation-verrouillee-p1.pdf", (Kind.FILL,), field="verrouille"),
+        *of("p6/approbation-verrouillee-p2.pdf", (Kind.ANNOTATE, Kind.FILL)),
+        *of("p6/signe-droits-usage.pdf", (Kind.FILL, Kind.METADATA)),
+        *of("p6/certifie-chiffre.pdf", (Kind.ANNOTATE, Kind.FILL), openings=("user",)),
+        *of("p6/certifie-chiffre.pdf", (Kind.METADATA,), openings=("owner",)),
+        *of("p6/certifie-chiffre-xref-faux.pdf", (Kind.ANNOTATE,), openings=("user", "owner")),
+        *of("p6/chiffre-aes256-xref-faux.pdf", (Kind.ANNOTATE,), openings=("user", "owner")),
+        # Plusieurs genres dans un même enregistrement.
+        together("p6/certifie-p2.pdf", (Kind.ANNOTATE, Kind.FILL), "libre"),
+        together("p6/certifie-p3.pdf", (Kind.ANNOTATE, Kind.FILL), "libre"),
+        together("p6/certifie-p3.pdf", (Kind.ANNOTATE, Kind.METADATA)),
+        together("p6/champ-verrouille.pdf", (Kind.ANNOTATE, Kind.FILL), "verrouille"),
+        together("p6/approbation-verrouillee-p2.pdf", (Kind.ANNOTATE, Kind.FILL), "libre"),
+        together("p6/ur3-seul.pdf", (Kind.ANNOTATE, Kind.FILL, Kind.METADATA), "libre"),
+        together("p6/certifie-chiffre.pdf", (Kind.ANNOTATE, Kind.FILL, Kind.METADATA), "libre", "user"),
+        together("chiffre-proprietaire-seul.pdf", (Kind.METADATA, Kind.ROTATE, Kind.DRAW), opening="user"),
     ]
     ids = [case.id for case in result]
     if len(ids) != len(set(ids)):
@@ -529,13 +669,17 @@ def check_passwords(data: bytes, item: Source) -> None:
 
 def check_signatures(data: bytes, item: Source, signing: Signing) -> None:
     """Chaque signature intacte, valide, de confiance (sauf signe-certificat.pdf, dont la clé du corpus de base n'a
-    pas gardé son certificat : intacte et valide seulement) ; certification et verrou tels que déclarés."""
+    pas gardé son certificat : intacte et valide seulement) ; certification, verrou des signatures d'approbation et
+    champs verrouillés tels que déclarés, lus par pyHanko (`docmdp_level` : la référence /DocMDP de la signature,
+    sinon le /P de son /Lock)."""
     reader = PdfFileReader(io.BytesIO(data), strict=False)
     if item.facts.encryption:
         reader.decrypt(item.facts.encryption.user)
     signatures = reader.embedded_signatures
     expect(len(signatures) == item.facts.signatures, item, f"{len(signatures)} signatures")
     ours = item.name.startswith("p6/")
+    certifying = reference_of(reader.root.get("/Perms", generic.DictionaryObject()), "/DocMDP")
+    approval_levels = []
     for embedded in signatures:
         context = ValidationContext(trust_roots=[signing.certificate] if ours else [embedded.signer_cert],
                                     allow_fetching=False)
@@ -543,9 +687,26 @@ def check_signatures(data: bytes, item: Source, signing: Signing) -> None:
         expect(status.intact and status.valid and status.trusted and status.docmdp_ok, item,
                f"{embedded.field_name} : {status.summary()}")
         level = embedded.docmdp_level
-        expect((level.value if level else None) == item.facts.certification, item, f"DocMDP {level}")
+        if certifying is not None and reference_of(embedded.sig_field, "/V") == certifying:
+            expect(level is not None and level.value == item.facts.certification, item, f"DocMDP {level}")
+        elif level is not None:
+            approval_levels.append(level.value)
         locked = frozenset(embedded.fieldmdp.fields) if embedded.fieldmdp else frozenset()
         expect(locked == item.facts.locked, item, f"FieldMDP {sorted(locked)}")
+    expect(min(approval_levels, default=None) == item.facts.signature_lock, item,
+           f"verrou des signatures d'approbation {approval_levels}")
+
+
+def reference_of(dictionary: generic.PdfObject, key: str) -> tuple[int, int] | None:
+    """L'objet que désigne [key] dans [dictionary], s'il est indirect : (numéro, génération). Dans un document
+    chiffré, pyHanko rend un objet direct déchiffré à la demande, à ouvrir d'abord."""
+    if isinstance(dictionary, generic.DecryptedObjectProxy):
+        dictionary = dictionary.decrypted
+    try:
+        value = dictionary.raw_get(key)
+    except KeyError:
+        return None
+    return (value.idnum, value.generation) if isinstance(value, generic.IndirectObject) else None
 
 
 def expect(condition: bool, item: Source, what: str) -> None:
@@ -558,7 +719,8 @@ def cross_check(entry: dict, item: Source) -> list[str]:
     pyHanko) : deux lectures du même fichier doivent dire la même chose."""
     facts = item.facts
     declared = {"signatures": facts.signatures, "certification": facts.certification,
-                "usage_rights": facts.usage_rights, "structure_sound": not facts.broken_structure}
+                "signature_lock": facts.signature_lock, "usage_rights": facts.usage_rights,
+                "append_only": facts.append_only, "structure_sound": not facts.broken_structure}
     problems = [f"{item.name} : {key} déclaré {want!r}, FACTS.json {entry.get(key)!r}"
                 for key, want in declared.items() if entry.get(key) != want]
     read = entry.get("encryption")
@@ -588,12 +750,12 @@ def known(name: str) -> Known:
 
 def plan(all_cases: list[Case]) -> dict:
     return {
-        "about": "Corpus de P6, produit par tools/make_corpus_p6.py ; règle : D-049 (pdf_tech_kotlin_proto, "
-                 "docs/phase1/P6-enregistrement.md)",
+        "about": "Corpus de P6, produit par tools/make_corpus_p6.py ; règle : D-049 et D-056 (pdf_tech_kotlin_proto, "
+                 "docs/phase1/P6-enregistrement.md, docs/03-ARCHITECTURE.md §5)",
         "certificate": f"p6/{CERTIFICATE}",
         "modifications": {kind.value: params for kind, params in MODIFICATIONS.items()},
         "cases": [{"id": case.id, "input": case.source.name, "opening": case.opening, "password": case.password,
-                   "modification": case.kind.value, "field": case.field, "expected": expected(case)}
+                   "kinds": [kind.value for kind in case.kinds], "field": case.field, "expected": expected(case)}
                   for case in all_cases],
         "merges": [{"id": "fusion-signets", "inputs": ["signets.pdf", "texte-latin.pdf", "signets.pdf"]}],
         "sentinels": {name: list(facts.sentinels) for name, facts in FACTS.items() if facts.sentinels},

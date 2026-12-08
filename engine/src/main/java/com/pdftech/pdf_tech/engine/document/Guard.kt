@@ -1,6 +1,6 @@
 package com.pdftech.pdf_tech.engine.document
 
-import com.pdftech.pdf_tech.engine.contract.CertificationLevel
+import com.pdftech.pdf_tech.engine.contract.AllowedChanges
 import com.pdftech.pdf_tech.engine.contract.Consequence
 import com.pdftech.pdf_tech.engine.contract.DocumentRight
 import com.pdftech.pdf_tech.engine.contract.Notice
@@ -9,7 +9,7 @@ import com.pdftech.pdf_tech.engine.contract.Refusal
 
 /**
  * Les cinq genres de modification d'un document (docs/phase1/P6-enregistrement.md § Règle de choix) : ce que la règle
- * distingue. Les outils qui modifient un document en sont chacun un.
+ * distingue. L'ordre est celui où la garde nomme les droits refusés.
  */
 internal enum class ModificationKind {
     /** Créer une annotation (visionneuse, Annoter). */
@@ -28,10 +28,14 @@ internal enum class ModificationKind {
     DRAW,
 }
 
-/** Ce qu'un outil fait au document qu'il modifie : son genre, et les champs qu'il écrit (remplir seulement). */
-internal data class Modification(val kind: ModificationKind, val fields: Set<String> = emptySet()) {
+/**
+ * Ce qu'un enregistrement fait au document qu'il modifie : ses genres, un ou plusieurs (la visionneuse enregistre
+ * ensemble annotations, champs et métadonnées), et les champs qu'il écrit (s'il remplit).
+ */
+internal data class Modification(val kinds: Set<ModificationKind>, val fields: Set<String> = emptySet()) {
     init {
-        require(fields.isEmpty() || kind == ModificationKind.FILL) { "seul un remplissage écrit des champs" }
+        require(kinds.isNotEmpty()) { "une modification sans genre" }
+        require(fields.isEmpty() || ModificationKind.FILL in kinds) { "seul un remplissage écrit des champs" }
     }
 }
 
@@ -46,7 +50,7 @@ internal enum class SaveMode {
 
 /** Ce que la garde dit d'un outil sur un document. */
 internal sealed interface Verdict {
-    /** Tous les motifs, dans l'ordre de D-049 (R-11). */
+    /** Tous les motifs, dans l'ordre de D-049, chacun une fois (R-11). */
     data class Refused(val reasons: List<Refusal>) : Verdict {
         init {
             require(reasons.isNotEmpty()) { "un refus sans motif" }
@@ -60,8 +64,8 @@ internal sealed interface Verdict {
 /**
  * La garde des outils qui modifient un document (docs/03-ARCHITECTURE.md §5, D-049, D-052, D-056) : pure, elle ne lit
  * que les faits (R-15). La règle est celle que P6 a tenue sur trois appareils (`save/SavePlan.kt` du prototype),
- * écrite aussi à part, en Python, dans `tools/make_corpus_p6.py` (`expected`), qui donne `corpus/p6/plan.json` : les
- * deux se confrontent sur l'appareil, cas par cas (`GuardOracleTest`).
+ * étendue par D-056, et écrite aussi à part, en Python, dans `tools/make_corpus_p6.py` (`expected`), qui donne
+ * `corpus/p6/plan.json` : les deux se confrontent sur l'appareil, cas par cas (`GuardOracleTest`).
  *
  * Le mode d'enregistrement et les termes du plan sortent d'une seule décision : `write` exécute ce mode, il ne le
  * redécide pas.
@@ -85,60 +89,68 @@ internal object Guard {
     }
 
     /**
-     * Le niveau d'une certification de `P` [p] (ISO 32000-1 §12.8.2.2, tableau 254). Un `P` hors de 1 à 3 n'est pas
-     * conforme : il compte comme le plus strict, un refus de trop plutôt qu'une modification interdite.
+     * Ce que permet encore un `P` [p] de certification ou de verrou (ISO 32000-1 §12.8.2.2, tableau 254). Un `P` hors
+     * de 1 à 3 n'est pas conforme : il compte comme le plus strict, un refus de trop plutôt qu'une modification
+     * interdite.
      */
-    fun certificationLevel(p: Int): CertificationLevel = when (p) {
-        FORM_FILLING_P -> CertificationLevel.FORM_FILLING
-        FORM_FILLING_AND_ANNOTATIONS_P -> CertificationLevel.FORM_FILLING_AND_ANNOTATIONS
-        else -> CertificationLevel.NO_CHANGES
+    fun allowedChanges(p: Int): AllowedChanges = when (p) {
+        FORM_FILLING_P -> AllowedChanges.FORM_FILLING
+        FORM_FILLING_AND_ANNOTATIONS_P -> AllowedChanges.FORM_FILLING_AND_ANNOTATIONS
+        else -> AllowedChanges.NONE
     }
 
     /**
-     * Dans l'ordre de D-049 : le droit, la certification, chaque champ écrit et verrouillé, puis la structure à réparer
-     * d'un document qui ne peut être réécrit. Tous à la fois : l'utilisateur ne cherche pas en vain le mot de passe
-     * du propriétaire d'un document certifié qui ne permet rien.
+     * Dans l'ordre de D-049, chacun une fois : les droits (pour chaque genre qu'aucun droit ouvert ne permet, le plus
+     * direct), la certification, le verrou d'une signature d'approbation, chaque champ écrit et verrouillé, puis la
+     * structure à réparer d'un document qui ne peut être réécrit. Tous à la fois : l'utilisateur ne cherche pas en
+     * vain le mot de passe du propriétaire d'un document certifié qui ne permet rien.
      */
     private fun refusals(facts: DocumentFacts, modification: Modification): List<Refusal> = buildList {
+        val kinds = ModificationKind.entries.filter { it in modification.kinds }
         facts.encryption?.rights?.let { rights ->
-            val permitting = rightsPermitting(modification.kind)
-            if (permitting.none(rights::allows)) add(Refusal.RightDenied(permitting.first()))
+            kinds.map(::rightsPermitting).filter { it.none(rights::allows) }
+                .map { Refusal.RightDenied(it.first()) }.distinct().forEach(::add)
         }
-        facts.signatures.certification?.let(::certificationLevel)
-            ?.takeUnless { it.allows(modification.kind) }
+        facts.signatures.certification?.let(::allowedChanges)?.takeUnless { it.allowsAll(kinds) }
             ?.let { add(Refusal.Certified(it)) }
+        facts.signatures.signatureLock?.let(::allowedChanges)?.takeUnless { it.allowsAll(kinds) }
+            ?.let { add(Refusal.SignatureLocked(it)) }
         modification.fields.sorted().filter(facts.signatures::isLocked).forEach { add(Refusal.LockedField(it)) }
-        if (!facts.structureSound && !facts.rewritable) add(Refusal.RepairNeedsOwnerPassword)
+        if (!facts.structureSound && !facts.rewritable) add(Refusal.RepairNeedsBothPasswords)
     }
 
     /**
      * Une structure à réparer se réécrit (l'ajout supposerait une chaîne saine) ; un document signé reçoit un ajout,
-     * qui garde chaque signature valide pour sa version ; un document chiffré dont on n'a pas les deux mots de passe
-     * aussi, son chiffrement tel quel ; tout autre se réécrit.
+     * qui garde chaque signature valide pour sa version ; un document « ajouts seulement » sans signature, ou chiffré
+     * sans ses deux mots de passe, aussi, et ce qu'il contenait reste lisible (historique gardé) ; tout autre se
+     * réécrit. Les droits d'usage d'Adobe sont perdus dans tous les cas : retirés par une réécriture, invalidés par un
+     * ajout qui sort de ce qu'ils permettent, ce que Reader seul juge.
      */
     private fun allowed(facts: DocumentFacts): Verdict.Allowed {
-        val signed = facts.signatures.hasDigitalSignature
-        val usageRights = Consequence.UsageRightsRemoved.takeIf { facts.signatures.usageRights }
+        val signatures = facts.signatures
+        val lost = setOfNotNull(Consequence.UsageRightsLost.takeIf { signatures.usageRights })
         return when {
             !facts.structureSound -> Verdict.Allowed(
                 SaveMode.FULL,
-                PlanTerms(consequences = setOfNotNull(Consequence.SignatureLost.takeIf { signed }, usageRights)),
+                PlanTerms(consequences = setOfNotNull(Consequence.SignatureLost.takeIf { signatures.signed }) + lost),
             )
-            signed -> Verdict.Allowed(SaveMode.INCREMENTAL, PlanTerms(notices = setOf(Notice.SignedRevisionKept)))
-            !facts.rewritable -> Verdict.Allowed(
+            signatures.signed -> Verdict.Allowed(SaveMode.INCREMENTAL, PlanTerms(lost, setOf(Notice.SignedRevisionKept)))
+            signatures.appendOnly || !facts.rewritable -> Verdict.Allowed(
                 SaveMode.INCREMENTAL,
-                PlanTerms(consequences = setOf(Consequence.HistoryKept)),
+                PlanTerms(consequences = setOf(Consequence.HistoryKept) + lost),
             )
-            else -> Verdict.Allowed(SaveMode.FULL, PlanTerms(consequences = setOfNotNull(usageRights)))
+            else -> Verdict.Allowed(SaveMode.FULL, PlanTerms(consequences = lost))
         }
     }
 
     /** ISO 32000-1 tableau 254 : P = 2 permet de remplir ; P = 3, aussi d'annoter ; P = 1, rien. */
-    private fun CertificationLevel.allows(kind: ModificationKind): Boolean = when (this) {
-        CertificationLevel.NO_CHANGES -> false
-        CertificationLevel.FORM_FILLING -> kind == ModificationKind.FILL
-        CertificationLevel.FORM_FILLING_AND_ANNOTATIONS ->
-            kind == ModificationKind.FILL || kind == ModificationKind.ANNOTATE
+    private fun AllowedChanges.allowsAll(kinds: List<ModificationKind>): Boolean = kinds.all { kind ->
+        when (this) {
+            AllowedChanges.NONE -> false
+            AllowedChanges.FORM_FILLING -> kind == ModificationKind.FILL
+            AllowedChanges.FORM_FILLING_AND_ANNOTATIONS ->
+                kind == ModificationKind.FILL || kind == ModificationKind.ANNOTATE
+        }
     }
 
     /** Pas chiffré, ou chiffré et ouvert avec ses deux mots de passe : il peut être réécrit, rechiffré à l'identique. */

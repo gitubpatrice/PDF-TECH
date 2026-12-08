@@ -1,7 +1,9 @@
 package com.pdftech.pdf_tech.engine.document
 
 import com.tom_roush.pdfbox.cos.COSArray
+import com.tom_roush.pdfbox.cos.COSBase
 import com.tom_roush.pdfbox.cos.COSDictionary
+import com.tom_roush.pdfbox.cos.COSInteger
 import com.tom_roush.pdfbox.cos.COSName
 import com.tom_roush.pdfbox.cos.COSString
 import com.tom_roush.pdfbox.pdmodel.PDDocument
@@ -26,11 +28,10 @@ internal sealed interface FieldLock {
 
 /**
  * Ce que le document dit de ses signatures, lu tel quel (D-035) : ni `getAcroForm()`, qui modifierait le document,
- * ni validation cryptographique (la règle ne lit que la structure). Repris du prototype (`save/SignatureFacts.kt`).
- *
- * Les deux sens de « signé » portent deux noms (R-15) : [hasDigitalSignature], une signature d'auteur, qu'une
- * réécriture complète détruirait (D-049) ; [hasUsageRightsOnly], une signature de permissions sans signature
- * d'auteur (droits d'usage d'Adobe), que la compression refuse aussi de perdre (P3).
+ * ni validation cryptographique (la règle ne lit que la structure). Repris du prototype (`save/SignatureFacts.kt`),
+ * étendu par D-056 (docs/03-ARCHITECTURE.md R-15) : le verrou des signatures d'approbation, et la prudence sur ce
+ * qu'une signature permet encore (un `P` illisible compte comme 1, un `/DocMDP` mal formé comme une certification qui
+ * ne permet rien). Lecture jumelle, en Python, pour l'oracle : `tools/make_corpus.py` (`read_facts`).
  */
 internal class SignatureFacts(
     /**
@@ -38,46 +39,81 @@ internal class SignatureFacts(
      * un champ vide ne signe rien.
      */
     val signatures: Int,
-    /** Le `P` de la certification (`/Perms /DocMDP`), 2 s'il n'est pas écrit ; nul sans certification. */
+    /** Le `P` de la certification (`/Perms /DocMDP`), lu par prudence ; nul sans certification. */
     val certification: Int?,
+    /**
+     * Le `P` le plus strict des signatures d'approbation, hors de celle de la certification : le `/Lock /P` de leur
+     * champ (PDF 2.0) et celui de chaque transformation FieldMDP ou DocMDP de leur signature (Acrobat) ; nul si
+     * aucune n'en porte.
+     */
+    val signatureLock: Int?,
     /** Les verrous des champs signés : leur `/Lock` et chaque transformation FieldMDP de leur signature. */
     val locks: List<FieldLock>,
     /** Droits d'usage d'Adobe (`/Perms /UR3` ou `/UR`) : la signature d'Adobe sur les fonctions de Reader. */
     val usageRights: Boolean,
     /** `SigFlags` « ajouts seulement » (bit 2) : le document annonce qu'il ne se modifie que par ajout. */
     val appendOnly: Boolean,
-    /** `/Perms` présent, quel qu'en soit le contenu. */
-    val hasPermissions: Boolean,
 ) {
-    /** Signé au sens de D-049 : une signature d'auteur, qu'une réécriture complète détruirait. */
-    val hasDigitalSignature: Boolean get() = signatures > 0 || certification != null || appendOnly
-
-    /** `/Perms` sans signature d'auteur : droits d'usage, ou une entrée inconnue, comptée par prudence (P3). */
-    val hasUsageRightsOnly: Boolean get() = hasPermissions && !hasDigitalSignature
+    /**
+     * Signé au sens de D-049 et D-056 : un champ signé ou une certification, une signature qu'une réécriture complète
+     * détruirait. « Ajouts seulement » seul n'en est pas une.
+     */
+    val signed: Boolean get() = signatures > 0 || certification != null
 
     fun isLocked(field: String): Boolean = locks.any { it.locks(field) }
 
     companion object {
         fun read(document: PDDocument): SignatureFacts {
-            val catalog = document.documentCatalog.cosObject
-            val permissions = catalog.getCOSDictionary(COSName.PERMS)
+            val permissions = document.documentCatalog.cosObject.getCOSDictionary(COSName.PERMS)
+            val certifying = permissions?.getDictionaryObject(COSName.DOCMDP)
             val form = document.acroFormAsIs()
             val signed = form?.fieldTree?.filterIsInstance<PDSignatureField>()
                 ?.filter { it.cosObject.getDictionaryObject(COSName.V) != null }.orEmpty()
             return SignatureFacts(
                 signatures = signed.size,
-                certification = permissions?.getCOSDictionary(COSName.DOCMDP)?.let(::certificationLevel),
+                certification = certifying?.let(::certificationOf),
+                // PdfBox rend le même objet pour une même référence : l'identité désigne la signature de certification.
+                signatureLock = signed.filter { it.cosObject.getDictionaryObject(COSName.V) !== certifying }
+                    .flatMap(::lockLevelsOf).minOrNull(),
                 locks = signed.flatMap(::locksOf),
                 usageRights = permissions != null && (permissions.containsKey(UR3) || permissions.containsKey(UR)),
                 appendOnly = form?.isAppendOnly == true,
-                hasPermissions = catalog.containsKey(COSName.PERMS),
             )
         }
 
-        /** Le `P` de la première transformation DocMDP de la signature de certification ; 2 par défaut (tableau 254). */
-        private fun certificationLevel(signature: COSDictionary): Int =
-            transformParameters(signature, COSName.DOCMDP).firstOrNull()?.getInt(COSName.P, DEFAULT_CERTIFICATION)
-                ?: DEFAULT_CERTIFICATION
+        /**
+         * Le `P` de la première référence DocMDP de la signature de certification ([signature]) : 2 si ses paramètres
+         * ou son `P` manquent (tableau 254) ; 1, une certification qui ne permet rien, si elle est mal formée (pas un
+         * dictionnaire, sans référence DocMDP, paramètres qui ne sont pas un dictionnaire) ou son `P` illisible.
+         */
+        private fun certificationOf(signature: COSBase): Int {
+            val reference = (signature as? COSDictionary)?.let { references(it, COSName.DOCMDP).firstOrNull() }
+                ?: return NO_CHANGES
+            return when (val parameters = reference.getDictionaryObject(COSName.TRANSFORM_PARAMS)) {
+                null -> DEFAULT_P
+                is COSDictionary -> levelOf(parameters) ?: DEFAULT_P
+                else -> NO_CHANGES
+            }
+        }
+
+        /** Les `P` qu'une signature d'approbation impose au document : celui du `/Lock` de son champ, puis les siens. */
+        private fun lockLevelsOf(field: PDSignatureField): List<Int> {
+            val signature = field.cosObject.getDictionaryObject(COSName.V) as? COSDictionary
+            val transforms = signature?.let { references(it, FIELD_MDP, COSName.DOCMDP) }.orEmpty()
+                .mapNotNull { (it.getDictionaryObject(COSName.TRANSFORM_PARAMS) as? COSDictionary)?.let(::levelOf) }
+            return listOfNotNull(field.cosObject.getCOSDictionary(LOCK)?.let(::levelOf)) + transforms
+        }
+
+        /**
+         * Le `P` de [parameters] tel qu'il est écrit s'il est entier (un `P` hors de 1 à 3 se juge dans la garde), 1
+         * s'il ne l'est pas ; nul s'il manque.
+         */
+        private fun levelOf(parameters: COSDictionary): Int? =
+            when (val p = parameters.getDictionaryObject(COSName.P)) {
+                null -> null
+                is COSInteger -> p.intValue()
+                else -> NO_CHANGES
+            }
 
         /**
          * Le `/Lock` du champ, puis chaque référence FieldMDP de sa signature : une signature peut en porter plusieurs
@@ -85,17 +121,17 @@ internal class SignatureFacts(
          */
         private fun locksOf(field: PDSignatureField): List<FieldLock> {
             val signature = field.cosObject.getCOSDictionary(COSName.V)
-            val fieldMdp = signature?.let { transformParameters(it, FIELD_MDP) }.orEmpty()
+            val fieldMdp = signature?.let { references(it, FIELD_MDP) }.orEmpty()
+                .map { it.getCOSDictionary(COSName.TRANSFORM_PARAMS) }
             return listOfNotNull(field.cosObject.getCOSDictionary(LOCK)?.let(::lockOf)) + fieldMdp.map(::lockOf)
         }
 
-        /** Les paramètres de chaque référence de [signature] dont la méthode est [method] ; nul où il n'y en a pas. */
-        private fun transformParameters(signature: COSDictionary, method: COSName): List<COSDictionary?> {
+        /** Les références de [signature] dont la méthode est l'une de [methods], dans l'ordre du tableau. */
+        private fun references(signature: COSDictionary, vararg methods: COSName): List<COSDictionary> {
             val references = signature.getCOSArray(COSName.REFERENCE) ?: return emptyList()
             return (0 until references.size())
                 .mapNotNull { references.getObject(it) as? COSDictionary }
-                .filter { it.getCOSName(COSName.TRANSFORM_METHOD) == method }
-                .map { it.getCOSDictionary(COSName.TRANSFORM_PARAMS) }
+                .filter { it.getCOSName(COSName.TRANSFORM_METHOD) in methods }
         }
 
         /**
@@ -114,7 +150,11 @@ internal class SignatureFacts(
         private fun names(array: COSArray): Set<String> =
             (0 until array.size()).mapNotNull { (array.getObject(it) as? COSString)?.string }.toSet()
 
-        private const val DEFAULT_CERTIFICATION = 2
+        /** Le `P` d'une certification ou d'un verrou qui ne permet rien (tableau 254). */
+        private const val NO_CHANGES = 1
+
+        /** Le `P` qui n'est pas écrit (tableau 254). */
+        private const val DEFAULT_P = 2
         private val UR3: COSName = COSName.getPDFName("UR3")
         private val UR: COSName = COSName.getPDFName("UR")
         private val LOCK: COSName = COSName.getPDFName("Lock")

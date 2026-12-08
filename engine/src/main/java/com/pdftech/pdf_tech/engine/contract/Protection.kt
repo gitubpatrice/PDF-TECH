@@ -15,10 +15,13 @@ public enum class DocumentRight {
     PRINT_HIGHRES,
 }
 
-/** Ce que permet la certification d'un document (DocMDP, ISO 32000-1 §12.8.2.2, tableau 254). */
-public enum class CertificationLevel {
+/**
+ * Ce qu'une signature permet encore au document : la certification de son auteur (DocMDP, ISO 32000-1 §12.8.2.2,
+ * tableau 254), ou une signature d'approbation qui le verrouille (`/Lock /P`, PDF 2.0). Les mêmes trois niveaux.
+ */
+public enum class AllowedChanges {
     /** P = 1 : aucune modification. */
-    NO_CHANGES,
+    NONE,
 
     /** P = 2 : remplir les formulaires (et signer). */
     FORM_FILLING,

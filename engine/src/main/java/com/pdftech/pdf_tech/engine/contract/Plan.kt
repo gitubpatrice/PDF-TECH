@@ -2,6 +2,7 @@ package com.pdftech.pdf_tech.engine.contract
 
 import android.os.Parcelable
 import kotlinx.parcelize.Parcelize
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Ce qu'un outil fera perdre ou exposer, que l'utilisateur doit accepter avant `run` (R-12, D-052) : un code, que
@@ -12,13 +13,17 @@ public sealed interface Consequence : Parcelable {
     @Parcelize
     public data object SignatureLost : Consequence
 
-    /** Les droits d'usage d'Adobe (`/UR3`) sont retirés : une réécriture complète les invaliderait (D-049). */
+    /**
+     * Les droits d'usage d'Adobe (`/UR3`, `/UR` : les fonctions que Reader ouvre pour ce document) sont perdus : une
+     * réécriture les retire, un ajout qui sort de ce qu'ils permettent les invalide (D-056).
+     */
     @Parcelize
-    public data object UsageRightsRemoved : Consequence
+    public data object UsageRightsLost : Consequence
 
     /**
-     * Chiffré, sans les deux mots de passe : la modification s'ajoute à la fin du fichier, et la version d'avant y
-     * reste, lisible par qui a le mot de passe (D-049).
+     * Document non signé, chiffré sans ses deux mots de passe ou marqué « ajouts seulement » : la modification
+     * s'ajoute à la fin du fichier, et ce qu'il contenait avant y reste, lisible (D-049, D-056). Un document signé ne
+     * la porte pas : garder sa version signée est le but même de l'ajout ([Notice.SignedRevisionKept]).
      */
     @Parcelize
     public data object HistoryKept : Consequence
@@ -50,15 +55,28 @@ public class Plan<out V : ToolValue> internal constructor(
     public val terms: PlanTerms,
 ) {
     /**
-     * Le plan, avec les conséquences que l'utilisateur a acceptées. Le moteur vérifie l'accord à `run` (D-052) : une
-     * conséquence non acceptée y fait refuser la tâche ([Refusal.NeedsConsent]), sans rien écrire.
+     * Le plan, avec les conséquences que l'utilisateur a acceptées, après les avoir vues : seul l'écran commun des
+     * outils l'appelle (R-12, règle de bytecode). Le moteur vérifie l'accord à `run` (D-052) : une conséquence non
+     * acceptée y fait refuser la tâche ([Refusal.NeedsConsent]), sans aucune sortie. L'accord peut dépasser les
+     * termes : le remplacement de l'original, que le moteur ne met jamais dans ses termes, la porte le lit dans
+     * l'accord.
      */
     public fun accept(consented: Set<Consequence>): AcceptedPlan<V> = AcceptedPlan(request, terms, consented)
 }
 
-/** Un plan, les termes que l'utilisateur a vus et ce qu'il en a accepté : ce que `run` exécute, s'ils tiennent encore. */
+/**
+ * Un plan, les termes que l'utilisateur a vus et ce qu'il en a accepté : ce que `run` exécute, s'ils tiennent encore.
+ * Il ne sert qu'une fois : l'exécuter de nouveau est une erreur de programmation (R-12).
+ */
 public class AcceptedPlan<out V : ToolValue> internal constructor(
     public val request: ToolRequest<V>,
     public val seen: PlanTerms,
     public val consented: Set<Consequence>,
-)
+) {
+    private val used = AtomicBoolean(false)
+
+    /** Le prend pour l'exécuter ; la seconde fois, c'est une erreur de programmation. */
+    internal fun claim() {
+        check(used.compareAndSet(false, true)) { "un plan accepté ne s'exécute qu'une fois" }
+    }
+}

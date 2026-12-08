@@ -1,5 +1,5 @@
 {
- "about": "Corpus de P6, produit par tools/make_corpus_p6.py ; règle : D-049 (pdf_tech_kotlin_proto, docs/phase1/P6-enregistrement.md)",
+ "about": "Corpus de P6, produit par tools/make_corpus_p6.py ; règle : D-049 et D-056 (pdf_tech_kotlin_proto, docs/phase1/P6-enregistrement.md, docs/03-ARCHITECTURE.md §5)",
  "certificate": "p6/certificat-corpus.crt",
  "modifications": {
   "ANNOTATE": {
@@ -44,12 +44,15 @@
    "input": "p6/approbation.pdf",
    "opening": null,
    "password": null,
-   "modification": "ANNOTATE",
+   "kinds": [
+    "ANNOTATE"
+   ],
    "field": null,
    "expected": {
     "mode": "incremental",
-    "warnings": [
-     "signed"
+    "consequences": [],
+    "notices": [
+     "signed_revision_kept"
     ],
     "encryption": "none"
    }
@@ -59,12 +62,15 @@
    "input": "p6/approbation.pdf",
    "opening": null,
    "password": null,
-   "modification": "FILL",
+   "kinds": [
+    "FILL"
+   ],
    "field": "libre",
    "expected": {
     "mode": "incremental",
-    "warnings": [
-     "signed"
+    "consequences": [],
+    "notices": [
+     "signed_revision_kept"
     ],
     "encryption": "none"
    }
@@ -74,12 +80,15 @@
    "input": "p6/approbation.pdf",
    "opening": null,
    "password": null,
-   "modification": "METADATA",
+   "kinds": [
+    "METADATA"
+   ],
    "field": null,
    "expected": {
     "mode": "incremental",
-    "warnings": [
-     "signed"
+    "consequences": [],
+    "notices": [
+     "signed_revision_kept"
     ],
     "encryption": "none"
    }
@@ -89,12 +98,15 @@
    "input": "p6/approbation.pdf",
    "opening": null,
    "password": null,
-   "modification": "ROTATE",
+   "kinds": [
+    "ROTATE"
+   ],
    "field": null,
    "expected": {
     "mode": "incremental",
-    "warnings": [
-     "signed"
+    "consequences": [],
+    "notices": [
+     "signed_revision_kept"
     ],
     "encryption": "none"
    }
@@ -104,12 +116,15 @@
    "input": "p6/approbation.pdf",
    "opening": null,
    "password": null,
-   "modification": "DRAW",
+   "kinds": [
+    "DRAW"
+   ],
    "field": null,
    "expected": {
     "mode": "incremental",
-    "warnings": [
-     "signed"
+    "consequences": [],
+    "notices": [
+     "signed_revision_kept"
     ],
     "encryption": "none"
    }
@@ -119,12 +134,18 @@
    "input": "p6/certifie-p1.pdf",
    "opening": null,
    "password": null,
-   "modification": "ANNOTATE",
+   "kinds": [
+    "ANNOTATE"
+   ],
    "field": null,
    "expected": {
     "mode": "refused",
-    "reason": "certification",
-    "p": 1
+    "reasons": [
+     {
+      "reason": "certification",
+      "allowed": "NONE"
+     }
+    ]
    }
   },
   {
@@ -132,12 +153,18 @@
    "input": "p6/certifie-p1.pdf",
    "opening": null,
    "password": null,
-   "modification": "FILL",
+   "kinds": [
+    "FILL"
+   ],
    "field": "libre",
    "expected": {
     "mode": "refused",
-    "reason": "certification",
-    "p": 1
+    "reasons": [
+     {
+      "reason": "certification",
+      "allowed": "NONE"
+     }
+    ]
    }
   },
   {
@@ -145,12 +172,18 @@
    "input": "p6/certifie-p1.pdf",
    "opening": null,
    "password": null,
-   "modification": "METADATA",
+   "kinds": [
+    "METADATA"
+   ],
    "field": null,
    "expected": {
     "mode": "refused",
-    "reason": "certification",
-    "p": 1
+    "reasons": [
+     {
+      "reason": "certification",
+      "allowed": "NONE"
+     }
+    ]
    }
   },
   {
@@ -158,12 +191,18 @@
    "input": "p6/certifie-p1.pdf",
    "opening": null,
    "password": null,
-   "modification": "ROTATE",
+   "kinds": [
+    "ROTATE"
+   ],
    "field": null,
    "expected": {
     "mode": "refused",
-    "reason": "certification",
-    "p": 1
+    "reasons": [
+     {
+      "reason": "certification",
+      "allowed": "NONE"
+     }
+    ]
    }
   },
   {
@@ -171,12 +210,18 @@
    "input": "p6/certifie-p1.pdf",
    "opening": null,
    "password": null,
-   "modification": "DRAW",
+   "kinds": [
+    "DRAW"
+   ],
    "field": null,
    "expected": {
     "mode": "refused",
-    "reason": "certification",
-    "p": 1
+    "reasons": [
+     {
+      "reason": "certification",
+      "allowed": "NONE"
+     }
+    ]
    }
   },
   {
@@ -184,12 +229,18 @@
    "input": "p6/certifie-p2.pdf",
    "opening": null,
    "password": null,
-   "modification": "ANNOTATE",
+   "kinds": [
+    "ANNOTATE"
+   ],
    "field": null,
    "expected": {
     "mode": "refused",
-    "reason": "certification",
-    "p": 2
+    "reasons": [
+     {
+      "reason": "certification",
+      "allowed": "FORM_FILLING"
+     }
+    ]
    }
   },
   {
@@ -197,12 +248,15 @@
    "input": "p6/certifie-p2.pdf",
    "opening": null,
    "password": null,
-   "modification": "FILL",
+   "kinds": [
+    "FILL"
+   ],
    "field": "libre",
    "expected": {
     "mode": "incremental",
-    "warnings": [
-     "signed"
+    "consequences": [],
+    "notices": [
+     "signed_revision_kept"
     ],
     "encryption": "none"
    }
@@ -212,12 +266,18 @@
    "input": "p6/certifie-p2.pdf",
    "opening": null,
    "password": null,
-   "modification": "METADATA",
+   "kinds": [
+    "METADATA"
+   ],
    "field": null,
    "expected": {
     "mode": "refused",
-    "reason": "certification",
-    "p": 2
+    "reasons": [
+     {
+      "reason": "certification",
+      "allowed": "FORM_FILLING"
+     }
+    ]
    }
   },
   {
@@ -225,12 +285,18 @@
    "input": "p6/certifie-p2.pdf",
    "opening": null,
    "password": null,
-   "modification": "ROTATE",
+   "kinds": [
+    "ROTATE"
+   ],
    "field": null,
    "expected": {
     "mode": "refused",
-    "reason": "certification",
-    "p": 2
+    "reasons": [
+     {
+      "reason": "certification",
+      "allowed": "FORM_FILLING"
+     }
+    ]
    }
   },
   {
@@ -238,12 +304,18 @@
    "input": "p6/certifie-p2.pdf",
    "opening": null,
    "password": null,
-   "modification": "DRAW",
+   "kinds": [
+    "DRAW"
+   ],
    "field": null,
    "expected": {
     "mode": "refused",
-    "reason": "certification",
-    "p": 2
+    "reasons": [
+     {
+      "reason": "certification",
+      "allowed": "FORM_FILLING"
+     }
+    ]
    }
   },
   {
@@ -251,12 +323,15 @@
    "input": "p6/certifie-p3.pdf",
    "opening": null,
    "password": null,
-   "modification": "ANNOTATE",
+   "kinds": [
+    "ANNOTATE"
+   ],
    "field": null,
    "expected": {
     "mode": "incremental",
-    "warnings": [
-     "signed"
+    "consequences": [],
+    "notices": [
+     "signed_revision_kept"
     ],
     "encryption": "none"
    }
@@ -266,12 +341,15 @@
    "input": "p6/certifie-p3.pdf",
    "opening": null,
    "password": null,
-   "modification": "FILL",
+   "kinds": [
+    "FILL"
+   ],
    "field": "libre",
    "expected": {
     "mode": "incremental",
-    "warnings": [
-     "signed"
+    "consequences": [],
+    "notices": [
+     "signed_revision_kept"
     ],
     "encryption": "none"
    }
@@ -281,12 +359,18 @@
    "input": "p6/certifie-p3.pdf",
    "opening": null,
    "password": null,
-   "modification": "METADATA",
+   "kinds": [
+    "METADATA"
+   ],
    "field": null,
    "expected": {
     "mode": "refused",
-    "reason": "certification",
-    "p": 3
+    "reasons": [
+     {
+      "reason": "certification",
+      "allowed": "FORM_FILLING_AND_ANNOTATIONS"
+     }
+    ]
    }
   },
   {
@@ -294,12 +378,18 @@
    "input": "p6/certifie-p3.pdf",
    "opening": null,
    "password": null,
-   "modification": "ROTATE",
+   "kinds": [
+    "ROTATE"
+   ],
    "field": null,
    "expected": {
     "mode": "refused",
-    "reason": "certification",
-    "p": 3
+    "reasons": [
+     {
+      "reason": "certification",
+      "allowed": "FORM_FILLING_AND_ANNOTATIONS"
+     }
+    ]
    }
   },
   {
@@ -307,12 +397,18 @@
    "input": "p6/certifie-p3.pdf",
    "opening": null,
    "password": null,
-   "modification": "DRAW",
+   "kinds": [
+    "DRAW"
+   ],
    "field": null,
    "expected": {
     "mode": "refused",
-    "reason": "certification",
-    "p": 3
+    "reasons": [
+     {
+      "reason": "certification",
+      "allowed": "FORM_FILLING_AND_ANNOTATIONS"
+     }
+    ]
    }
   },
   {
@@ -320,12 +416,15 @@
    "input": "p6/deux-signatures.pdf",
    "opening": null,
    "password": null,
-   "modification": "FILL",
+   "kinds": [
+    "FILL"
+   ],
    "field": "libre",
    "expected": {
     "mode": "incremental",
-    "warnings": [
-     "signed"
+    "consequences": [],
+    "notices": [
+     "signed_revision_kept"
     ],
     "encryption": "none"
    }
@@ -335,12 +434,15 @@
    "input": "p6/deux-signatures.pdf",
    "opening": null,
    "password": null,
-   "modification": "ANNOTATE",
+   "kinds": [
+    "ANNOTATE"
+   ],
    "field": null,
    "expected": {
     "mode": "incremental",
-    "warnings": [
-     "signed"
+    "consequences": [],
+    "notices": [
+     "signed_revision_kept"
     ],
     "encryption": "none"
    }
@@ -350,12 +452,15 @@
    "input": "p6/champ-verrouille.pdf",
    "opening": null,
    "password": null,
-   "modification": "FILL",
+   "kinds": [
+    "FILL"
+   ],
    "field": "libre",
    "expected": {
     "mode": "incremental",
-    "warnings": [
-     "signed"
+    "consequences": [],
+    "notices": [
+     "signed_revision_kept"
     ],
     "encryption": "none"
    }
@@ -365,12 +470,15 @@
    "input": "p6/champ-verrouille.pdf",
    "opening": null,
    "password": null,
-   "modification": "ANNOTATE",
+   "kinds": [
+    "ANNOTATE"
+   ],
    "field": null,
    "expected": {
     "mode": "incremental",
-    "warnings": [
-     "signed"
+    "consequences": [],
+    "notices": [
+     "signed_revision_kept"
     ],
     "encryption": "none"
    }
@@ -380,12 +488,18 @@
    "input": "p6/champ-verrouille.pdf",
    "opening": null,
    "password": null,
-   "modification": "FILL",
+   "kinds": [
+    "FILL"
+   ],
    "field": "verrouille",
    "expected": {
     "mode": "refused",
-    "reason": "locked_field",
-    "field": "verrouille"
+    "reasons": [
+     {
+      "reason": "locked_field",
+      "field": "verrouille"
+     }
+    ]
    }
   },
   {
@@ -393,12 +507,15 @@
    "input": "p6/signe-chiffre.pdf",
    "opening": "user",
    "password": "motdepasse",
-   "modification": "FILL",
+   "kinds": [
+    "FILL"
+   ],
    "field": "libre",
    "expected": {
     "mode": "incremental",
-    "warnings": [
-     "signed"
+    "consequences": [],
+    "notices": [
+     "signed_revision_kept"
     ],
     "encryption": "kept"
    }
@@ -408,12 +525,15 @@
    "input": "p6/signe-chiffre.pdf",
    "opening": "owner",
    "password": "proprietaire",
-   "modification": "ANNOTATE",
+   "kinds": [
+    "ANNOTATE"
+   ],
    "field": null,
    "expected": {
     "mode": "incremental",
-    "warnings": [
-     "signed"
+    "consequences": [],
+    "notices": [
+     "signed_revision_kept"
     ],
     "encryption": "kept"
    }
@@ -423,12 +543,15 @@
    "input": "p6/signe-flux-objets.pdf",
    "opening": null,
    "password": null,
-   "modification": "FILL",
+   "kinds": [
+    "FILL"
+   ],
    "field": "libre",
    "expected": {
     "mode": "incremental",
-    "warnings": [
-     "signed"
+    "consequences": [],
+    "notices": [
+     "signed_revision_kept"
     ],
     "encryption": "none"
    }
@@ -438,12 +561,15 @@
    "input": "p6/signe-flux-objets.pdf",
    "opening": null,
    "password": null,
-   "modification": "METADATA",
+   "kinds": [
+    "METADATA"
+   ],
    "field": null,
    "expected": {
     "mode": "incremental",
-    "warnings": [
-     "signed"
+    "consequences": [],
+    "notices": [
+     "signed_revision_kept"
     ],
     "encryption": "none"
    }
@@ -453,13 +579,16 @@
    "input": "p6/signe-xref-faux.pdf",
    "opening": null,
    "password": null,
-   "modification": "ANNOTATE",
+   "kinds": [
+    "ANNOTATE"
+   ],
    "field": null,
    "expected": {
     "mode": "full",
-    "warnings": [
+    "consequences": [
      "signature_lost"
     ],
+    "notices": [],
     "encryption": "none"
    }
   },
@@ -468,11 +597,14 @@
    "input": "p6/champ-signature-vide.pdf",
    "opening": null,
    "password": null,
-   "modification": "FILL",
+   "kinds": [
+    "FILL"
+   ],
    "field": "libre",
    "expected": {
     "mode": "full",
-    "warnings": [],
+    "consequences": [],
+    "notices": [],
     "encryption": "none"
    }
   },
@@ -481,11 +613,14 @@
    "input": "p6/champ-signature-vide.pdf",
    "opening": null,
    "password": null,
-   "modification": "ANNOTATE",
+   "kinds": [
+    "ANNOTATE"
+   ],
    "field": null,
    "expected": {
     "mode": "full",
-    "warnings": [],
+    "consequences": [],
+    "notices": [],
     "encryption": "none"
    }
   },
@@ -494,13 +629,16 @@
    "input": "p6/ur3-seul.pdf",
    "opening": null,
    "password": null,
-   "modification": "FILL",
+   "kinds": [
+    "FILL"
+   ],
    "field": "libre",
    "expected": {
     "mode": "full",
-    "warnings": [
-     "usage_rights_removed"
+    "consequences": [
+     "usage_rights_lost"
     ],
+    "notices": [],
     "encryption": "none"
    }
   },
@@ -509,13 +647,16 @@
    "input": "p6/ur3-seul.pdf",
    "opening": null,
    "password": null,
-   "modification": "ANNOTATE",
+   "kinds": [
+    "ANNOTATE"
+   ],
    "field": null,
    "expected": {
     "mode": "full",
-    "warnings": [
-     "usage_rights_removed"
+    "consequences": [
+     "usage_rights_lost"
     ],
+    "notices": [],
     "encryption": "none"
    }
   },
@@ -524,11 +665,14 @@
    "input": "p6/historique.pdf",
    "opening": null,
    "password": null,
-   "modification": "METADATA",
+   "kinds": [
+    "METADATA"
+   ],
    "field": null,
    "expected": {
     "mode": "full",
-    "warnings": [],
+    "consequences": [],
+    "notices": [],
     "encryption": "none"
    }
   },
@@ -537,11 +681,14 @@
    "input": "p6/historique.pdf",
    "opening": null,
    "password": null,
-   "modification": "FILL",
+   "kinds": [
+    "FILL"
+   ],
    "field": "libre",
    "expected": {
     "mode": "full",
-    "warnings": [],
+    "consequences": [],
+    "notices": [],
     "encryption": "none"
    }
   },
@@ -550,11 +697,14 @@
    "input": "p6/historique.pdf",
    "opening": null,
    "password": null,
-   "modification": "ANNOTATE",
+   "kinds": [
+    "ANNOTATE"
+   ],
    "field": null,
    "expected": {
     "mode": "full",
-    "warnings": [],
+    "consequences": [],
+    "notices": [],
     "encryption": "none"
    }
   },
@@ -563,11 +713,17 @@
    "input": "p6/chiffre-xref-faux.pdf",
    "opening": "user",
    "password": "motdepasse",
-   "modification": "ANNOTATE",
+   "kinds": [
+    "ANNOTATE"
+   ],
    "field": null,
    "expected": {
     "mode": "refused",
-    "reason": "broken_structure"
+    "reasons": [
+     {
+      "reason": "repair_needs_both_passwords"
+     }
+    ]
    }
   },
   {
@@ -575,11 +731,14 @@
    "input": "p6/chiffre-xref-faux.pdf",
    "opening": "owner",
    "password": "proprietaire",
-   "modification": "ANNOTATE",
+   "kinds": [
+    "ANNOTATE"
+   ],
    "field": null,
    "expected": {
     "mode": "full",
-    "warnings": [],
+    "consequences": [],
+    "notices": [],
     "encryption": "reencrypted"
    }
   },
@@ -588,11 +747,14 @@
    "input": "texte-latin.pdf",
    "opening": null,
    "password": null,
-   "modification": "ANNOTATE",
+   "kinds": [
+    "ANNOTATE"
+   ],
    "field": null,
    "expected": {
     "mode": "full",
-    "warnings": [],
+    "consequences": [],
+    "notices": [],
     "encryption": "none"
    }
   },
@@ -601,11 +763,14 @@
    "input": "texte-latin.pdf",
    "opening": null,
    "password": null,
-   "modification": "METADATA",
+   "kinds": [
+    "METADATA"
+   ],
    "field": null,
    "expected": {
     "mode": "full",
-    "warnings": [],
+    "consequences": [],
+    "notices": [],
     "encryption": "none"
    }
   },
@@ -614,11 +779,14 @@
    "input": "texte-latin.pdf",
    "opening": null,
    "password": null,
-   "modification": "ROTATE",
+   "kinds": [
+    "ROTATE"
+   ],
    "field": null,
    "expected": {
     "mode": "full",
-    "warnings": [],
+    "consequences": [],
+    "notices": [],
     "encryption": "none"
    }
   },
@@ -627,11 +795,14 @@
    "input": "texte-latin.pdf",
    "opening": null,
    "password": null,
-   "modification": "DRAW",
+   "kinds": [
+    "DRAW"
+   ],
    "field": null,
    "expected": {
     "mode": "full",
-    "warnings": [],
+    "consequences": [],
+    "notices": [],
     "encryption": "none"
    }
   },
@@ -640,11 +811,14 @@
    "input": "formulaire.pdf",
    "opening": null,
    "password": null,
-   "modification": "FILL",
+   "kinds": [
+    "FILL"
+   ],
    "field": "nom",
    "expected": {
     "mode": "full",
-    "warnings": [],
+    "consequences": [],
+    "notices": [],
     "encryption": "none"
    }
   },
@@ -653,11 +827,14 @@
    "input": "formulaire.pdf",
    "opening": null,
    "password": null,
-   "modification": "ANNOTATE",
+   "kinds": [
+    "ANNOTATE"
+   ],
    "field": null,
    "expected": {
     "mode": "full",
-    "warnings": [],
+    "consequences": [],
+    "notices": [],
     "encryption": "none"
    }
   },
@@ -666,11 +843,14 @@
    "input": "annotations.pdf",
    "opening": null,
    "password": null,
-   "modification": "ANNOTATE",
+   "kinds": [
+    "ANNOTATE"
+   ],
    "field": null,
    "expected": {
     "mode": "full",
-    "warnings": [],
+    "consequences": [],
+    "notices": [],
     "encryption": "none"
    }
   },
@@ -679,11 +859,14 @@
    "input": "signets.pdf",
    "opening": null,
    "password": null,
-   "modification": "ROTATE",
+   "kinds": [
+    "ROTATE"
+   ],
    "field": null,
    "expected": {
     "mode": "full",
-    "warnings": [],
+    "consequences": [],
+    "notices": [],
     "encryption": "none"
    }
   },
@@ -692,11 +875,14 @@
    "input": "signets.pdf",
    "opening": null,
    "password": null,
-   "modification": "METADATA",
+   "kinds": [
+    "METADATA"
+   ],
    "field": null,
    "expected": {
     "mode": "full",
-    "warnings": [],
+    "consequences": [],
+    "notices": [],
     "encryption": "none"
    }
   },
@@ -705,11 +891,14 @@
    "input": "rotation-crop.pdf",
    "opening": null,
    "password": null,
-   "modification": "ROTATE",
+   "kinds": [
+    "ROTATE"
+   ],
    "field": null,
    "expected": {
     "mode": "full",
-    "warnings": [],
+    "consequences": [],
+    "notices": [],
     "encryption": "none"
    }
   },
@@ -718,11 +907,14 @@
    "input": "rotation-crop.pdf",
    "opening": null,
    "password": null,
-   "modification": "DRAW",
+   "kinds": [
+    "DRAW"
+   ],
    "field": null,
    "expected": {
     "mode": "full",
-    "warnings": [],
+    "consequences": [],
+    "notices": [],
     "encryption": "none"
    }
   },
@@ -731,11 +923,14 @@
    "input": "flux-objets.pdf",
    "opening": null,
    "password": null,
-   "modification": "ANNOTATE",
+   "kinds": [
+    "ANNOTATE"
+   ],
    "field": null,
    "expected": {
     "mode": "full",
-    "warnings": [],
+    "consequences": [],
+    "notices": [],
     "encryption": "none"
    }
   },
@@ -744,11 +939,14 @@
    "input": "flux-objets.pdf",
    "opening": null,
    "password": null,
-   "modification": "METADATA",
+   "kinds": [
+    "METADATA"
+   ],
    "field": null,
    "expected": {
     "mode": "full",
-    "warnings": [],
+    "consequences": [],
+    "notices": [],
     "encryption": "none"
    }
   },
@@ -757,12 +955,15 @@
    "input": "signe-certificat.pdf",
    "opening": null,
    "password": null,
-   "modification": "ANNOTATE",
+   "kinds": [
+    "ANNOTATE"
+   ],
    "field": null,
    "expected": {
     "mode": "incremental",
-    "warnings": [
-     "signed"
+    "consequences": [],
+    "notices": [
+     "signed_revision_kept"
     ],
     "encryption": "none"
    }
@@ -772,12 +973,15 @@
    "input": "signe-certificat.pdf",
    "opening": null,
    "password": null,
-   "modification": "METADATA",
+   "kinds": [
+    "METADATA"
+   ],
    "field": null,
    "expected": {
     "mode": "incremental",
-    "warnings": [
-     "signed"
+    "consequences": [],
+    "notices": [
+     "signed_revision_kept"
     ],
     "encryption": "none"
    }
@@ -787,11 +991,16 @@
    "input": "chiffre-rc4-40.pdf",
    "opening": "user",
    "password": "motdepasse",
-   "modification": "ANNOTATE",
+   "kinds": [
+    "ANNOTATE"
+   ],
    "field": null,
    "expected": {
     "mode": "incremental",
-    "warnings": [],
+    "consequences": [
+     "history_kept"
+    ],
+    "notices": [],
     "encryption": "kept"
    }
   },
@@ -800,12 +1009,18 @@
    "input": "chiffre-rc4-40.pdf",
    "opening": "user",
    "password": "motdepasse",
-   "modification": "ROTATE",
+   "kinds": [
+    "ROTATE"
+   ],
    "field": null,
    "expected": {
     "mode": "refused",
-    "reason": "permission",
-    "permission": "modify_assembly"
+    "reasons": [
+     {
+      "reason": "permission",
+      "permission": "modify_assembly"
+     }
+    ]
    }
   },
   {
@@ -813,11 +1028,14 @@
    "input": "chiffre-rc4-40.pdf",
    "opening": "owner",
    "password": "proprietaire",
-   "modification": "METADATA",
+   "kinds": [
+    "METADATA"
+   ],
    "field": null,
    "expected": {
     "mode": "full",
-    "warnings": [],
+    "consequences": [],
+    "notices": [],
     "encryption": "reencrypted"
    }
   },
@@ -826,11 +1044,16 @@
    "input": "chiffre-rc4-128.pdf",
    "opening": "user",
    "password": "motdepasse",
-   "modification": "ANNOTATE",
+   "kinds": [
+    "ANNOTATE"
+   ],
    "field": null,
    "expected": {
     "mode": "incremental",
-    "warnings": [],
+    "consequences": [
+     "history_kept"
+    ],
+    "notices": [],
     "encryption": "kept"
    }
   },
@@ -839,12 +1062,18 @@
    "input": "chiffre-rc4-128.pdf",
    "opening": "user",
    "password": "motdepasse",
-   "modification": "ROTATE",
+   "kinds": [
+    "ROTATE"
+   ],
    "field": null,
    "expected": {
     "mode": "refused",
-    "reason": "permission",
-    "permission": "modify_assembly"
+    "reasons": [
+     {
+      "reason": "permission",
+      "permission": "modify_assembly"
+     }
+    ]
    }
   },
   {
@@ -852,11 +1081,14 @@
    "input": "chiffre-rc4-128.pdf",
    "opening": "owner",
    "password": "proprietaire",
-   "modification": "METADATA",
+   "kinds": [
+    "METADATA"
+   ],
    "field": null,
    "expected": {
     "mode": "full",
-    "warnings": [],
+    "consequences": [],
+    "notices": [],
     "encryption": "reencrypted"
    }
   },
@@ -865,11 +1097,16 @@
    "input": "chiffre-aes-128.pdf",
    "opening": "user",
    "password": "motdepasse",
-   "modification": "ANNOTATE",
+   "kinds": [
+    "ANNOTATE"
+   ],
    "field": null,
    "expected": {
     "mode": "incremental",
-    "warnings": [],
+    "consequences": [
+     "history_kept"
+    ],
+    "notices": [],
     "encryption": "kept"
    }
   },
@@ -878,12 +1115,18 @@
    "input": "chiffre-aes-128.pdf",
    "opening": "user",
    "password": "motdepasse",
-   "modification": "ROTATE",
+   "kinds": [
+    "ROTATE"
+   ],
    "field": null,
    "expected": {
     "mode": "refused",
-    "reason": "permission",
-    "permission": "modify_assembly"
+    "reasons": [
+     {
+      "reason": "permission",
+      "permission": "modify_assembly"
+     }
+    ]
    }
   },
   {
@@ -891,11 +1134,14 @@
    "input": "chiffre-aes-128.pdf",
    "opening": "owner",
    "password": "proprietaire",
-   "modification": "METADATA",
+   "kinds": [
+    "METADATA"
+   ],
    "field": null,
    "expected": {
     "mode": "full",
-    "warnings": [],
+    "consequences": [],
+    "notices": [],
     "encryption": "reencrypted"
    }
   },
@@ -904,11 +1150,16 @@
    "input": "chiffre-aes-256.pdf",
    "opening": "user",
    "password": "été€2026",
-   "modification": "ANNOTATE",
+   "kinds": [
+    "ANNOTATE"
+   ],
    "field": null,
    "expected": {
     "mode": "incremental",
-    "warnings": [],
+    "consequences": [
+     "history_kept"
+    ],
+    "notices": [],
     "encryption": "kept"
    }
   },
@@ -917,12 +1168,18 @@
    "input": "chiffre-aes-256.pdf",
    "opening": "user",
    "password": "été€2026",
-   "modification": "ROTATE",
+   "kinds": [
+    "ROTATE"
+   ],
    "field": null,
    "expected": {
     "mode": "refused",
-    "reason": "permission",
-    "permission": "modify_assembly"
+    "reasons": [
+     {
+      "reason": "permission",
+      "permission": "modify_assembly"
+     }
+    ]
    }
   },
   {
@@ -930,11 +1187,16 @@
    "input": "chiffre-aes-256.pdf",
    "opening": "owner",
    "password": "proprietaire",
-   "modification": "METADATA",
+   "kinds": [
+    "METADATA"
+   ],
    "field": null,
    "expected": {
     "mode": "incremental",
-    "warnings": [],
+    "consequences": [
+     "history_kept"
+    ],
+    "notices": [],
     "encryption": "kept"
    }
   },
@@ -943,11 +1205,16 @@
    "input": "chiffre-aes-256-r5.pdf",
    "opening": "user",
    "password": "motdepasse",
-   "modification": "ANNOTATE",
+   "kinds": [
+    "ANNOTATE"
+   ],
    "field": null,
    "expected": {
     "mode": "incremental",
-    "warnings": [],
+    "consequences": [
+     "history_kept"
+    ],
+    "notices": [],
     "encryption": "kept"
    }
   },
@@ -956,12 +1223,18 @@
    "input": "chiffre-aes-256-r5.pdf",
    "opening": "user",
    "password": "motdepasse",
-   "modification": "ROTATE",
+   "kinds": [
+    "ROTATE"
+   ],
    "field": null,
    "expected": {
     "mode": "refused",
-    "reason": "permission",
-    "permission": "modify_assembly"
+    "reasons": [
+     {
+      "reason": "permission",
+      "permission": "modify_assembly"
+     }
+    ]
    }
   },
   {
@@ -969,11 +1242,16 @@
    "input": "chiffre-aes-256-r5.pdf",
    "opening": "owner",
    "password": "proprietaire",
-   "modification": "METADATA",
+   "kinds": [
+    "METADATA"
+   ],
    "field": null,
    "expected": {
     "mode": "incremental",
-    "warnings": [],
+    "consequences": [
+     "history_kept"
+    ],
+    "notices": [],
     "encryption": "kept"
    }
   },
@@ -982,11 +1260,16 @@
    "input": "chiffre-proprietaire-seul.pdf",
    "opening": "user",
    "password": "",
-   "modification": "ANNOTATE",
+   "kinds": [
+    "ANNOTATE"
+   ],
    "field": null,
    "expected": {
     "mode": "incremental",
-    "warnings": [],
+    "consequences": [
+     "history_kept"
+    ],
+    "notices": [],
     "encryption": "kept"
    }
   },
@@ -995,12 +1278,18 @@
    "input": "chiffre-proprietaire-seul.pdf",
    "opening": "user",
    "password": "",
-   "modification": "METADATA",
+   "kinds": [
+    "METADATA"
+   ],
    "field": null,
    "expected": {
     "mode": "refused",
-    "reason": "permission",
-    "permission": "modify_other"
+    "reasons": [
+     {
+      "reason": "permission",
+      "permission": "modify_other"
+     }
+    ]
    }
   },
   {
@@ -1008,12 +1297,18 @@
    "input": "chiffre-proprietaire-seul.pdf",
    "opening": "user",
    "password": "",
-   "modification": "ROTATE",
+   "kinds": [
+    "ROTATE"
+   ],
    "field": null,
    "expected": {
     "mode": "refused",
-    "reason": "permission",
-    "permission": "modify_assembly"
+    "reasons": [
+     {
+      "reason": "permission",
+      "permission": "modify_assembly"
+     }
+    ]
    }
   },
   {
@@ -1021,12 +1316,18 @@
    "input": "chiffre-proprietaire-seul.pdf",
    "opening": "user",
    "password": "",
-   "modification": "DRAW",
+   "kinds": [
+    "DRAW"
+   ],
    "field": null,
    "expected": {
     "mode": "refused",
-    "reason": "permission",
-    "permission": "modify_other"
+    "reasons": [
+     {
+      "reason": "permission",
+      "permission": "modify_other"
+     }
+    ]
    }
   },
   {
@@ -1034,12 +1335,620 @@
    "input": "chiffre-proprietaire-seul.pdf",
    "opening": "owner",
    "password": "proprietaire",
-   "modification": "METADATA",
+   "kinds": [
+    "METADATA"
+   ],
    "field": null,
    "expected": {
     "mode": "full",
-    "warnings": [],
+    "consequences": [],
+    "notices": [],
     "encryption": "reencrypted"
+   }
+  },
+  {
+   "id": "certifie-hors-formulaire--annotate",
+   "input": "p6/certifie-hors-formulaire.pdf",
+   "opening": null,
+   "password": null,
+   "kinds": [
+    "ANNOTATE"
+   ],
+   "field": null,
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "certification",
+      "allowed": "FORM_FILLING"
+     }
+    ]
+   }
+  },
+  {
+   "id": "certifie-hors-formulaire--fill-libre",
+   "input": "p6/certifie-hors-formulaire.pdf",
+   "opening": null,
+   "password": null,
+   "kinds": [
+    "FILL"
+   ],
+   "field": "libre",
+   "expected": {
+    "mode": "incremental",
+    "consequences": [],
+    "notices": [
+     "signed_revision_kept"
+    ],
+    "encryption": "none"
+   }
+  },
+  {
+   "id": "ajouts-seulement--fill-libre",
+   "input": "p6/ajouts-seulement.pdf",
+   "opening": null,
+   "password": null,
+   "kinds": [
+    "FILL"
+   ],
+   "field": "libre",
+   "expected": {
+    "mode": "incremental",
+    "consequences": [
+     "history_kept"
+    ],
+    "notices": [],
+    "encryption": "none"
+   }
+  },
+  {
+   "id": "ajouts-seulement--metadata",
+   "input": "p6/ajouts-seulement.pdf",
+   "opening": null,
+   "password": null,
+   "kinds": [
+    "METADATA"
+   ],
+   "field": null,
+   "expected": {
+    "mode": "incremental",
+    "consequences": [
+     "history_kept"
+    ],
+    "notices": [],
+    "encryption": "none"
+   }
+  },
+  {
+   "id": "ajouts-seulement--rotate",
+   "input": "p6/ajouts-seulement.pdf",
+   "opening": null,
+   "password": null,
+   "kinds": [
+    "ROTATE"
+   ],
+   "field": null,
+   "expected": {
+    "mode": "incremental",
+    "consequences": [
+     "history_kept"
+    ],
+    "notices": [],
+    "encryption": "none"
+   }
+  },
+  {
+   "id": "approbation-verrouillee-p1--annotate",
+   "input": "p6/approbation-verrouillee-p1.pdf",
+   "opening": null,
+   "password": null,
+   "kinds": [
+    "ANNOTATE"
+   ],
+   "field": null,
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "signature_lock",
+      "allowed": "NONE"
+     }
+    ]
+   }
+  },
+  {
+   "id": "approbation-verrouillee-p1--fill-libre",
+   "input": "p6/approbation-verrouillee-p1.pdf",
+   "opening": null,
+   "password": null,
+   "kinds": [
+    "FILL"
+   ],
+   "field": "libre",
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "signature_lock",
+      "allowed": "NONE"
+     }
+    ]
+   }
+  },
+  {
+   "id": "approbation-verrouillee-p1--metadata",
+   "input": "p6/approbation-verrouillee-p1.pdf",
+   "opening": null,
+   "password": null,
+   "kinds": [
+    "METADATA"
+   ],
+   "field": null,
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "signature_lock",
+      "allowed": "NONE"
+     }
+    ]
+   }
+  },
+  {
+   "id": "approbation-verrouillee-p1--rotate",
+   "input": "p6/approbation-verrouillee-p1.pdf",
+   "opening": null,
+   "password": null,
+   "kinds": [
+    "ROTATE"
+   ],
+   "field": null,
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "signature_lock",
+      "allowed": "NONE"
+     }
+    ]
+   }
+  },
+  {
+   "id": "approbation-verrouillee-p1--draw",
+   "input": "p6/approbation-verrouillee-p1.pdf",
+   "opening": null,
+   "password": null,
+   "kinds": [
+    "DRAW"
+   ],
+   "field": null,
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "signature_lock",
+      "allowed": "NONE"
+     }
+    ]
+   }
+  },
+  {
+   "id": "approbation-verrouillee-p1--fill-verrouille",
+   "input": "p6/approbation-verrouillee-p1.pdf",
+   "opening": null,
+   "password": null,
+   "kinds": [
+    "FILL"
+   ],
+   "field": "verrouille",
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "signature_lock",
+      "allowed": "NONE"
+     },
+     {
+      "reason": "locked_field",
+      "field": "verrouille"
+     }
+    ]
+   }
+  },
+  {
+   "id": "approbation-verrouillee-p2--annotate",
+   "input": "p6/approbation-verrouillee-p2.pdf",
+   "opening": null,
+   "password": null,
+   "kinds": [
+    "ANNOTATE"
+   ],
+   "field": null,
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "signature_lock",
+      "allowed": "FORM_FILLING"
+     }
+    ]
+   }
+  },
+  {
+   "id": "approbation-verrouillee-p2--fill-libre",
+   "input": "p6/approbation-verrouillee-p2.pdf",
+   "opening": null,
+   "password": null,
+   "kinds": [
+    "FILL"
+   ],
+   "field": "libre",
+   "expected": {
+    "mode": "incremental",
+    "consequences": [],
+    "notices": [
+     "signed_revision_kept"
+    ],
+    "encryption": "none"
+   }
+  },
+  {
+   "id": "signe-droits-usage--fill-libre",
+   "input": "p6/signe-droits-usage.pdf",
+   "opening": null,
+   "password": null,
+   "kinds": [
+    "FILL"
+   ],
+   "field": "libre",
+   "expected": {
+    "mode": "incremental",
+    "consequences": [
+     "usage_rights_lost"
+    ],
+    "notices": [
+     "signed_revision_kept"
+    ],
+    "encryption": "none"
+   }
+  },
+  {
+   "id": "signe-droits-usage--metadata",
+   "input": "p6/signe-droits-usage.pdf",
+   "opening": null,
+   "password": null,
+   "kinds": [
+    "METADATA"
+   ],
+   "field": null,
+   "expected": {
+    "mode": "incremental",
+    "consequences": [
+     "usage_rights_lost"
+    ],
+    "notices": [
+     "signed_revision_kept"
+    ],
+    "encryption": "none"
+   }
+  },
+  {
+   "id": "certifie-chiffre--annotate--user",
+   "input": "p6/certifie-chiffre.pdf",
+   "opening": "user",
+   "password": "motdepasse",
+   "kinds": [
+    "ANNOTATE"
+   ],
+   "field": null,
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "permission",
+      "permission": "modify_annotation"
+     },
+     {
+      "reason": "certification",
+      "allowed": "NONE"
+     }
+    ]
+   }
+  },
+  {
+   "id": "certifie-chiffre--fill-libre--user",
+   "input": "p6/certifie-chiffre.pdf",
+   "opening": "user",
+   "password": "motdepasse",
+   "kinds": [
+    "FILL"
+   ],
+   "field": "libre",
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "permission",
+      "permission": "modify_form"
+     },
+     {
+      "reason": "certification",
+      "allowed": "NONE"
+     }
+    ]
+   }
+  },
+  {
+   "id": "certifie-chiffre--metadata--owner",
+   "input": "p6/certifie-chiffre.pdf",
+   "opening": "owner",
+   "password": "proprietaire",
+   "kinds": [
+    "METADATA"
+   ],
+   "field": null,
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "certification",
+      "allowed": "NONE"
+     }
+    ]
+   }
+  },
+  {
+   "id": "certifie-chiffre-xref-faux--annotate--user",
+   "input": "p6/certifie-chiffre-xref-faux.pdf",
+   "opening": "user",
+   "password": "motdepasse",
+   "kinds": [
+    "ANNOTATE"
+   ],
+   "field": null,
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "permission",
+      "permission": "modify_annotation"
+     },
+     {
+      "reason": "certification",
+      "allowed": "NONE"
+     },
+     {
+      "reason": "repair_needs_both_passwords"
+     }
+    ]
+   }
+  },
+  {
+   "id": "certifie-chiffre-xref-faux--annotate--owner",
+   "input": "p6/certifie-chiffre-xref-faux.pdf",
+   "opening": "owner",
+   "password": "proprietaire",
+   "kinds": [
+    "ANNOTATE"
+   ],
+   "field": null,
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "certification",
+      "allowed": "NONE"
+     }
+    ]
+   }
+  },
+  {
+   "id": "chiffre-aes256-xref-faux--annotate--user",
+   "input": "p6/chiffre-aes256-xref-faux.pdf",
+   "opening": "user",
+   "password": "motdepasse",
+   "kinds": [
+    "ANNOTATE"
+   ],
+   "field": null,
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "repair_needs_both_passwords"
+     }
+    ]
+   }
+  },
+  {
+   "id": "chiffre-aes256-xref-faux--annotate--owner",
+   "input": "p6/chiffre-aes256-xref-faux.pdf",
+   "opening": "owner",
+   "password": "proprietaire",
+   "kinds": [
+    "ANNOTATE"
+   ],
+   "field": null,
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "repair_needs_both_passwords"
+     }
+    ]
+   }
+  },
+  {
+   "id": "certifie-p2--annotate+fill-libre",
+   "input": "p6/certifie-p2.pdf",
+   "opening": null,
+   "password": null,
+   "kinds": [
+    "ANNOTATE",
+    "FILL"
+   ],
+   "field": "libre",
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "certification",
+      "allowed": "FORM_FILLING"
+     }
+    ]
+   }
+  },
+  {
+   "id": "certifie-p3--annotate+fill-libre",
+   "input": "p6/certifie-p3.pdf",
+   "opening": null,
+   "password": null,
+   "kinds": [
+    "ANNOTATE",
+    "FILL"
+   ],
+   "field": "libre",
+   "expected": {
+    "mode": "incremental",
+    "consequences": [],
+    "notices": [
+     "signed_revision_kept"
+    ],
+    "encryption": "none"
+   }
+  },
+  {
+   "id": "certifie-p3--annotate+metadata",
+   "input": "p6/certifie-p3.pdf",
+   "opening": null,
+   "password": null,
+   "kinds": [
+    "ANNOTATE",
+    "METADATA"
+   ],
+   "field": null,
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "certification",
+      "allowed": "FORM_FILLING_AND_ANNOTATIONS"
+     }
+    ]
+   }
+  },
+  {
+   "id": "champ-verrouille--annotate+fill-verrouille",
+   "input": "p6/champ-verrouille.pdf",
+   "opening": null,
+   "password": null,
+   "kinds": [
+    "ANNOTATE",
+    "FILL"
+   ],
+   "field": "verrouille",
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "locked_field",
+      "field": "verrouille"
+     }
+    ]
+   }
+  },
+  {
+   "id": "approbation-verrouillee-p2--annotate+fill-libre",
+   "input": "p6/approbation-verrouillee-p2.pdf",
+   "opening": null,
+   "password": null,
+   "kinds": [
+    "ANNOTATE",
+    "FILL"
+   ],
+   "field": "libre",
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "signature_lock",
+      "allowed": "FORM_FILLING"
+     }
+    ]
+   }
+  },
+  {
+   "id": "ur3-seul--annotate+fill-libre+metadata",
+   "input": "p6/ur3-seul.pdf",
+   "opening": null,
+   "password": null,
+   "kinds": [
+    "ANNOTATE",
+    "FILL",
+    "METADATA"
+   ],
+   "field": "libre",
+   "expected": {
+    "mode": "full",
+    "consequences": [
+     "usage_rights_lost"
+    ],
+    "notices": [],
+    "encryption": "none"
+   }
+  },
+  {
+   "id": "certifie-chiffre--annotate+fill-libre+metadata--user",
+   "input": "p6/certifie-chiffre.pdf",
+   "opening": "user",
+   "password": "motdepasse",
+   "kinds": [
+    "ANNOTATE",
+    "FILL",
+    "METADATA"
+   ],
+   "field": "libre",
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "permission",
+      "permission": "modify_annotation"
+     },
+     {
+      "reason": "permission",
+      "permission": "modify_form"
+     },
+     {
+      "reason": "certification",
+      "allowed": "NONE"
+     }
+    ]
+   }
+  },
+  {
+   "id": "chiffre-proprietaire-seul--metadata+rotate+draw--user",
+   "input": "chiffre-proprietaire-seul.pdf",
+   "opening": "user",
+   "password": "",
+   "kinds": [
+    "METADATA",
+    "ROTATE",
+    "DRAW"
+   ],
+   "field": null,
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "permission",
+      "permission": "modify_other"
+     },
+     {
+      "reason": "permission",
+      "permission": "modify_assembly"
+     }
+    ]
    }
   }
  ],

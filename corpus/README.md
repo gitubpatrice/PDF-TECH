@@ -78,12 +78,12 @@ fichier produit, sauf `damaged`, `encrypted`, `user`, `owner` et `structure_soun
 | `pages` | nombre de pages ; null pour le chiffré par certificat (qpdf ne le lit pas) |
 | `encryption` | null, ou `filter` (`Standard`, `Adobe.PubSec`, `Inconnu`) ; pour Standard : `revision` (R), `permissions` (P, entier signé de 32 bits), `user`, `owner` (mots de passe, `""` si aucun), `user_rights` (noms de `pikepdf.Permissions` vrais quand le fichier est ouvert avec le mot de passe utilisateur, triés) |
 | `signatures` | champs `/FT /Sig` (arbre `/Fields` et `/Kids`) qui ont un `/V` |
-| `certification` | `/P` des `/TransformParams` de la référence `/DocMDP` de `/Perms /DocMDP` (2 s'il manque), null sans `/Perms /DocMDP` |
+| `certification` | `/P` des `/TransformParams` de la première référence `/DocMDP` de la signature que désigne `/Perms /DocMDP`, lu par prudence (D-056) : 2 si les paramètres ou leur `/P` manquent ; 1 si `/Perms /DocMDP` n'est pas un dictionnaire, n'a pas de référence `/DocMDP` ou des paramètres qui n'en sont pas un, ou si `/P` n'est pas un entier ; null sans `/Perms /DocMDP` |
+| `signature_lock` | le `/P` le plus strict des signatures d'approbation (toutes, sauf celle de la certification) : celui du `/Lock` de leur champ et celui des `/TransformParams` de chaque référence `/FieldMDP` ou `/DocMDP` de leur signature ; 1 pour un `/P` qui n'est pas un entier ; null si aucune n'en porte |
 | `locks` | les verrous des champs signature remplis : le `/Lock` du champ, puis chaque référence `/FieldMDP` de sa signature ; chacun `{action, fields}` (`/Action` sans sa barre, null s'il manque, paramètres compris ; les `/Fields` en chaînes, triés) |
 | `usage_rights` | `/Perms` a `/UR3` ou `/UR` |
 | `append_only` | bit 2 de `/AcroForm /SigFlags` |
-| `perms` | `/Perms` présent |
-| `structure_sound` | faux pour les fichiers au `startxref` faussé exprès (`p6/signe-xref-faux.pdf`, `p6/chiffre-xref-faux.pdf`) ; recoupé par qpdf, qui reconstruit la table des références de ces deux-là et d'eux seuls. Pour un abîmé : faux, sauf `corrompu-milieu` et les trois malformés de `limites/` dont la chaîne des références tient |
+| `structure_sound` | faux pour les quatre fichiers au `startxref` faussé exprès (`p6/signe-xref-faux.pdf`, `p6/chiffre-xref-faux.pdf`, `p6/certifie-chiffre-xref-faux.pdf`, `p6/chiffre-aes256-xref-faux.pdf`) ; recoupé par qpdf, qui reconstruit la table des références de ces quatre-là et d'eux seuls. Pour un abîmé : faux, sauf `corrompu-milieu` et les trois malformés de `limites/` dont la chaîne des références tient |
 
 Pour un filtre de chiffrement inconnu, tout est null sauf `damaged` et `encryption.filter`, comme pour le certificat.
 
@@ -101,14 +101,15 @@ Retirés, ils reviendront avec le premier test qui les lit (D-054) : `image-exif
 `images-mixtes`, `photos-lourdes` (aucun test du moteur ne les lit encore), `cjk` (il faudra une police CJK libre),
 et les `oracles/` (texte attendu). La sortie de PDF Tech 1.13.7 (`sorties-1137/`, faite sur un émulateur, qu'aucun
 script ne refait) n'est pas reprise : son cas de P6 (`compresse-maximum-images-mixtes--metadata`, réécriture
-complète d'un fichier non signé à deux révisions, cas que couvre aussi `historique.pdf`) est retiré ; `p6/plan.json`
-a 74 cas, les 75 du prototype moins celui-là, identiques et dans le même ordre.
+complète d'un fichier non signé à deux révisions, cas que couvre aussi `historique.pdf`) est retiré : `p6/plan.json`
+reprenait 74 cas, les 75 du prototype moins celui-là, identiques et dans le même ordre ; D-056 en a ajouté 30
+(§ Corpus de P6).
 
 ## Les limites (`limites/`) : ce que la relecture adverse a trouvé sans preuve
 
-11 fichiers (`limites/MANIFEST.tsv`), chacun porteur d'une seule particularité, relue sur le fichier avant que rien
-ne soit écrit. Mesurés sous Android (API 34) avec le moteur d'avant leurs correctifs, ils en montraient chacun un
-défaut, ou prouvaient une branche jamais vue :
+20 fichiers (`limites/MANIFEST.tsv`), chacun porteur d'une seule particularité, relue sur le fichier avant que rien
+ne soit écrit. Les 11 premiers, mesurés sous Android (API 34) avec le moteur d'avant leurs correctifs, en
+montraient chacun un défaut, ou prouvaient une branche jamais vue :
 
 | Fichier | Particularité | Avant correctif |
 |---|---|---|
@@ -124,17 +125,44 @@ défaut, ou prouvaient une branche jamais vue :
 | `tableaux-imbriques` | 60 000 tableaux imbriqués | `StackOverflowError` |
 | `chiffre-xref-flux-tronque` | R6, table des références en flux, 40 derniers octets ôtés | ouvert **comme en clair**, quel que soit le mot de passe |
 
+Les 9 suivants (étape 2.3, D-056) prouvent chacun une branche de la lecture prudente de ce que les signatures
+permettent encore, écrite avec eux : tirés d'un fichier de `p6/` modifié par pikepdf (signature invalide : la règle
+ne lit que la structure), relus par `certification` et `signature_lock` de `make_corpus.py` avant d'être écrits.
+
+| Fichier | Tiré de, particularité | `certification`, `signature_lock` |
+|---|---|---|
+| `certification-p-illisible` | `certifie-p2`, `/P` est le nom `/Deux` | 1, null |
+| `certification-pas-un-dictionnaire` | `certifie-p3`, `/Perms /DocMDP` est l'entier 3 | 1, 3 (sa signature n'est plus celle de la certification : sa référence DocMDP se lit en verrou) |
+| `certification-sans-reference` | `certifie-p3`, signature sans `/Reference` | 1, null |
+| `certification-parametres-pas-un-dictionnaire` | `certifie-p3`, `/TransformParams` est l'entier 3 | 1, null |
+| `certification-sans-parametres` | `certifie-p3`, sans `/TransformParams` | 2, null |
+| `certification-p-absent` | `certifie-p3`, `/TransformParams` sans `/P` | 2, null |
+| `verrou-signature-transformation-seule` | `approbation-verrouillee-p1`, `/Lock` sans `/P` | null, 1 (lu dans la transformation FieldMDP) |
+| `verrou-signature-p-illisible` | `approbation-verrouillee-p2`, `/Lock /P` est le nom `/Deux` | null, 1 (plus strict que le 2 de la transformation) |
+| `verrou-signature-docmdp` | `approbation-verrouillee-p2`, plus une référence DocMDP de P = 1 (hors norme) | null, 1 |
+
 Base en reportlab (Helvetica, non embarquée), modifiée par pikepdf, pyHanko ou des octets écrits par le script.
 Écarté après essai : un RC4 dont `/Length` est hors de 40 à 128 (0, 8, 256, en R3 comme en R4) n'est pas abîmé, qpdf
 l'ouvre avec ses deux mots de passe.
 
 ## Corpus de P6 (`p6/`) : enregistrer sans rien casser
 
-13 fichiers produits (`p6/MANIFEST.tsv`) : signatures d'approbation, certifications DocMDP P = 1, 2 et 3, deux
-signatures, champ verrouillé par FieldMDP, signé puis chiffré, signé sur flux d'objets, signé puis révision au
-`startxref` faux, champ signature vide, droits d'usage `/UR3` seuls, historique à sentinelles, chiffré au `startxref`
-faux. 13 fichiers repris du corpus de base. `p6/plan.json` : les 74 cas (fichier, ouverture, mot de passe,
-modification, résultat que la règle D-049 exige), la fusion des signets et les sentinelles.
+21 fichiers produits (`p6/MANIFEST.tsv`). Les 13 repris du prototype : signature d'approbation, certifications
+DocMDP P = 1, 2 et 3, deux signatures, champ verrouillé par FieldMDP, signé puis chiffré, signé sur flux d'objets,
+signé puis révision au `startxref` faux, champ signature vide, droits d'usage `/UR3` seuls, historique à sentinelles,
+chiffré au `startxref` faux. Les 8 de D-056 : certifié sans champ signé dans `/Fields` (`certifie-hors-formulaire`),
+« ajouts seulement » sans signature (`ajouts-seulement`), signatures d'approbation qui verrouillent le document à
+P = 1 et 2 (`approbation-verrouillee-p1`, `-p2`), signé avec droits d'usage (`signe-droits-usage`), chiffré en R4
+AES sans droit d'annoter ni de remplir puis certifié P = 1 (`certifie-chiffre`), le même au `startxref` faux
+(`certifie-chiffre-xref-faux`), chiffré R6 au `startxref` faux (`chiffre-aes256-xref-faux`). 13 fichiers repris du
+corpus de base.
+
+`p6/plan.json` : 104 cas (fichier, ouverture, mot de passe, genres de la modification, champ écrit, verdict que la
+règle de D-049 et D-056 exige : tous les motifs d'un refus dans leur ordre, ou le mode, les conséquences, les avis et
+le chiffrement d'un enregistrement permis), la fusion des signets et les sentinelles. Les 30 cas de D-056 couvrent
+les refus à plusieurs motifs (jusqu'à trois), les modifications à plusieurs genres, le verrou des signatures
+d'approbation, les droits d'usage perdus par un ajout, l'historique gardé d'un « ajouts seulement », et la
+réparation d'un R6 ouvert par son seul propriétaire.
 
 **Clé de signature jetable**, gardée en mémoire le temps du script ; seul le certificat reste,
 `p6/certificat-corpus.crt` (PEM, racine de confiance du juge). Il s'appelle `.crt`, pas `.pem` comme dans le

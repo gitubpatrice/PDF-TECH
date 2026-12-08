@@ -50,16 +50,15 @@ class DocumentOpenerTest {
                 assertWithMessage("$name : pages").that(facts.pages).isEqualTo(expected.pages)
                 assertWithMessage("$name : signatures").that(signatures.signatures).isEqualTo(expected.signatures)
                 assertWithMessage("$name : certification").that(signatures.certification).isEqualTo(expected.certification)
+                assertWithMessage("$name : verrou de signature")
+                    .that(signatures.signatureLock).isEqualTo(expected.signatureLock)
                 assertWithMessage("$name : verrous")
                     .that(signatures.locks).containsExactlyElementsIn(expected.locks!!.map(::lockOf))
                 assertWithMessage("$name : droits d'usage").that(signatures.usageRights).isEqualTo(expected.usageRights)
                 assertWithMessage("$name : ajouts seulement").that(signatures.appendOnly).isEqualTo(expected.appendOnly)
-                assertWithMessage("$name : /Perms").that(signatures.hasPermissions).isEqualTo(expected.perms)
-                // Les deux sens de « signé » (R-15) : une signature d'auteur, ou des droits d'usage seuls.
-                val signed = expected.signatures!! > 0 || expected.certification != null || expected.appendOnly!!
-                assertWithMessage("$name : signé").that(signatures.hasDigitalSignature).isEqualTo(signed)
-                assertWithMessage("$name : droits d'usage seuls")
-                    .that(signatures.hasUsageRightsOnly).isEqualTo(expected.perms!! && !signed)
+                // « Signé » (R-15, D-056) : un champ signé ou une certification ; « ajouts seulement » seul n'en est pas.
+                val signed = expected.signatures!! > 0 || expected.certification != null
+                assertWithMessage("$name : signé").that(signatures.signed).isEqualTo(signed)
                 assertWithMessage("$name : structure").that(facts.structureSound).isEqualTo(expected.structureSound)
                 assertEncryption(name, facts.encryption, expected.encryption)
             }
@@ -331,9 +330,13 @@ class DocumentOpenerTest {
             "au mot de passe partagé" to { it.encryption != null && it.encryption.user == it.encryption.owner },
             "signé" to { it.signatures!! > 0 },
             "certifié" to { it.certification != null },
+            "certifié sans champ signé" to { it.certification != null && it.signatures == 0 },
+            "à certification qui ne permet rien" to { it.certification == 1 },
+            "au verrou de signature d'approbation" to { it.signatureLock != null },
             "aux champs verrouillés" to { it.locks!!.isNotEmpty() },
             "au verrou d'action inconnue" to { file -> file.locks!!.any { it.action !in setOf("Include", "Exclude") } },
             "droits d'usage seuls" to { it.usageRights!! && it.signatures == 0 && it.certification == null },
+            "en ajouts seulement sans signature" to { it.appendOnly!! && it.signatures == 0 && it.certification == null },
             "structure à réparer" to { it.structureSound == false },
         )
         for ((kind, test) in kinds) assertWithMessage("le corpus a un fichier $kind").that(files.any(test)).isTrue()

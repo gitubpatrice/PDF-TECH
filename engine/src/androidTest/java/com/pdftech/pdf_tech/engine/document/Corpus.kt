@@ -2,6 +2,7 @@ package com.pdftech.pdf_tech.engine.document
 
 import androidx.test.platform.app.InstrumentationRegistry
 import com.pdftech.pdf_tech.engine.contract.DocumentRight
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
@@ -52,13 +53,15 @@ internal class FileFacts(json: JSONObject) {
     val pages: Int? = json.intOrNull("pages")
     val encryption: ExpectedEncryption? = json.optJSONObject("encryption")?.let(::ExpectedEncryption)
     val signatures: Int? = json.intOrNull("signatures")
+
+    /** Le `P` de la certification, lu par prudence ; nul sans certification. */
     val certification: Int? = json.intOrNull("certification")
-    val locks: List<ExpectedLock>? = json.optJSONArray("locks")?.let { array ->
-        (0 until array.length()).map { ExpectedLock(array.getJSONObject(it)) }
-    }
+
+    /** Le `P` le plus strict des signatures d'approbation ; nul si aucune n'en impose. */
+    val signatureLock: Int? = json.intOrNull("signature_lock")
+    val locks: List<ExpectedLock>? = json.optJSONArray("locks")?.objects()?.map(::ExpectedLock)
     val usageRights: Boolean? = json.booleanOrNull("usage_rights")
     val appendOnly: Boolean? = json.booleanOrNull("append_only")
-    val perms: Boolean? = json.booleanOrNull("perms")
     val structureSound: Boolean? = json.booleanOrNull("structure_sound")
 }
 
@@ -66,7 +69,7 @@ internal class FileFacts(json: JSONObject) {
 internal class ExpectedLock(json: JSONObject) {
     /** `/Action` sans sa barre ; nul s'il manque. */
     val action: String? = json.stringOrNull("action")
-    val fields: Set<String> = json.getJSONArray("fields").let { array -> (0 until array.length()).map(array::getString).toSet() }
+    val fields: Set<String> = json.getJSONArray("fields").strings().toSet()
 }
 
 internal class ExpectedEncryption(json: JSONObject) {
@@ -76,9 +79,7 @@ internal class ExpectedEncryption(json: JSONObject) {
     val owner: String? = json.stringOrNull("owner")
 
     /** Les droits du mot de passe utilisateur, lus par qpdf (`pikepdf.Permissions`). */
-    val userRights: Set<DocumentRight>? = json.optJSONArray("user_rights")?.let { array ->
-        (0 until array.length()).map { qpdfRight(array.getString(it)) }.toSet()
-    }
+    val userRights: Set<DocumentRight>? = json.optJSONArray("user_rights")?.strings()?.map(::qpdfRight)?.toSet()
 }
 
 /**
@@ -88,8 +89,13 @@ internal class ExpectedEncryption(json: JSONObject) {
 internal fun qpdfRight(name: String): DocumentRight =
     if (name == "print_lowres") DocumentRight.PRINT else DocumentRight.valueOf(name.uppercase())
 
+/** Lectures des JSON du corpus (FACTS.json, `p6/plan.json`) : une clé absente ou `null` donne nul. */
+internal fun JSONObject.stringOrNull(key: String): String? = if (isNull(key)) null else getString(key)
+
+internal fun JSONArray.strings(): List<String> = (0 until length()).map(::getString)
+
+internal fun JSONArray.objects(): List<JSONObject> = (0 until length()).map(::getJSONObject)
+
 private fun JSONObject.intOrNull(key: String): Int? = if (isNull(key)) null else getInt(key)
 
 private fun JSONObject.booleanOrNull(key: String): Boolean? = if (isNull(key)) null else getBoolean(key)
-
-private fun JSONObject.stringOrNull(key: String): String? = if (isNull(key)) null else getString(key)
