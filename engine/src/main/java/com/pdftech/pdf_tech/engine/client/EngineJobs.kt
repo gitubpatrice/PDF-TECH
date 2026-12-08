@@ -78,17 +78,23 @@ internal class EngineJobs(
     }
 
     /**
-     * Le lien courant, ou un neuf si `:pdf` s'est arrêté sous l'ancien. Un `:pdf` que le client vient d'arrêter est
-     * attendu mort d'abord ([EngineConnection.settleKill]).
+     * Le lien courant, ou un neuf si `:pdf` s'est arrêté sous l'ancien, ou si le client l'a arrêté : une fois le
+     * processus oublié du système ([EngineConnection.awaitGone]).
      */
     private suspend fun connection(): EngineConnection {
-        synchronized(this) {
-            check(!closed) { "tâche lancée après la fermeture du client" }
-            connection
-        }?.settleKill()
+        current()?.awaitGone()
         return synchronized(this) {
-            connection?.takeUnless { it.stopped } ?: EngineConnection(context, service).also { connection = it }
+            current()?.takeUnless { it.stopped } ?: EngineConnection(context, service).also { connection = it }
         }
+    }
+
+    /**
+     * Le lien courant. Lancer une tâche après [close] est une erreur de programmation ; la garde se relit après
+     * l'attente de [connection], sinon un [close] venu pendant laisserait un lien neuf que rien ne délierait.
+     */
+    private fun current(): EngineConnection? = synchronized(this) {
+        check(!closed) { "tâche lancée après la fermeture du client" }
+        connection
     }
 
     /** Confie la tâche à `:pdf` ; faux s'il est arrêté, ou s'arrête avant de l'avoir admise. */

@@ -1,5 +1,6 @@
 package com.pdftech.pdf_tech.engine.client
 
+import android.app.ActivityManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -9,6 +10,7 @@ import android.os.Process
 import android.os.RemoteException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.DisposableHandle
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
@@ -25,7 +27,6 @@ import java.util.concurrent.atomic.AtomicBoolean
 internal class EngineConnection(context: Context, component: ComponentName) : AutoCloseable {
     private val app = context.applicationContext
     private val connected = CompletableDeferred<IEngineService?>()
-    private val gone = CompletableDeferred<Unit>()
     private val unbound = AtomicBoolean(false)
     private val lost = AtomicBoolean(false)
     private val stopListeners = CopyOnWriteArrayList<() -> Unit>()
@@ -97,8 +98,8 @@ internal class EngineConnection(context: Context, component: ComponentName) : Au
 
     /**
      * Arrête `:pdf` (§3) : une tâche annulée qui ne rend pas la main, un tas épuisé. Sa mort arrive ensuite par
-     * [death], comme toute autre ; d'ici là, la tâche suivante l'attend ([settleKill]). Rien à faire si ce lien n'a
-     * plus de `:pdf` : son pid pourrait être celui d'un autre.
+     * [death], comme toute autre ; la tâche suivante l'attend ([awaitGone]). Rien à faire si ce lien n'a plus de
+     * `:pdf` : son pid pourrait être celui d'un autre.
      */
     fun kill() {
         val target = pid
@@ -108,12 +109,16 @@ internal class EngineConnection(context: Context, component: ComponentName) : Au
     }
 
     /**
-     * Si ce lien a arrêté `:pdf`, attend que sa mort soit vue ici (bornée), puis le tient pour arrêté : un lien neuf
-     * créé avant recevrait le binder déjà publié du processus mourant, et sa tâche finirait sans avoir tourné.
+     * Si `:pdf` s'est arrêté sous ce lien, ou si le client l'a arrêté : attend que le système ait oublié son processus
+     * (borné), puis tient le lien pour arrêté. Un lien neuf créé avant recevrait du système le binder déjà publié du
+     * processus mourant, et sa tâche finirait sans avoir tourné. La mort se voit ici avant que le système l'ait traitée
+     * (vu sur le Galaxy S9) : la notification de [death] ne suffit pas.
      */
-    suspend fun settleKill() {
-        if (!killed) return
-        withTimeoutOrNull(Frontier.DEATH_NOTICE_MILLIS) { gone.await() }
+    suspend fun awaitGone() {
+        if (!killed && !stopped) return
+        withTimeoutOrNull(Frontier.DEATH_NOTICE_MILLIS) {
+            while (systemKnows(pid)) delay(POLL_MILLIS)
+        }
         lost()
     }
 
@@ -137,8 +142,15 @@ internal class EngineConnection(context: Context, component: ComponentName) : Au
     private fun lost() {
         if (!lost.compareAndSet(false, true)) return
         connected.complete(null)
-        gone.complete(Unit)
         stopListeners.forEach { it() }
         close()
+    }
+
+    /** Le système compte encore [target] parmi les processus de l'appli (les siens seuls lui sont montrés). */
+    private fun systemKnows(target: Int): Boolean = target != 0 &&
+        app.getSystemService(ActivityManager::class.java).runningAppProcesses.orEmpty().any { it.pid == target }
+
+    private companion object {
+        const val POLL_MILLIS = 20L
     }
 }

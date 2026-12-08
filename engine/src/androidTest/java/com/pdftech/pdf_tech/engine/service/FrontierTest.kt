@@ -10,6 +10,7 @@ import android.os.ParcelFileDescriptor
 import android.os.Process
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.common.truth.Truth.assertThat
+import com.pdftech.pdf_tech.engine.client.EngineConnection
 import com.pdftech.pdf_tech.engine.client.EngineJobs
 import com.pdftech.pdf_tech.engine.client.InputOpener
 import com.pdftech.pdf_tech.engine.client.InputOpening
@@ -301,7 +302,37 @@ class FrontierTest {
         assertThat(outcome(Probe.DONE)).isInstanceOf(Outcome.Done::class.java)
     }
 
-    /** La tâche suivante, lancée aussitôt l'issue reçue, attend la mort de l'ancien `:pdf`, et part dans un neuf. */
+    /** Lancée aussitôt après un plantage de `:pdf`, la tâche suivante part dans un neuf, quand le système l'a vu mort. */
+    @Test
+    fun aJobLaunchedRightAfterACrashRunsInAFreshEngine() {
+        repeat(CRASH_ROUNDS) {
+            assertThat(outcome(Probe.DIE)).isEqualTo(Outcome.Failed(Failure.EngineStopped))
+            assertThat(outcome(Probe.DONE)).isInstanceOf(Outcome.Done::class.java)
+        }
+    }
+
+    /**
+     * Avant un lien neuf, le client attend que le système ait oublié le `:pdf` arrêté, pas seulement que sa mort soit
+     * vue ici : le système donnerait sinon au lien neuf le binder du processus mourant.
+     */
+    @Test
+    fun aLinkWhoseEngineIsStoppedWaitsUntilTheSystemForgetsIt() {
+        val link = EngineConnection(context, probe)
+        try {
+            runBlocking { withTimeout(TIMEOUT_MILLIS) { checkNotNull(link.ready()) } }
+            val pid = checkNotNull(pidOf(PROBE))
+
+            link.kill()
+            runBlocking { link.awaitGone() }
+
+            assertThat(pidOf(PROBE)).isNotEqualTo(pid)
+            assertThat(link.stopped).isTrue()
+        } finally {
+            link.close()
+        }
+    }
+
+    /** La tâche suivante, lancée aussitôt l'issue reçue, attend que l'ancien `:pdf` soit oublié, et part dans un neuf. */
     @Test
     fun anEngineOutOfMemorySaysSoAndTheNextJobRunsInAFreshOne() {
         outcome(Probe.DONE)
@@ -460,6 +491,7 @@ class FrontierTest {
         const val POLL_MILLIS = 50L
         const val INPUT_BYTES = 70_000
         const val ROUNDS = 3
+        const val CRASH_ROUNDS = 3
         val SIZE_OF_INPUT = Outcome.Done(Outputs(listOf(OutputFile("size-$INPUT_BYTES", OutputKind.PDF))))
     }
 }

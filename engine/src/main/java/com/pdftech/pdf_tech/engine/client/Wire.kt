@@ -79,8 +79,8 @@ internal object Frontier {
     const val GRACE_MILLIS = 5_000L
 
     /**
-     * Le temps, au plus, qu'un `:pdf` arrêté par le client soit vu mort ici ; au-delà, son lien est quitté sans
-     * l'attendre. Quelques millisecondes d'ordinaire.
+     * Le temps, au plus, qu'un `:pdf` arrêté soit oublié du système avant qu'un lien neuf se crée ; au-delà, le lien
+     * neuf se crée quand même. Quelques dizaines de millisecondes d'ordinaire.
      */
     const val DEATH_NOTICE_MILLIS = 2_000L
 }
