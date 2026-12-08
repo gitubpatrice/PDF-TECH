@@ -64,7 +64,9 @@ internal class EngineJobs(
 
     /**
      * Exécute [plan], que `:pdf` refait d'abord sur le fichier tel qu'il est alors (R-12). Un plan accepté ne sert
-     * qu'une fois : collecter de nouveau ce qu'il a lancé est une erreur de programmation.
+     * qu'une fois, pris à la collecte : collecter de nouveau ce flux (`retry`, un `shareIn` relancé) lève, c'est une
+     * erreur de programmation. Une exécution qui finit sans avoir tourné (`EngineStopped`) se relance d'un nouvel
+     * accord, `Plan.accept`.
      */
     fun <V : ToolValue> run(plan: AcceptedPlan<V>, inputs: InputOpener): Flow<JobEvent<V>> = flow {
         plan.claim()

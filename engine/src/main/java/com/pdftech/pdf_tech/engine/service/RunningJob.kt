@@ -19,6 +19,7 @@ import com.pdftech.pdf_tech.engine.job.InputUnavailableException
 import com.pdftech.pdf_tech.engine.job.JobCancelledException
 import com.pdftech.pdf_tech.engine.job.JobScope
 import com.pdftech.pdf_tech.engine.write.Workspace
+import com.pdftech.pdf_tech.engine.write.Workspaces
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
@@ -27,14 +28,14 @@ import java.util.concurrent.atomic.AtomicReference
 /**
  * Une tâche admise par le service : sa demande et son étape ([envelope]), la source de ses entrées, son écouteur, le
  * drapeau que lève l'annulation, et où elle en est (en attente de la voie, en cours, finie). C'est aussi le [JobScope]
- * que reçoit l'outil, avec l'espace de travail de la demande, résolu sous [workRoot]. Elle finit une fois, par la voie
- * ou par une annulation reçue pendant qu'elle attendait ; [forget] est alors appelé.
+ * que reçoit l'outil, avec l'espace de travail de la demande, résolu dans [workspaces]. Elle finit une fois, par la
+ * voie ou par une annulation reçue pendant qu'elle attendait ; [forget] est alors appelé.
  */
 internal class RunningJob(
     private val envelope: JobRequest,
     private val inputs: IInputSource,
     private val listener: IJobListener,
-    workRoot: File,
+    workspaces: Workspaces,
     clock: () -> Long,
     private val forget: (RunningJob) -> Unit,
 ) : JobScope, JobTable.Entry {
@@ -42,7 +43,7 @@ internal class RunningJob(
     private val state = AtomicReference(State.WAITING)
     private val progress = ProgressGate(clock)
     private val opened = ArrayList<ParcelFileDescriptor>()
-    private val resolvedWorkspace = lazy { Workspace.resolve(workRoot, request.workspace) }
+    private val resolvedWorkspace = lazy { workspaces.resolve(request.workspace) }
 
     @Volatile
     private var clientDeath: IBinder.DeathRecipient? = null

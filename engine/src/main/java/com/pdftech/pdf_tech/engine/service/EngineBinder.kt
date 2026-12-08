@@ -11,7 +11,7 @@ import com.pdftech.pdf_tech.engine.client.JobEnd
 import com.pdftech.pdf_tech.engine.client.JobRequest
 import com.pdftech.pdf_tech.engine.client.callerIsThisApp
 import com.pdftech.pdf_tech.engine.contract.Failure
-import java.io.File
+import com.pdftech.pdf_tech.engine.write.Workspaces
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
@@ -26,11 +26,11 @@ import java.util.concurrent.TimeUnit
  * `start` et `pid` ne lèvent pas : une exception d'un type connu repasserait la frontière, et ferait échouer la collecte
  * dans l'appli. Ils restent triviaux ; la matrice de contrat fait traverser chaque demande (§15).
  *
- * Les espaces de travail des demandes sont sous [workRoot] (`Workspace.root`, R-17).
+ * Les espaces de travail des demandes sont dans [workspaces] (R-17).
  */
 internal class EngineBinder(
     dispatcher: ToolDispatcher,
-    private val workRoot: File,
+    private val workspaces: Workspaces,
     private val graceMillis: Long = Frontier.GRACE_MILLIS,
     private val clock: () -> Long = SystemClock::elapsedRealtime,
 ) : IEngineService.Stub() {
@@ -43,7 +43,7 @@ internal class EngineBinder(
     override fun pid(): Int = Process.myPid()
 
     override fun start(request: JobRequest, inputs: IInputSource, listener: IJobListener) {
-        val job = RunningJob(request, inputs, listener, workRoot, clock, forget = table::remove)
+        val job = RunningJob(request, inputs, listener, workspaces, clock, forget = table::remove)
         when {
             // Deux tâches sous un même identifiant : une erreur de programmation du client.
             !table.admit(job) -> job.finish(JobEnd.Failed(Failure.Internal))

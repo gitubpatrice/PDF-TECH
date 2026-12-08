@@ -27,4 +27,14 @@ class PlanTest {
         assertThat(again.seen).isEqualTo(PlanTerms())
         assertThat(again.consented).containsExactly(Consequence.HistoryKept)
     }
+
+    @Test
+    fun `what the screen changes after the acceptance is not what was accepted`() {
+        val ticked = mutableSetOf<Consequence>(Consequence.HistoryKept)
+
+        val accepted = plan.accept(ticked)
+        ticked += Consequence.SignatureLost
+
+        assertThat(accepted.consented).containsExactly(Consequence.HistoryKept)
+    }
 }

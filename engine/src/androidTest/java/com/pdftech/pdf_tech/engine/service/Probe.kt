@@ -26,10 +26,12 @@ import com.pdftech.pdf_tech.engine.contract.ToolValue
 import com.pdftech.pdf_tech.engine.contract.WorkspaceRef
 import com.pdftech.pdf_tech.engine.document.Modification
 import com.pdftech.pdf_tech.engine.document.ModificationKind
+import com.pdftech.pdf_tech.engine.document.SaveMode
 import com.pdftech.pdf_tech.engine.job.DocumentWork
 import com.pdftech.pdf_tech.engine.job.JobCancelledException
 import com.pdftech.pdf_tech.engine.job.JobScope
 import com.pdftech.pdf_tech.engine.write.Workspace
+import com.pdftech.pdf_tech.engine.write.Workspaces
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -102,11 +104,11 @@ internal enum class Probe {
         }
     },
 
-    /** Laisse un fichier dans `scratch/`, comme PdfBox au-delà de sa mémoire : la fin de l'étape doit le retirer. */
-    SCRATCH {
+    /** Rend ce que `scratch/` contient pendant que le document est ouvert, hors ce que la sonde y laisse. */
+    LOOKS_IN_SCRATCH {
         override fun act(input: InputRef, job: JobScope): Outcome<ToolValue> {
-            File(job.workspace.directory, "scratch/reste").writeBytes(ByteArray(SCRATCH_BYTES))
-            return done("out.pdf")
+            val names = File(job.workspace.directory, Workspace.SCRATCH).list().orEmpty().filter { it != LEFTOVER }
+            return Outcome.Done(Outputs(names.map { OutputFile(it, OutputKind.PDF) }))
         }
     },
 
@@ -164,7 +166,7 @@ internal enum class Probe {
      */
     fun workspaceIn(context: Context): WorkspaceRef {
         val workspace = WorkspaceRef("sonde-${UUID.randomUUID()}")
-        val directory = File(Workspace.root(context.cacheDir), workspace.name)
+        val directory = File(Workspaces.rootIn(context.cacheDir), workspace.name)
         check(directory.mkdirs()) { "espace de travail non créé" }
         File(directory, ProbeTools.BEHAVIOUR).writeText(name)
         return workspace
@@ -178,7 +180,9 @@ internal enum class Probe {
 /**
  * Le répartiteur de la sonde : Pivoter, jugé par la vraie tâche sur un document, puis la sonde à la place de l'outil.
  * Deux à la fois dans ce processus, c'est deux voies « outil » : la sonde le refuse, et la tâche finit en
- * `Failed(Internal)`. Chaque fois qu'elle tourne, elle laisse [RAN] dans l'espace : un refus ne doit pas l'y trouver.
+ * `Failed(Internal)`. Chaque fois qu'elle tourne, elle laisse [RAN] dans l'espace, qui dit le mode d'enregistrement
+ * qu'elle a reçu (un refus ne doit pas l'y trouver), et [LEFTOVER] dans `scratch/`, comme un outil qui y laisserait un
+ * fichier : la fin de l'étape doit le retirer, quelle qu'en soit l'issue.
  */
 internal object ProbeTools : ToolDispatcher {
     const val PAGES = 40
@@ -186,20 +190,21 @@ internal object ProbeTools : ToolDispatcher {
     /** Le fichier de l'espace de travail qui dit ce que fait la sonde. */
     const val BEHAVIOUR = "sonde"
 
-    /** La marque que la sonde a tourné. */
+    /** La marque que la sonde a tourné, et le mode qu'elle a reçu. */
     const val RAN = "sonde-a-tourne"
     private val ROTATION = Modification(setOf(ModificationKind.ROTATE))
     private val busy = AtomicBoolean(false)
 
     override fun route(request: ToolRequest<*>): DocumentWork<ToolValue> = when (request) {
-        is RotatePages -> DocumentWork(request, ROTATION) { _, _, job -> act(request.input, job) }
+        is RotatePages -> DocumentWork(request, ROTATION) { _, mode, job -> act(request.input, mode, job) }
     }
 
-    private fun act(input: InputRef, job: JobScope): Outcome<ToolValue> {
+    private fun act(input: InputRef, mode: SaveMode, job: JobScope): Outcome<ToolValue> {
         check(busy.compareAndSet(false, true)) { "deux outils à la fois" }
         try {
             val workspace = job.workspace.directory
-            File(workspace, RAN).createNewFile()
+            File(workspace, RAN).writeText(mode.name)
+            File(workspace, "${Workspace.SCRATCH}/$LEFTOVER").writeBytes(ByteArray(LEFTOVER_BYTES))
             return Probe.valueOf(File(workspace, BEHAVIOUR).readText()).act(input, job)
         } finally {
             busy.set(false)
@@ -207,10 +212,12 @@ internal object ProbeTools : ToolDispatcher {
     }
 }
 
+/** Ce que la sonde laisse dans `scratch/`. */
+private const val LEFTOVER = "reste"
+private const val LEFTOVER_BYTES = 4_096
 private const val LONG_MILLIS = 60_000L
 private const val HUGE_OUTPUTS = 8_000
 private const val LONGEST_NAME = 128
-private const val SCRATCH_BYTES = 4_096
 
 private fun done(name: String) = Outcome.Done(Outputs(listOf(OutputFile(name, OutputKind.PDF))))
 
@@ -240,11 +247,13 @@ private fun exhaustMemory(): Nothing {
 /**
  * Le service de la sonde, dans le processus `:probe` : le vrai binder, un délai de grâce court. Un binder par instance
  * du `Service`, comme `PdfService` de Read Files Tech : Android en recrée une à chaque liaison qui suit une déliaison.
+ * PdfBox n'y garde rien en mémoire : chaque document ouvert déborde dans le `scratch/` de sa demande, ce que les tests
+ * regardent, sans un document de plus de 32 Mio.
  */
 class ProbeService : Service() {
     private val binder by lazy {
         binders.incrementAndGet()
-        EngineBinder(ProbeTools, Workspace.root(cacheDir), graceMillis = GRACE_MILLIS)
+        EngineBinder(ProbeTools, Workspaces(Workspaces.rootIn(cacheDir), mainMemoryBytes = 0), GRACE_MILLIS)
     }
 
     /** Les ressources de PdfBox, que la vraie tâche emploie dans ce processus, comme le fera le service de `:pdf`. */

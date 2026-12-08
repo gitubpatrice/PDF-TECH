@@ -59,9 +59,9 @@ public class Plan<out V : ToolValue> internal constructor(
      * outils l'appelle (R-12, règle de bytecode). Le moteur vérifie l'accord à `run` (D-052) : une conséquence non
      * acceptée y fait refuser la tâche ([Refusal.NeedsConsent]), sans aucune sortie. L'accord peut dépasser les
      * termes : le remplacement de l'original, que le moteur ne met jamais dans ses termes, la porte le lit dans
-     * l'accord.
+     * l'accord. L'accord est copié : l'ensemble de l'écran peut changer ensuite, pas ce qui a été accepté.
      */
-    public fun accept(consented: Set<Consequence>): AcceptedPlan<V> = AcceptedPlan(request, terms, consented)
+    public fun accept(consented: Set<Consequence>): AcceptedPlan<V> = AcceptedPlan(request, terms, consented.toSet())
 }
 
 /**

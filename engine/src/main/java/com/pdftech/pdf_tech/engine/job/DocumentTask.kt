@@ -76,10 +76,14 @@ internal class DocumentTask<out V : ToolValue>(private val work: DocumentWork<V>
             is Verdict.Allowed -> then(document, verdict)
         }
 
-    /** L'entrée de la demande, que l'appli ouvre à cet instant, ouverte avec le mot de passe de la demande (R-14). */
+    /**
+     * L'entrée de la demande, que l'appli ouvre à cet instant, ouverte avec le mot de passe de la demande (R-14).
+     * L'espace de travail d'abord : sans lui, l'appli n'a pas à ouvrir le fichier, peut-être à le télécharger.
+     */
     private fun open(): Opening {
+        val memory = scope.workspace.memory
         val request = work.request
         val channel = ParcelFileDescriptor.AutoCloseInputStream(scope.openInput(request.input)).channel
-        return DocumentOpener.open(channel, request.password, scope.workspace.memory, scope::checkpoint)
+        return DocumentOpener.open(channel, request.password, memory, scope::checkpoint)
     }
 }
