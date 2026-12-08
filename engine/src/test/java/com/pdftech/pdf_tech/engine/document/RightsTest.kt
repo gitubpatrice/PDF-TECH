@@ -1,14 +1,15 @@
 package com.pdftech.pdf_tech.engine.document
 
 import com.google.common.truth.Truth.assertThat
-import com.pdftech.pdf_tech.engine.document.Right.ACCESSIBILITY
-import com.pdftech.pdf_tech.engine.document.Right.EXTRACT
-import com.pdftech.pdf_tech.engine.document.Right.MODIFY_ANNOTATION
-import com.pdftech.pdf_tech.engine.document.Right.MODIFY_ASSEMBLY
-import com.pdftech.pdf_tech.engine.document.Right.MODIFY_FORM
-import com.pdftech.pdf_tech.engine.document.Right.MODIFY_OTHER
-import com.pdftech.pdf_tech.engine.document.Right.PRINT
-import com.pdftech.pdf_tech.engine.document.Right.PRINT_HIGHRES
+import com.pdftech.pdf_tech.engine.contract.DocumentRight
+import com.pdftech.pdf_tech.engine.contract.DocumentRight.ACCESSIBILITY
+import com.pdftech.pdf_tech.engine.contract.DocumentRight.EXTRACT
+import com.pdftech.pdf_tech.engine.contract.DocumentRight.MODIFY_ANNOTATION
+import com.pdftech.pdf_tech.engine.contract.DocumentRight.MODIFY_ASSEMBLY
+import com.pdftech.pdf_tech.engine.contract.DocumentRight.MODIFY_FORM
+import com.pdftech.pdf_tech.engine.contract.DocumentRight.MODIFY_OTHER
+import com.pdftech.pdf_tech.engine.contract.DocumentRight.PRINT
+import com.pdftech.pdf_tech.engine.contract.DocumentRight.PRINT_HIGHRES
 import org.junit.jupiter.api.Test
 
 /** Les `/P` sont ceux du corpus (relus par pikepdf à sa production) : `chiffre-rc4-40`, `chiffre-aes-128`… */
@@ -54,7 +55,7 @@ class RightsTest {
 
     @Test
     fun `rewriting each right one by one keeps every combination that can be read`() {
-        val all = Right.entries
+        val all = DocumentRight.entries
         for (mask in 0 until (1 shl all.size)) {
             val rights = Rights(all.filterIndexed { index, _ -> mask and (1 shl index) != 0 }.toSet())
             val readable = if (PRINT in rights.granted) rights else Rights(rights.granted - PRINT_HIGHRES)

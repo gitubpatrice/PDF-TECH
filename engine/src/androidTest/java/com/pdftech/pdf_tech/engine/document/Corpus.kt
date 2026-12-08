@@ -1,6 +1,7 @@
 package com.pdftech.pdf_tech.engine.document
 
 import androidx.test.platform.app.InstrumentationRegistry
+import com.pdftech.pdf_tech.engine.contract.DocumentRight
 import org.json.JSONObject
 import java.io.File
 
@@ -74,11 +75,18 @@ internal class ExpectedEncryption(json: JSONObject) {
     val user: String? = json.stringOrNull("user")
     val owner: String? = json.stringOrNull("owner")
 
-    /** Les droits du mot de passe utilisateur, lus par qpdf (`pikepdf.Permissions`), sous les noms de [Right.id]. */
-    val userRights: Set<String>? = json.optJSONArray("user_rights")?.let { array ->
-        (0 until array.length()).map(array::getString).toSet()
+    /** Les droits du mot de passe utilisateur, lus par qpdf (`pikepdf.Permissions`). */
+    val userRights: Set<DocumentRight>? = json.optJSONArray("user_rights")?.let { array ->
+        (0 until array.length()).map { qpdfRight(array.getString(it)) }.toSet()
     }
 }
+
+/**
+ * Le droit que qpdf et pikepdf nomment [name] (`pikepdf.Permissions`), comme FACTS.json et `corpus/p6/plan.json` les
+ * écrivent : le nom du code en minuscules, sauf l'impression, que qpdf dit « basse résolution ».
+ */
+internal fun qpdfRight(name: String): DocumentRight =
+    if (name == "print_lowres") DocumentRight.PRINT else DocumentRight.valueOf(name.uppercase())
 
 private fun JSONObject.intOrNull(key: String): Int? = if (isNull(key)) null else getInt(key)
 

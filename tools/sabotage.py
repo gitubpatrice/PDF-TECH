@@ -8,7 +8,8 @@ unitaires de `:engine`), selon sa classe (TESTS).
 
 Suites :
   - `frontiere` : la frontière avec `:pdf` (§3 ; client, service, `FrontierTest`) ;
-  - `document` : l'ouverture unique et les faits (R-14, R-15, R-16 ; paquet `document`, `DocumentOpenerTest`).
+  - `document` : l'ouverture unique et les faits (R-14, R-15, R-16 ; paquet `document`, `DocumentOpenerTest`) ;
+  - `garde` : la garde des outils qui modifient un document (D-049, D-056 ; `Guard`, `GuardOracleTest`, `GuardTest`).
 
 Une garde contre une course que l'émulateur ne montre pas (le système y traite une mort avant que le client la
 voie) porte où elle a été vue échouer : le banc la nomme sans la jouer, son témoin passe ici comme les autres, et
@@ -64,6 +65,8 @@ TESTS = {
     "PasswordPaddingTest": ("document.PasswordPaddingTest", JVM),
     "OpeningRefusalTest": ("document.OpeningRefusalTest", JVM),
     "PasswordTest": ("contract.PasswordTest", JVM),
+    "GuardOracleTest": ("document.GuardOracleTest", INSTRUMENTED),
+    "GuardTest": ("document.GuardTest", JVM),
 }
 
 
@@ -318,7 +321,7 @@ DOCUMENT = [Sabotage(*entry) for entry in [
      "REVISION_3_BITS",
      "everySoundFileOpensWithTheFactsItsProducerReadBack"),
     ("impression fidèle sans impression", "document/Rights.kt",
-     "            return Rights(if (Right.PRINT in granted) granted else granted - Right.PRINT_HIGHRES)",
+     "            return Rights(if (DocumentRight.PRINT in granted) granted else granted - DocumentRight.PRINT_HIGHRES)",
      "            return Rights(granted)",
      "everySoundFileOpensWithTheFactsItsProducerReadBack"),
     ("champ signature vide compté", "document/SignatureFacts.kt",
@@ -381,9 +384,79 @@ DOCUMENT = [Sabotage(*entry) for entry in [
      "PasswordTest"),
 ]]
 
+# La garde : l'oracle de P6 (74 cas, instrumenté) voit ce que les fichiers du corpus montrent ; GuardTest (JVM), ce
+# qu'aucun ne combine (plusieurs refus, un P hors norme, une signature sans champ signé, le propriétaire seul).
+GARDE = [Sabotage(*entry) for entry in [
+    ("droit refusé ignoré", "document/Guard.kt",
+     "            if (permitting.none(rights::allows)) add(Refusal.RightDenied(permitting.first()))",
+     "            if (permitting.none(rights::allows)) Unit",
+     "everyCaseOfP6GetsTheVerdictOfTheIndependentRule"),
+    ("droit le moins direct nommé", "document/Guard.kt",
+     "add(Refusal.RightDenied(permitting.first()))",
+     "add(Refusal.RightDenied(permitting.last()))",
+     "GuardTest"),
+    ("certification ignorée", "document/Guard.kt",
+     "            ?.let { add(Refusal.Certified(it)) }",
+     "            ?.let { it.hashCode() }",
+     "everyCaseOfP6GetsTheVerdictOfTheIndependentRule"),
+    ("annotation refusée par P = 3", "document/Guard.kt",
+     "            kind == ModificationKind.FILL || kind == ModificationKind.ANNOTATE",
+     "            kind == ModificationKind.FILL",
+     "everyCaseOfP6GetsTheVerdictOfTheIndependentRule"),
+    ("P hors norme pris pour permissif", "document/Guard.kt",
+     "        else -> CertificationLevel.NO_CHANGES",
+     "        else -> if (p == 1) CertificationLevel.NO_CHANGES else CertificationLevel.FORM_FILLING_AND_ANNOTATIONS",
+     "GuardTest"),
+    ("champ verrouillé écrit", "document/Guard.kt",
+     "filter(facts.signatures::isLocked).forEach { add(Refusal.LockedField(it)) }",
+     "filter(facts.signatures::isLocked).forEach { it.hashCode() }",
+     "everyCaseOfP6GetsTheVerdictOfTheIndependentRule"),
+    ("champs verrouillés dans le désordre", "document/Guard.kt",
+     "modification.fields.sorted().filter",
+     "modification.fields.filter",
+     "GuardTest"),
+    ("un seul refus rendu", "document/Guard.kt",
+     "        return if (reasons.isEmpty()) allowed(facts) else Verdict.Refused(reasons)",
+     "        return if (reasons.isEmpty()) allowed(facts) else Verdict.Refused(reasons.take(1))",
+     "GuardTest"),
+    ("structure à réparer réécrite sans les deux mots de passe", "document/Guard.kt",
+     "        if (!facts.structureSound && !facts.rewritable) add(Refusal.RepairNeedsOwnerPassword)",
+     "        facts.structureSound.hashCode()",
+     "everyCaseOfP6GetsTheVerdictOfTheIndependentRule"),
+    ("signé lu au seul nombre de signatures", "document/Guard.kt",
+     "        val signed = facts.signatures.hasDigitalSignature",
+     "        val signed = facts.signatures.signatures > 0",
+     "GuardTest"),
+    ("structure à réparer ignorée", "document/Guard.kt",
+     "            !facts.structureSound -> Verdict.Allowed(",
+     "            false -> Verdict.Allowed(",
+     "everyCaseOfP6GetsTheVerdictOfTheIndependentRule"),
+    ("signature perdue tue", "document/Guard.kt",
+     "PlanTerms(consequences = setOfNotNull(Consequence.SignatureLost.takeIf { signed }, usageRights)),",
+     "PlanTerms(consequences = setOfNotNull(usageRights)),",
+     "everyCaseOfP6GetsTheVerdictOfTheIndependentRule"),
+    ("historique gardé tu", "document/Guard.kt",
+     "                PlanTerms(consequences = setOf(Consequence.HistoryKept)),",
+     "                PlanTerms(),",
+     "everyCaseOfP6GetsTheVerdictOfTheIndependentRule"),
+    ("droits d'usage retirés tus", "document/Guard.kt",
+     "            else -> Verdict.Allowed(SaveMode.FULL, PlanTerms(consequences = setOfNotNull(usageRights)))",
+     "            else -> Verdict.Allowed(SaveMode.FULL, PlanTerms())",
+     "everyCaseOfP6GetsTheVerdictOfTheIndependentRule"),
+    ("chiffré ajouté malgré les deux mots de passe", "document/Guard.kt",
+     "            !facts.rewritable -> Verdict.Allowed(",
+     "            facts.encryption != null -> Verdict.Allowed(",
+     "everyCaseOfP6GetsTheVerdictOfTheIndependentRule"),
+    ("propriétaire seul pris pour les deux mots de passe", "document/Guard.kt",
+     "    private val DocumentFacts.rewritable: Boolean get() = encryption?.canReencrypt ?: true",
+     "    private val DocumentFacts.rewritable: Boolean get() = encryption?.openedAsOwner ?: true",
+     "GuardTest"),
+]]
+
 SUITES = {
     "frontiere": ("FrontierTest", FRONTIER),
     "document": ("DocumentOpenerTest", DOCUMENT),
+    "garde": ("GuardOracleTest", GARDE),
 }
 
 

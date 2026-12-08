@@ -1,21 +1,7 @@
 package com.pdftech.pdf_tech.engine.document
 
+import com.pdftech.pdf_tech.engine.contract.DocumentRight
 import com.tom_roush.pdfbox.pdmodel.encryption.AccessPermission
-
-/**
- * Un droit que le chiffrement standard accorde ou refuse à qui ouvre avec le mot de passe utilisateur
- * (ISO 32000-1 §7.6.3.2, tableau 22). [id] : le nom que lui donnent qpdf et pikepdf, donc `corpus/p6/plan.json`.
- */
-internal enum class Right(val id: String) {
-    PRINT("print_lowres"),
-    MODIFY_OTHER("modify_other"),
-    EXTRACT("extract"),
-    MODIFY_ANNOTATION("modify_annotation"),
-    MODIFY_FORM("modify_form"),
-    ACCESSIBILITY("accessibility"),
-    MODIFY_ASSEMBLY("modify_assembly"),
-    PRINT_HIGHRES("print_highres"),
-}
 
 /**
  * Les droits accordés par l'entier `/P` d'un dictionnaire de chiffrement, **lus selon sa révision** `/R`, comme le
@@ -25,23 +11,23 @@ internal enum class Right(val id: String) {
  * ([toAccessPermission]), jamais `/P` tel quel. `AccessPermission.canAssembleDocument()` de PdfBox lit le bit 11
  * quelle que soit la révision (P6) : rien ne s'en sert pour lire. Repris du prototype (`save/Rights.kt`).
  */
-internal data class Rights(val granted: Set<Right>) {
-    fun allows(right: Right): Boolean = right in granted
+internal data class Rights(val granted: Set<DocumentRight>) {
+    fun allows(right: DocumentRight): Boolean = right in granted
 
     /** Les mêmes droits, en bits de révision 3 et suivantes : celles qu'écrit un rechiffrement AES-256 (R6). */
     fun toAccessPermission(): AccessPermission = AccessPermission().apply {
-        setCanPrint(allows(Right.PRINT))
-        setCanModify(allows(Right.MODIFY_OTHER))
-        setCanExtractContent(allows(Right.EXTRACT))
-        setCanModifyAnnotations(allows(Right.MODIFY_ANNOTATION))
-        setCanFillInForm(allows(Right.MODIFY_FORM))
-        setCanExtractForAccessibility(allows(Right.ACCESSIBILITY))
-        setCanAssembleDocument(allows(Right.MODIFY_ASSEMBLY))
-        setCanPrintFaithful(allows(Right.PRINT_HIGHRES))
+        setCanPrint(allows(DocumentRight.PRINT))
+        setCanModify(allows(DocumentRight.MODIFY_OTHER))
+        setCanExtractContent(allows(DocumentRight.EXTRACT))
+        setCanModifyAnnotations(allows(DocumentRight.MODIFY_ANNOTATION))
+        setCanFillInForm(allows(DocumentRight.MODIFY_FORM))
+        setCanExtractForAccessibility(allows(DocumentRight.ACCESSIBILITY))
+        setCanAssembleDocument(allows(DocumentRight.MODIFY_ASSEMBLY))
+        setCanPrintFaithful(allows(DocumentRight.PRINT_HIGHRES))
     }
 
     companion object {
-        val ALL = Rights(Right.entries.toSet())
+        val ALL = Rights(DocumentRight.entries.toSet())
 
         /**
          * Les droits que [permissions] (`/P`) accorde dans un chiffrement de révision [revision] (`/R`). Comme qpdf :
@@ -51,30 +37,30 @@ internal data class Rights(val granted: Set<Right>) {
          */
         fun of(permissions: Int, revision: Int): Rights {
             val bits = if (revision < FIRST_REVISION_WITH_ALL_BITS) REVISION_2_BITS else REVISION_3_BITS
-            val granted = Right.entries.filter { permissions and (1 shl (bits.getValue(it) - 1)) != 0 }.toSet()
-            return Rights(if (Right.PRINT in granted) granted else granted - Right.PRINT_HIGHRES)
+            val granted = DocumentRight.entries.filter { permissions and (1 shl (bits.getValue(it) - 1)) != 0 }.toSet()
+            return Rights(if (DocumentRight.PRINT in granted) granted else granted - DocumentRight.PRINT_HIGHRES)
         }
 
         private const val FIRST_REVISION_WITH_ALL_BITS = 3
 
         /** Le bit (compté à partir de 1, ISO 32000-1 tableau 22) qui accorde chaque droit, à partir de R3. */
         private val REVISION_3_BITS = mapOf(
-            Right.PRINT to 3,
-            Right.MODIFY_OTHER to 4,
-            Right.EXTRACT to 5,
-            Right.MODIFY_ANNOTATION to 6,
-            Right.MODIFY_FORM to 9,
-            Right.ACCESSIBILITY to 10,
-            Right.MODIFY_ASSEMBLY to 11,
-            Right.PRINT_HIGHRES to 12,
+            DocumentRight.PRINT to 3,
+            DocumentRight.MODIFY_OTHER to 4,
+            DocumentRight.EXTRACT to 5,
+            DocumentRight.MODIFY_ANNOTATION to 6,
+            DocumentRight.MODIFY_FORM to 9,
+            DocumentRight.ACCESSIBILITY to 10,
+            DocumentRight.MODIFY_ASSEMBLY to 11,
+            DocumentRight.PRINT_HIGHRES to 12,
         )
 
         /** En R2, seuls les bits 3 à 6 existent ; les quatre autres droits suivent celui dont ils dérivent. */
         private val REVISION_2_BITS = REVISION_3_BITS + mapOf(
-            Right.MODIFY_FORM to 6,
-            Right.ACCESSIBILITY to 5,
-            Right.MODIFY_ASSEMBLY to 4,
-            Right.PRINT_HIGHRES to 3,
+            DocumentRight.MODIFY_FORM to 6,
+            DocumentRight.ACCESSIBILITY to 5,
+            DocumentRight.MODIFY_ASSEMBLY to 4,
+            DocumentRight.PRINT_HIGHRES to 3,
         )
     }
 }

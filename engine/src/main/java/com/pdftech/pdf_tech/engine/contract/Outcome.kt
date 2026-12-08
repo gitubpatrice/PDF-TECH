@@ -45,6 +45,40 @@ public sealed interface Refusal : Parcelable {
     /** Chiffré par un procédé que le moteur ne connaît pas. */
     @Parcelize
     public data object UnknownEncryption : Refusal
+
+    /** Ouvert avec le mot de passe utilisateur, le document refuse [right], le plus direct de ceux qu'il faudrait. */
+    @Parcelize
+    public data class RightDenied(val right: DocumentRight) : Refusal
+
+    /** Le document est certifié par son auteur ([level]) : il ne permet pas ce genre de modification. */
+    @Parcelize
+    public data class Certified(val level: CertificationLevel) : Refusal
+
+    /** Le champ [field], que la demande écrit, est verrouillé par une signature (FieldMDP). */
+    @Parcelize
+    public data class LockedField(val field: String) : Refusal
+
+    /**
+     * La structure du document est à réparer, ce qui demande de le réécrire en entier ; chiffré, il ne se réécrit
+     * qu'avec ses deux mots de passe, que seul celui du propriétaire donne.
+     */
+    @Parcelize
+    public data object RepairNeedsOwnerPassword : Refusal
+
+    /**
+     * Le document a changé depuis le plan accepté : voici ses termes [now]. Rien n'est écrit ; l'écran les montre, et
+     * repasse par `check` (R-12).
+     */
+    @Parcelize
+    public data class PlanChanged(val now: PlanTerms) : Refusal
+
+    /** Les conséquences [missing] du plan n'ont pas été acceptées ; rien n'est écrit (R-12). */
+    @Parcelize
+    public data class NeedsConsent(val missing: Set<Consequence>) : Refusal {
+        init {
+            require(missing.isNotEmpty()) { "un accord manquant sans conséquence" }
+        }
+    }
 }
 
 /** Ce qui a empêché une tâche de finir : un code, jamais un texte (R-23). */

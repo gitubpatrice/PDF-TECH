@@ -307,7 +307,7 @@ class DocumentOpenerTest {
         checkNotNull(read) { "$name : chiffrement non lu" }
         assertWithMessage("$name : révision").that(read.revision).isEqualTo(expected.revision)
         assertWithMessage("$name : droits utilisateur")
-            .that(read.userRights.granted.map(Right::id).toSet()).isEqualTo(expected.userRights)
+            .that(read.userRights.granted).isEqualTo(expected.userRights)
         // Ouvert par le mot de passe utilisateur (le vide, sans mot de passe d'ouverture) : c'est celui du
         // propriétaire quand les deux sont le même.
         val asOwner = expected.user == expected.owner
