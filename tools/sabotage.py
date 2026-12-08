@@ -19,11 +19,16 @@ demi-heure environ pour la frontière.
 
 Usage
 -----
-    python3 tools/sabotage.py <suite> <numéro de l'émulateur>
+    python3 tools/sabotage.py <suite> <numéro de l'émulateur> [<texte>]
 
 L'émulateur est nommé exprès, jamais déduit (`emulator-5554`…) : l'APK de test s'y installe, et ses tests y tuent
 des processus. Un téléphone est refusé : le banc ne touche pas aux données d'un appareil réel. `ANDROID_HOME` doit
-pointer sur le SDK.
+pointer sur le SDK. Avec `<texte>`, seuls les sabotages dont le nom le contient sont joués, et les témoins de leurs
+tests : pour rejouer un sabotage après une correction, sans refaire la suite.
+
+Un test instrumenté échoue quand l'un de ses cas finit en échec (`INSTRUMENTATION_STATUS_CODE: -2`), même si le
+résumé manque : une pile très profonde (un `StackOverflowError`) peut dépasser ce que l'instrumentation rapporte, et
+le « FAILURES!!! » final se perd.
 
 Code de sortie 0 quand chaque sabotage est vu et chaque témoin vert, 1 sinon, 2 sur un usage fautif.
 """
@@ -434,10 +439,10 @@ class Bench:
         target = test.cls if test.method is None else f"{test.cls}#{test.method}"
         output = run([self.adb, "-s", self.serial, "shell", "am", "instrument", "-w", "-r",
                       "-e", "class", target, RUNNER]).stdout
+        if "FAILURES!!!" in output or re.search(r"^INSTRUMENTATION_STATUS_CODE: -2$", output, re.MULTILINE):
+            return False
         if re.search(r"^OK \(\d+ tests?\)", output, re.MULTILINE):
             return True
-        if "FAILURES!!!" in output:
-            return False
         print(output[-3000:])
         return None
 
@@ -458,7 +463,7 @@ class Bench:
 
 
 def main() -> int:
-    if len(sys.argv) != 3 or sys.argv[1] not in SUITES:
+    if len(sys.argv) not in (3, 4) or sys.argv[1] not in SUITES:
         print(__doc__)
         return 2
     suite, serial = sys.argv[1], sys.argv[2]
@@ -466,6 +471,11 @@ def main() -> int:
         print(f"{serial} : un émulateur seulement (emulator-NNNN). Le banc installe un APK et tue des processus.")
         return 2
     suite_class, sabotages = SUITES[suite]
+    if len(sys.argv) == 4:
+        sabotages = [sabotage for sabotage in sabotages if sys.argv[3] in sabotage.name]
+        if not sabotages:
+            print(f"aucun sabotage de la suite {suite} ne contient « {sys.argv[3]} »")
+            return 2
     repo = Path(__file__).resolve().parent.parent
     # Sous build/ (ignoré par Git), sur le disque du dépôt : la copie compile, et le dossier temporaire du système
     # peut être sur un disque plein. Un démon Gradle peut retenir un fichier sous Windows : le ménage n'échoue pas.

@@ -243,8 +243,9 @@ def self_test() -> int:
          False),
         ("liberation-illisible.pdf", "AAAAAA+LiberationSans", {}, False),
         ("liberation-en-fontfile3.pdf", "AAAAAA+LiberationSans", {"form": "/FontFile3", "program": reference}, False),
-        ("segoe.pdf", "BAAAAA+SegoeUI", {}, False),
-        ("segoe-dans-un-flux-d-objets.pdf", "BAAAAA+SegoeUI", {"object_streams": True}, False),
+        # Un autre nom, quel que soit le programme : celui de la référence, pour que seul le nom refuse.
+        ("segoe.pdf", "BAAAAA+SegoeUI", {"program": reference}, False),
+        ("segoe-dans-un-flux-d-objets.pdf", "BAAAAA+SegoeUI", {"object_streams": True, "program": reference}, False),
         ("type3.pdf", "LiberationSans", {"type3": True}, False),
     ]
     failures = 0
