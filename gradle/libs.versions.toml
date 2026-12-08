@@ -16,9 +16,17 @@ androidxCore            = "1.19.1"
 androidxActivity        = "1.13.0"
 composeBom              = "2026.09.00"
 
+# --- Coroutines ---
+# Le client du moteur rend des `Flow` et des fonctions `suspend` (docs/03-ARCHITECTURE.md §4) : `:engine` l'expose
+# en `api`. Version de Read Files Tech (3f474a8).
+coroutines              = "1.11.0"
+
 # --- Tests ---
 junit                   = "6.1.3"
 truth                   = "1.4.5"
+# Tests instrumentés (JUnit 4 sous AndroidJUnitRunner, comme Read Files Tech) : le contrat d'un processus à l'autre.
+androidxTestCore        = "1.7.0"
+androidxTestRunner      = "1.7.0"
 
 # --- Analyse statique (même version que les autres applis Kotlin du portefeuille) ---
 detekt                  = "1.23.8"
@@ -33,6 +41,9 @@ compose-ui-tooling                      = { group = "androidx.compose.ui",      
 compose-ui-tooling-preview              = { group = "androidx.compose.ui",             name = "ui-tooling-preview" }
 compose-material3                       = { group = "androidx.compose.material3",      name = "material3" }
 
+coroutines-core                         = { group = "org.jetbrains.kotlinx",           name = "kotlinx-coroutines-core",           version.ref = "coroutines" }
+coroutines-test                         = { group = "org.jetbrains.kotlinx",           name = "kotlinx-coroutines-test",           version.ref = "coroutines" }
+
 # Tests — JUnit Jupiter. Le lanceur de la plateforme est déclaré et aligné par la BOM : sans lui, Gradle lance
 # les tests avec le lanceur qu'il embarque, et sous JUnit 6 la tâche de test mourait à 0 test exécuté (App
 # Manager Tech, PR Dependabot #6). Même correctif que Notes Tech, Agenda Tech et Read Files Tech.
@@ -43,6 +54,10 @@ junit-platform-launcher                 = { group = "org.junit.platform",       
 junit-jupiter-params                    = { group = "org.junit.jupiter",               name = "junit-jupiter-params" }
 truth                                   = { group = "com.google.truth",                name = "truth",                             version.ref = "truth" }
 
+# Tests instrumentés — JUnit 4 sous AndroidJUnitRunner (qui apporte junit:junit lui-même).
+androidx-test-core                      = { group = "androidx.test",                   name = "core",                              version.ref = "androidxTestCore" }
+androidx-test-runner                    = { group = "androidx.test",                   name = "runner",                            version.ref = "androidxTestRunner" }
+
 # Analyse statique — les règles de ktlint, lancées par detekt
 detekt-formatting                       = { group = "io.gitlab.arturbosch.detekt",     name = "detekt-formatting",                 version.ref = "detekt" }
 
@@ -50,4 +65,5 @@ detekt-formatting                       = { group = "io.gitlab.arturbosch.detekt
 android-application    = { id = "com.android.application",                    version.ref = "agp" }
 android-library        = { id = "com.android.library",                        version.ref = "agp" }
 kotlin-compose         = { id = "org.jetbrains.kotlin.plugin.compose",        version.ref = "kotlin" }
+kotlin-parcelize       = { id = "org.jetbrains.kotlin.plugin.parcelize",      version.ref = "kotlin" }
 detekt                 = { id = "io.gitlab.arturbosch.detekt",                version.ref = "detekt" }

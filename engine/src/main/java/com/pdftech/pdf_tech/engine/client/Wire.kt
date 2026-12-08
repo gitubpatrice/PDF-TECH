@@ -1,0 +1,74 @@
+package com.pdftech.pdf_tech.engine.client
+
+import android.os.Binder
+import android.os.Parcelable
+import android.os.Process
+import com.pdftech.pdf_tech.engine.contract.Failure
+import com.pdftech.pdf_tech.engine.contract.Outcome
+import com.pdftech.pdf_tech.engine.contract.Refusal
+import com.pdftech.pdf_tech.engine.contract.ToolRequest
+import com.pdftech.pdf_tech.engine.contract.ToolValue
+import kotlinx.parcelize.Parcelize
+
+// Ce qui traverse la frontière avec `:pdf` (docs/03-ARCHITECTURE.md §3). Les deux côtés sont du même APK : pas de
+// compatibilité entre versions à tenir. Ce qui ne passe pas d'un processus à l'autre n'a pas de paramètre de type.
+
+/**
+ * L'enveloppe d'une demande : une classe concrète, dont la souche AIDL lit le `CREATOR`, qui porte la demande scellée.
+ * [id] vient du client : son `cancel` peut arriver au service avant son `start`.
+ */
+@Parcelize
+internal class JobRequest(val id: Long, val request: ToolRequest<*>) : Parcelable
+
+/** L'enveloppe de la fin d'une tâche (voir [JobRequest]). */
+@Parcelize
+internal class JobResult(val end: JobEnd) : Parcelable
+
+/** La fin d'une tâche, telle que le service la dit ; le client en fait une [Outcome] typée ([toOutcome]). */
+internal sealed interface JobEnd : Parcelable {
+    @Parcelize
+    data class Done(val value: ToolValue) : JobEnd
+
+    @Parcelize
+    data class Refused(val reasons: List<Refusal>) : JobEnd
+
+    @Parcelize
+    data class Failed(val failure: Failure) : JobEnd
+
+    /** Arrêtée sur demande. Le client a déjà cessé d'écouter ; il y lit seulement que `:pdf` a obéi (chien de garde). */
+    @Parcelize
+    data object Cancelled : JobEnd
+}
+
+/**
+ * L'issue que voit l'appli. La valeur doit être du type que la demande annonce ([ToolRequest.valueType]) : sinon,
+ * c'est une erreur de programmation du moteur. Une fin `Cancelled` n'arrive jamais à une collecte en cours (seul le
+ * client annule, après l'avoir quittée) : si elle arrivait, ce serait aussi une erreur.
+ */
+internal fun <V : ToolValue> JobEnd.toOutcome(request: ToolRequest<V>): Outcome<V> = when (this) {
+    is JobEnd.Done -> request.valueType.let { type ->
+        if (type.isInstance(value)) Outcome.Done(type.cast(value)) else Outcome.Failed(Failure.Internal)
+    }
+    is JobEnd.Refused -> Outcome.Refused(reasons)
+    is JobEnd.Failed -> Outcome.Failed(failure)
+    JobEnd.Cancelled -> Outcome.Failed(Failure.Internal)
+}
+
+/**
+ * L'appelant de la transaction en cours est un processus de cette appli. Chaque binder de la frontière le vérifie,
+ * comme `PdfBinder` de Read Files Tech (3f474a8, `PdfService.kt:82`) : le service n'est pas exporté, mais la garde tient
+ * quoi qu'en dise un manifeste futur, et les binders du processus principal ouvrent des fichiers de l'utilisateur.
+ */
+internal fun callerIsThisApp(): Boolean = Binder.getCallingUid() == Process.myUid()
+
+/** Les délais de la frontière, communs aux deux côtés. */
+internal object Frontier {
+    /** Pour qu'un processus démarre sur un téléphone chargé (Read Files Tech) ; au-delà, `:pdf` est dit arrêté. */
+    const val START_MILLIS = 15_000L
+
+    /**
+     * Le délai de grâce d'une tâche annulée (§3, R-10) : au-delà, `:pdf` est arrêté. Cinq secondes au départ, à fixer
+     * par la mesure de la latence d'annulation sur le Galaxy S9 (§16).
+     */
+    const val GRACE_MILLIS = 5_000L
+}

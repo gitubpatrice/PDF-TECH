@@ -2,8 +2,8 @@ name: CI
 
 # Le portage Kotlin de PDF Tech (dépôt de chantier `pdf_tech_kotlin_proto`, docs/03-ARCHITECTURE.md §13). Les
 # tâches de Read Files Tech (`.github/workflows/ci.yml`, commit 3f474a8), où chacune a été mesurée attraper ce que
-# les autres manquent. Les tests instrumentés (moteur et contrat, API 29) entrent avec le premier contrat passé
-# d'un processus à l'autre (docs/03-ARCHITECTURE.md §18, étape 2).
+# les autres manquent. Les tests instrumentés (API 29) sont entrés avec le premier contrat passé d'un processus à
+# l'autre (docs/03-ARCHITECTURE.md §18, étape 2).
 #
 # `kotlin`, `fix/**` et `feat/**` déclenchent exprès : une branche de travail ne doit pas empiler des commits sans
 # que rien ne tourne dessus (mesuré sur une appli sœur : 25 commits, une garde bloquante en échec depuis le matin,
@@ -68,10 +68,11 @@ jobs:
 
       # Une tâche de test verte ne prouve pas qu'un test a tourné : quand la plateforme JUnit cesse de découvrir
       # les tests (vu après une montée à JUnit 6 sur une appli sœur), Gradle annonce un succès sur un passage vide.
-      # `:engine` y passera son propre dossier (engine/build/test-results/testDebugUnitTest) avec ses premiers tests,
-      # à l'étape 2 : aujourd'hui il n'en a aucun, et la garde échouerait, à raison.
+      # Chaque module a son dossier, et chacun est lu.
       - name: Unit tests were actually executed
-        run: python3 tools/check-test-results.py
+        run: |
+          python3 tools/check-test-results.py app/build/test-results/testDebugUnitTest
+          python3 tools/check-test-results.py engine/build/test-results/testDebugUnitTest
 
       # `isMinifyEnabled` et `isShrinkResources` ne tournent dans aucune autre tâche. Sans keystore.properties
       # (absent du dépôt, exprès), la release se rabat sur la clé de debug : on vérifie ici que R8 garde ce dont le
@@ -170,3 +171,64 @@ jobs:
           ./gradlew --no-daemon -q :app:dependencies --configuration releaseRuntimeClasspath > "$RUNNER_TEMP/classpath.txt"
           python3 tools/check-guards-negative-control.py --real-classpath "$RUNNER_TEMP/classpath.txt"
           python3 tools/check-release-classpath.py "$RUNNER_TEMP/classpath.txt"
+
+  instrumented:
+    name: Instrumented tests (API 29)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      # Le jeton ne reste pas dans .git/config, où les scripts de build d'une PR le liraient.
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      # KVM doit être activé à la main sur les runners de GitHub pour que l'émulateur démarre.
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      # L'API 29 est celle de l'appareil de test (Galaxy S9) : un vert de la CI et un vert local disent la même chose.
+      # Le contrat d'un processus à l'autre (FrontierTest) : la vraie frontière, avec des outils de sonde.
+      #
+      # ⚠️ `connectedDebugAndroidTest` ICI SEULEMENT, où l'émulateur est le seul appareil. Jamais sur un poste : il
+      # vise TOUS les appareils branchés et désinstalle à la fin. En local, installer l'APK de test et viser un
+      # appareil par son numéro :
+      #   adb -s <numéro> shell am instrument -w -r \
+      #     com.pdftech.pdf_tech.engine.test/androidx.test.runner.AndroidJUnitRunner
+      - name: Run instrumented tests on an emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 29
+          target: default
+          arch: x86_64
+          profile: pixel_2
+          ram-size: 4096M
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: ./gradlew --no-daemon :engine:connectedDebugAndroidTest
+
+      # Ce lanceur compte un test sauté par une hypothèse comme réussi : seul le décompte des rapports les distingue,
+      # et un passage vide paraît vert lui aussi.
+      - name: Instrumented tests were actually executed
+        run: python3 tools/check-test-results.py engine/build/outputs/androidTest-results/connected/debug
+
+      - name: Upload instrumented reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: instrumented-reports
+          path: |
+            engine/build/reports/androidTests/
+            engine/build/outputs/androidTest-results/
+          retention-days: 14
+          if-no-files-found: ignore

@@ -7,6 +7,8 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     alias(libs.plugins.android.library)
+    // Ce qui traverse la frontière est `Parcelable` (§4) ; prouvé sous le Kotlin intégré d'AGP 9 le 2026-12-08.
+    alias(libs.plugins.kotlin.parcelize)
 }
 
 android {
@@ -18,6 +20,11 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Les règles R8 du moteur (PdfBox, le service) suivent le moteur dans l'APK de `:app`.
         consumerProguardFiles("consumer-rules.pro")
+    }
+
+    buildFeatures {
+        // Les interfaces de la frontière avec `:pdf` (paquet `client`, §3).
+        aidl = true
     }
 
     compileOptions {
@@ -40,9 +47,16 @@ kotlin {
 }
 
 dependencies {
+    // `api` : le client rend des `Flow` à `:app`.
+    api(libs.coroutines.core)
+
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter.api)
     testRuntimeOnly(libs.junit.jupiter.engine)
     testRuntimeOnly(libs.junit.platform.launcher)
     testImplementation(libs.truth)
+
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.core)
+    androidTestImplementation(libs.truth)
 }
