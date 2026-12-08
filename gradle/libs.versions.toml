@@ -1,0 +1,53 @@
+[versions]
+# Chaîne de Read Files Tech (`gradle/libs.versions.toml`, commit 3f474a8), relue le 2026-12-08 (D-016) : les
+# versions avec lesquelles elle passe au vert. Seulement ce que le code emploie aujourd'hui : chaque étape
+# ajoute ses entrées avec leur raison (PdfBox-Android, BouncyCastle, Hilt, Tesseract4Android…).
+
+# --- Kotlin ---
+# Plafonné sous 2.4.20 : CodeQL 2.27 refuse de compiler au-delà (mesuré sur Agenda Tech). Le build racine
+# épingle le plugin Gradle de Kotlin à cette version EXACTE par `strictly`.
+kotlin                  = "2.4.10"
+
+# --- Android Gradle Plugin (Kotlin est intégré à AGP 9) ---
+agp                     = "9.4.1"
+
+# --- AndroidX ---
+androidxCore            = "1.19.1"
+androidxActivity        = "1.13.0"
+composeBom              = "2026.09.00"
+
+# --- Tests ---
+junit                   = "6.1.3"
+truth                   = "1.4.5"
+
+# --- Analyse statique (même version que les autres applis Kotlin du portefeuille) ---
+detekt                  = "1.23.8"
+
+[libraries]
+androidx-core-ktx                       = { group = "androidx.core",                   name = "core-ktx",                          version.ref = "androidxCore" }
+androidx-activity-compose               = { group = "androidx.activity",               name = "activity-compose",                  version.ref = "androidxActivity" }
+
+compose-bom                             = { group = "androidx.compose",                name = "compose-bom",                       version.ref = "composeBom" }
+compose-ui                              = { group = "androidx.compose.ui",             name = "ui" }
+compose-ui-tooling                      = { group = "androidx.compose.ui",             name = "ui-tooling" }
+compose-ui-tooling-preview              = { group = "androidx.compose.ui",             name = "ui-tooling-preview" }
+compose-material3                       = { group = "androidx.compose.material3",      name = "material3" }
+
+# Tests — JUnit Jupiter. Le lanceur de la plateforme est déclaré et aligné par la BOM : sans lui, Gradle lance
+# les tests avec le lanceur qu'il embarque, et sous JUnit 6 la tâche de test mourait à 0 test exécuté (App
+# Manager Tech, PR Dependabot #6). Même correctif que Notes Tech, Agenda Tech et Read Files Tech.
+junit-bom                               = { group = "org.junit",                       name = "junit-bom",                         version.ref = "junit" }
+junit-jupiter-api                       = { group = "org.junit.jupiter",               name = "junit-jupiter-api" }
+junit-jupiter-engine                    = { group = "org.junit.jupiter",               name = "junit-jupiter-engine" }
+junit-platform-launcher                 = { group = "org.junit.platform",              name = "junit-platform-launcher" }
+junit-jupiter-params                    = { group = "org.junit.jupiter",               name = "junit-jupiter-params" }
+truth                                   = { group = "com.google.truth",                name = "truth",                             version.ref = "truth" }
+
+# Analyse statique — les règles de ktlint, lancées par detekt
+detekt-formatting                       = { group = "io.gitlab.arturbosch.detekt",     name = "detekt-formatting",                 version.ref = "detekt" }
+
+[plugins]
+android-application    = { id = "com.android.application",                    version.ref = "agp" }
+android-library        = { id = "com.android.library",                        version.ref = "agp" }
+kotlin-compose         = { id = "org.jetbrains.kotlin.plugin.compose",        version.ref = "kotlin" }
+detekt                 = { id = "io.gitlab.arturbosch.detekt",                version.ref = "detekt" }

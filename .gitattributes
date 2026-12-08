@@ -1,0 +1,11 @@
+# LF dans le dépôt ET dans chaque copie de travail, quoi que dise core.autocrlf : un fichier copié dans
+# l'APK doit être identique à l'octet près, construit sous Windows ou sous Linux (leçon de Notes Tech,
+# dont les pages de res/raw différaient d'un octet par ligne selon la machine ; règle de Read Files Tech).
+* text=auto eol=lf
+*.bat text eol=crlf
+*.jar binary
+*.png binary
+*.webp binary
+*.pdf binary
+*.ttf binary
+*.traineddata binary

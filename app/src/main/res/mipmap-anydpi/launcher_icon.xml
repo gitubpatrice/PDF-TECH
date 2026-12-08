@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- L'icône adaptative de la 1.13.7, à l'identique (fond, dessin, marge de 15 %) : l'icône ne change pas à la
+     bascule. Ses images viennent du tag v1.13.7 (android/app/src/main/res/drawable-*). Avec un minSdk 26, elle sert
+     toujours : les PNG de repli de la 1.13.7 (mipmap-*/launcher_icon.png) ne sont pas repris. -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+  <background android:drawable="@color/ic_launcher_background"/>
+  <foreground>
+      <inset
+          android:drawable="@drawable/ic_launcher_foreground"
+          android:inset="15%" />
+  </foreground>
+</adaptive-icon>

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Français : le texte source, qui fait foi (D-009). Vouvoiement, apostrophe typographique, comme les autres
+     applis Files Tech. -->
+<resources>
+    <string name="under_construction">PDF Tech 2.0 est en construction. Pour vos documents, continuez d’utiliser PDF Tech 1.x.</string>
+</resources>

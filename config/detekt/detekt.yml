@@ -1,0 +1,107 @@
+# Politique detekt de PDF Tech (portage Kotlin), bâtie sur la configuration par défaut de detekt.
+# Recopiée de Read Files Tech (`config/detekt/detekt.yml`, commit 3f474a8) le 2026-12-08 (D-016) ; ajouts :
+# TooGenericExceptionThrown et ThrowsCount écrits en clair (docs/03-ARCHITECTURE.md §13, R-22).
+#
+# Ce dépôt part de zéro : toutes les règles du jeu par défaut et du préréglage `android` de ktlint restent
+# ACTIVES et bloquantes. Chaque exception ci-dessous existe parce que ce projet en a besoin, et dit pourquoi.
+# Pas de baseline, et jamais : une baseline laisse passer le cas suivant.
+#
+# LIMITE, mesurée sur App Manager Tech et Agenda Tech : sous AGP 9, detekt 1.23.8 n'enregistre aucune tâche
+# par variante, donc les règles qui demandent la résolution des types (SuspendFunSwallowedCancellation…) ne
+# tournent jamais. Ce qui demande de lire un appel va dans le test d'architecture, qui lit le bytecode
+# (docs/03-ARCHITECTURE.md §13), et `tools/chercher_annulation_avalee.py` tourne en CI.
+
+build:
+  maxIssues: 0
+
+config:
+  validation: true
+  warningsAsErrors: false
+
+complexity:
+  active: true
+  # Les fonctions Compose sont un arbre d'interface déclaratif, une lambda par action de l'utilisateur : leur
+  # longueur et leur nombre de paramètres décrivent l'écran, pas une logique emmêlée.
+  LongMethod:
+    active: true
+    ignoreAnnotated: ['Composable']
+  LongParameterList:
+    active: true
+    # `Inject` : la liste de paramètres d'un constructeur Hilt est la liste de ses dépendances.
+    ignoreAnnotated: ['Composable', 'Inject']
+  CyclomaticComplexMethod:
+    active: true
+    ignoreAnnotated: ['Composable']
+  # Même raison, pour le compte : un fichier d'écran porte sa barre, ses lignes, ses dialogues en petites
+  # fonctions Compose, la forme que Compose demande. Seuils inchangés ; fonctions et classes ordinaires comptent.
+  TooManyFunctions:
+    active: true
+    ignoreAnnotatedFunctions: ['Composable']
+
+exceptions:
+  active: true
+  TooGenericExceptionCaught:
+    active: true
+    # Par défaut, nommer la variable `ignored` ou `expected` exempte un attrape-tout. Mesuré sur App Manager
+    # Tech : un `catch (ignored: Exception)` autour d'une écriture suspendue passait detekt (l'annulation
+    # avalée). Un attrape-tout porte un @Suppress ciblé avec sa raison, et seulement dans la liste fermée de R-22.
+    allowedExceptionNameRegex: '^$'
+  # Un moteur rend `Refused` ou `Failed`, il ne lance pas d'exception métier (R-11) : une exception générique
+  # lancée est une erreur (ThrowsCount, son pendant, est dans `style` plus bas).
+  TooGenericExceptionThrown:
+    active: true
+
+naming:
+  active: true
+  FunctionNaming:
+    # Les fonctions Compose s'écrivent en PascalCase, par la convention de Compose.
+    ignoreAnnotated: ['Composable']
+  PackageNaming:
+    # Le code vit dans `com.pdftech.pdf_tech`, soulignés compris, et le doit : le lanceur retient l'activité
+    # par son nom COMPLET, celui de la 1.13.7 (D-014) ; un paquet renommé ferait perdre l'icône épinglée.
+    # Les soulignés sont admis ; le reste du motif par défaut tient.
+    packagePattern: '[a-z]+(\.[a-z][A-Za-z0-9_]*)*'
+
+style:
+  active: true
+  MagicNumber:
+    active: true
+    # Les couleurs du thème sont des littéraux par nature (un hexadécimal par ton), et les tests énoncent les
+    # valeurs attendues.
+    excludes:
+      - '**/ui/theme/**'
+      - '**/test/**'
+      - '**/androidTest/**'
+    ignoreEnums: true
+  # Plusieurs `throw` dans une fonction signalent un contrat contourné : un moteur rend ses refus en valeurs (R-11).
+  ThrowsCount:
+    active: true
+  # Même largeur qu'App Manager Tech, Agenda Tech et Read Files Tech : un relecteur lit toutes les applis
+  # Kotlin du portefeuille à la même longueur de ligne.
+  MaxLineLength:
+    active: true
+    maxLineLength: 140
+
+formatting:
+  active: true
+  android: true
+  autoCorrect: false
+
+  # Doublon de style.MaxLineLength ci-dessus, qui porte le seuil.
+  MaximumLineLength:
+    active: false
+
+  # Les règles de retour à la ligne jugent « tient sur une ligne » à la largeur de ktlint android (100), sauf
+  # avis contraire : elles forceraient une coupure sur des lignes que style.MaxLineLength accepte. Une
+  # largeur pour toutes les règles : 140.
+  ArgumentListWrapping:
+    maxLineLength: 140
+  ParameterListWrapping:
+    maxLineLength: 140
+  PropertyWrapping:
+    maxLineLength: 140
+
+  # La règle de ktlint sur les noms de paquets refuse les soulignés sans réglage possible : elle rejetterait le
+  # paquet que D-014 impose. naming.PackageNaming ci-dessus le vérifie à sa place.
+  PackageName:
+    active: false

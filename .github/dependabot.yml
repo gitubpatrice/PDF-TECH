@@ -1,0 +1,49 @@
+# Veille des dépendances de PDF Tech 2 (Kotlin), sur le modèle de Read Files Tech (commit 3f474a8).
+#
+# ⚠️ Dependabot ne lit ce fichier que sur la branche PAR DÉFAUT (`main`, la ligne Flutter, tant que la bascule n'est
+# pas faite) : celui-ci prend effet à la fusion de `kotlin` dans `main`. D'ici là, veiller sur `kotlin` demande une
+# entrée `target-branch: kotlin` dans le dependabot.yml de `main`.
+#
+# Les deux écosystèmes : les GitHub Actions sont aussi du code lancé avec un accès au dépôt.
+version: 2
+
+updates:
+  - package-ecosystem: gradle
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    labels:
+      - dependencies
+    # Groupées : dix PR séparées se ferment sans être lues, une PR groupée se relit.
+    groups:
+      androidx:
+        patterns:
+          - "androidx.*"
+      kotlin-and-tools:
+        patterns:
+          - "org.jetbrains.kotlin*"
+          - "com.google.devtools.ksp*"
+          - "com.google.dagger*"
+          - "io.gitlab.arturbosch.detekt*"
+      junit:
+        patterns:
+          - "org.junit*"
+    ignore:
+      # Kotlin 2.4.20 et au-delà : CodeQL 2.27 refuse de le compiler (« currently supports versions below 2.4.20 »,
+      # mesuré sur Agenda Tech) ; la build épingle aussi le compilateur par `strictly`. À retirer quand une version
+      # de CodeQL le prendra.
+      - dependency-name: "org.jetbrains.kotlin*"
+        versions: [">= 2.4.20"]
+      # Une version majeure de JUnit reste une étape voulue ; les mineures passent, le lanceur de la plateforme
+      # étant déclaré par la BOM.
+      - dependency-name: "org.junit*"
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: monthly
+    labels:
+      - dependencies

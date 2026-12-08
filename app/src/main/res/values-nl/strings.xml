@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Néerlandais. Source : le français de values-fr/ (D-009). Tutoiement (je), comme Agenda Tech. Traduction assistée,
+     non relue par un natif. -->
+<resources>
+    <string name="under_construction">PDF Tech 2.0 is in aanbouw. Blijf voor je documenten PDF Tech 1.x gebruiken.</string>
+</resources>

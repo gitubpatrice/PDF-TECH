@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Portugais du Brésil. Source : le français de values-fr/ (D-009). « você », comme Agenda Tech et Notes Tech.
+     Traduction assistée, pas encore relue par un natif. Un téléphone en pt-PT affiche aussi ce dossier. -->
+<resources>
+    <string name="under_construction">O PDF Tech 2.0 está em construção. Para os seus documentos, continue usando o PDF Tech 1.x.</string>
+</resources>

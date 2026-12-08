@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Le manifeste du moteur. Le service du processus `:pdf` y sera déclaré, non exporté (docs/03-ARCHITECTURE.md §3). -->
+<manifest />

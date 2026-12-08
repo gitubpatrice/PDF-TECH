@@ -1,0 +1,15 @@
+PDF Tech
+Copyright 2026 Patrice Haltaya
+
+This product includes software developed by Files Tech
+(https://www.files-tech.com).
+
+Licensed under the Apache License, Version 2.0 (the "License");
+see LICENSE for details.
+
+Third-party software included in the application:
+
+- AndroidX, Jetpack Compose and Material 3 (The Android Open Source Project),
+  Apache License 2.0.
+- Kotlin standard library and kotlinx.coroutines (JetBrains s.r.o. and Kotlin
+  Programming Language contributors), Apache License 2.0.

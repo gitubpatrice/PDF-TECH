@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Allemand. Source : le français de values-fr/ (D-009). Vouvoiement (Sie), comme les autres applis Files Tech. -->
+<resources>
+    <string name="under_construction">PDF Tech 2.0 ist im Aufbau. Verwenden Sie für Ihre Dokumente weiterhin PDF Tech 1.x.</string>
+</resources>

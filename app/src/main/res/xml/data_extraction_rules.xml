@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12+ : aucune donnée de l'appli dans la sauvegarde en ligne ni dans un transfert d'appareil, comme la
+     1.13.7 (mêmes règles). PDF Tech lit les documents de l'utilisateur et garde ses récents et ses réglages :
+     tout domaine est exclu, en défense en profondeur d'allowBackup="false". -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="root" />
+        <exclude domain="file" />
+        <exclude domain="database" />
+        <exclude domain="sharedpref" />
+        <exclude domain="external" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="root" />
+        <exclude domain="file" />
+        <exclude domain="database" />
+        <exclude domain="sharedpref" />
+        <exclude domain="external" />
+    </device-transfer>
+</data-extraction-rules>

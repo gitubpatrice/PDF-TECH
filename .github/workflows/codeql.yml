@@ -1,0 +1,61 @@
+name: "CodeQL — PDF Tech (Kotlin)"
+
+# CodeQL ne lit pas le Dart : la ligne Flutter n'a que l'analyse de dépendances OSV. Le portage est analysé en
+# entier, le moteur compris. Recopié de Read Files Tech (`.github/workflows/codeql.yml`, commit 3f474a8).
+on:
+  push:
+    branches: [ "main", "kotlin" ]
+  pull_request:
+    branches: [ "main", "kotlin" ]
+  schedule:
+    # Analyse hebdomadaire : le mardi à 03 h 17 UTC (une heure différente de celle des applis sœurs).
+    - cron: "17 3 * * 2"
+
+jobs:
+  analyze:
+    name: Analyze (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [ "java-kotlin" ]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v6
+        with:
+          java-version: "17"
+          distribution: "temurin"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: wrapper
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v4
+        with:
+          languages: ${{ matrix.language }}
+          queries: security-and-quality
+
+      # Le traceur de CodeQL doit VOIR le compilateur : une build servie par le cache ne lance aucun compilateur, et
+      # l'analyse échoue sur « could not process any of it » (App Manager Tech). D'où les drapeaux.
+      - name: Build (debug — no signing needed)
+        run: ./gradlew :app:assembleDebug --no-daemon --no-build-cache --rerun-tasks
+
+      - name: Perform CodeQL Analysis
+        uses: github/codeql-action/analyze@v4
+        with:
+          category: "/language:${{ matrix.language }}"

@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!--
+        Aucune permission réseau (D-008) : PDF Tech rejoint à la bascule la promesse publique « aucune permission
+        Internet ». Retirées en clair, au cas où une bibliothèque en ajouterait une à la fusion : la CI lit le
+        manifeste de release FUSIONNÉ et celui de l'APK contre une liste relue, avec contrôle négatif
+        (tools/check-manifest-permissions.py).
+    -->
+    <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="remove" />
+
+    <!--
+        allowBackup, fullBackupContent, dataExtractionRules : comme la 1.13.7. Aucune donnée de l'appli ne part
+        dans une sauvegarde en ligne ni dans un transfert d'appareil (tools/check-manifest-shape.py).
+    -->
+    <application
+        android:label="${appLabel}"
+        android:icon="@mipmap/launcher_icon"
+        android:allowBackup="false"
+        android:fullBackupContent="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:usesCleartextTraffic="false"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.PdfTech"
+        tools:targetApi="36">
+
+        <!--
+            Le nom COMPLET com.pdftech.pdf_tech.MainActivity est celui de la 1.13.7 (D-014) : le lanceur retient
+            l'icône épinglée par ce nom. taskAffinity vide, comme la 1.13.7 : une autre appli qui déclarerait
+            l'affinité du nom de paquet ne peut pas glisser sa propre activité dans cette tâche. Les filtres
+            « ouvrir un PDF » (VIEW) et « recevoir un partage » (SEND) arrivent avec l'ouverture des documents.
+        -->
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:taskAffinity=""
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!--
+            androidx.startup lance au démarrage les initialiseurs que ses bibliothèques déclarent. Celui
+            d'EmojiCompat est retiré, comme dans Read Files Tech (sa décision D-037) : il demande la police des
+            émojis à un fournisseur de polices téléchargeables, celui des services Google Play sur la plupart des
+            téléphones, par IPC. Les émojis de la plateforme sont dessinés à la place. Les autres initialiseurs
+            (cycle de vie, profils) restent. MissingClass ignoré : le fournisseur est celui d'androidx.startup,
+            dépendance d'EXÉCUTION d'emoji2 que lint ne voit pas à la compilation ; cet élément ne fait que se
+            fondre dans celui qu'elles déclarent.
+        -->
+        <provider
+            android:name="androidx.startup.InitializationProvider"
+            android:authorities="${applicationId}.androidx-startup"
+            android:exported="false"
+            tools:ignore="MissingClass"
+            tools:node="merge">
+            <meta-data
+                android:name="androidx.emoji2.text.EmojiCompatInitializer"
+                tools:node="remove" />
+        </provider>
+    </application>
+</manifest>

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- La fenêtre de l'appli : Compose dessine tout le reste. L'écran de démarrage (core-splashscreen, comme Agenda
+         Tech et Read Files Tech) et le thème de l'appli arrivent avec le squelette (docs/03-ARCHITECTURE.md §18,
+         étape 3). -->
+    <style name="Theme.PdfTech" parent="android:Theme.Material.Light.NoActionBar" />
+</resources>

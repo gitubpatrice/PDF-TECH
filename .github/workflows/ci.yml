@@ -1,0 +1,172 @@
+name: CI
+
+# Le portage Kotlin de PDF Tech (dépôt de chantier `pdf_tech_kotlin_proto`, docs/03-ARCHITECTURE.md §13). Les
+# tâches de Read Files Tech (`.github/workflows/ci.yml`, commit 3f474a8), où chacune a été mesurée attraper ce que
+# les autres manquent. Les tests instrumentés (moteur et contrat, API 29) entrent avec le premier contrat passé
+# d'un processus à l'autre (docs/03-ARCHITECTURE.md §18, étape 2).
+#
+# `kotlin`, `fix/**` et `feat/**` déclenchent exprès : une branche de travail ne doit pas empiler des commits sans
+# que rien ne tourne dessus (mesuré sur une appli sœur : 25 commits, une garde bloquante en échec depuis le matin,
+# sans que personne le sache). Chaque branche porte ses propres workflows : une poussée sur `kotlin` ne lance pas
+# ceux de la ligne Flutter, et inversement.
+on:
+  push:
+    branches: [main, kotlin, 'fix/**', 'feat/**']
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  # Une poussée plus récente sur la même référence annule la précédente : son résultat est déjà périmé.
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    name: Gate (build · unit tests · lint · detekt · R8)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      # Le jeton ne reste pas dans .git/config, où les scripts de build d'une PR le liraient.
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # Avant toute compilation, en quelques secondes : les gardes doivent prouver qu'elles savent passer au rouge,
+      # et pour la bonne raison, avant qu'on croie leur vert (R-26).
+      - name: Negative control of the CI guards
+        run: python3 tools/check-guards-negative-control.py
+
+      # Parité des sept langues, avant toute compilation aussi (R-24). Une langue qui perd des clés ne devient pas
+      # incomplète au grand jour : elle le devient SANS BRUIT, l'écran retombe sur l'anglais mot à mot. Le contrôle
+      # négatif d'abord : le vert ne compte qu'une fois le rouge vu.
+      - name: Translation parity
+        run: |
+          python3 tools/check-translations-negative-control.py
+          python3 tools/check-translations.py
+
+      # Une annulation avalée (`runCatching` ou `catch` large autour d'un appel suspendu) que detekt ne voit pas
+      # sous AGP 9 (R-22). Sur un code neuf, un candidat se corrige : l'outil n'a pas de liste d'exceptions.
+      - name: No swallowed cancellation
+        run: |
+          python3 tools/chercher_annulation_avalee.py --auto-test
+          python3 tools/chercher_annulation_avalee.py app engine
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      # Une seule commande, la même que la garde locale : la CI et la machine du développeur ne peuvent pas
+      # diverger sur ce que « vert » veut dire. detekt est bloquant, sans baseline (config/detekt/detekt.yml).
+      - name: Gate
+        run: ./gradlew --no-daemon :app:assembleDebug testDebugUnitTest lintDebug detekt
+
+      # Une tâche de test verte ne prouve pas qu'un test a tourné : quand la plateforme JUnit cesse de découvrir
+      # les tests (vu après une montée à JUnit 6 sur une appli sœur), Gradle annonce un succès sur un passage vide.
+      # `:engine` y passera son propre dossier (engine/build/test-results/testDebugUnitTest) avec ses premiers tests,
+      # à l'étape 2 : aujourd'hui il n'en a aucun, et la garde échouerait, à raison.
+      - name: Unit tests were actually executed
+        run: python3 tools/check-test-results.py
+
+      # `isMinifyEnabled` et `isShrinkResources` ne tournent dans aucune autre tâche. Sans keystore.properties
+      # (absent du dépôt, exprès), la release se rabat sur la clé de debug : on vérifie ici que R8 garde ce dont le
+      # code a besoin, pas la signature (D-012).
+      - name: Release build (exercises R8)
+        run: ./gradlew --no-daemon :app:assembleRelease
+
+      # La build refuse une base de version trop basse, mais elle lit version.properties : ceci lit les quatre APK
+      # produits (paquet, versionCode = base × 10 + rang de l'ABI au-dessus de 15307, les sept langues).
+      - name: Assert the package, versionCode and languages of every release APK
+        run: python3 tools/check-release-apks.py
+
+      # Aucun appel de journal Java dans le dex de la release, et des impressions sur System.out et System.err
+      # seulement aux sites relus (R-25) : R8 retire les appels, bibliothèques comprises. Contrôles négatifs : des
+      # lignes fabriquées, puis l'APK de debug, que R8 ne touche pas, et qui en porte.
+      - name: Assert the release dex carries no Java log call
+        run: |
+          dexdump="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -n 1)dexdump"
+          python3 tools/check-release-dex.py --self-test
+          python3 tools/check-release-dex.py --dexdump "$dexdump" --expect-logs \
+            app/build/outputs/apk/debug/app-universal-debug.apk
+          python3 tools/check-release-dex.py --dexdump "$dexdump" \
+            --mapping app/build/outputs/mapping/release/mapping.txt app/build/outputs/apk/release/*.apk
+
+      # La tâche « zéro réseau » lit le manifeste fusionné, un intermédiaire : ce qui serait câblé après lui dans la
+      # build lui échapperait. Ceci lit le manifeste de l'APK de release lui-même, l'artefact livré, par la même
+      # garde et son contrôle négatif. apkanalyzer est épinglé : celui du runner (ubuntu-24.04 20261004) écrivait
+      # taskAffinity="" « @string/0x20 », là où la 20.0 écrit "" (RFT, 2026-10-11), et la garde compare à la lettre.
+      - name: Assert the permissions and the shape of the release APK
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "cmdline-tools;20.0" > /dev/null
+          tools_dir=$(dirname "$(grep -l '^Pkg.Revision=20.0$' "$ANDROID_HOME"/cmdline-tools/*/source.properties | head -n 1)")
+          echo "apkanalyzer from $tools_dir"
+          "$tools_dir/bin/apkanalyzer" manifest print \
+            app/build/outputs/apk/release/app-universal-release.apk > "$RUNNER_TEMP/apk-manifest.xml"
+          python3 tools/check-guards-negative-control.py --real-manifest "$RUNNER_TEMP/apk-manifest.xml"
+          python3 tools/check-manifest-permissions.py "$RUNNER_TEMP/apk-manifest.xml"
+          python3 tools/check-manifest-shape.py --apk "$RUNNER_TEMP/apk-manifest.xml"
+
+      - name: Upload reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: gate-reports
+          path: |
+            app/build/reports/
+            app/build/test-results/
+            engine/build/reports/
+            engine/build/test-results/
+          retention-days: 14
+          if-no-files-found: ignore
+
+  zero-network:
+    name: Zero-network promise and manifest shape
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      # Le jeton ne reste pas dans .git/config, où les scripts de build d'une PR le liraient.
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      # Seulement la fusion du manifeste : elle n'a besoin ni de clé ni de R8, et c'est là que les bibliothèques
+      # ajoutent leurs permissions.
+      - name: Merge the release manifest
+        run: ./gradlew --no-daemon :app:processReleaseMainManifest
+
+      # Contre le VRAI manifeste fusionné autant que contre des jeux d'essai : les gardes doivent passer sur lui tel
+      # qu'il est construit, et échouer une fois INTERNET, ou une activité exportée, injectée dans une copie.
+      - name: Negative control against the merged manifest
+        run: >-
+          python3 tools/check-guards-negative-control.py --real-merged-manifest
+          app/build/intermediates/merged_manifest/release/processReleaseMainManifest/AndroidManifest.xml
+
+      - name: Assert the permissions of the merged release manifest
+        run: python3 tools/check-manifest-permissions.py
+
+      # Ce qu'une liste de permissions ne voit pas : la sauvegarde d'Android (active par défaut), le trafic en
+      # clair, debuggable, l'affinité de l'activité du lanceur, l'ensemble exact des composants exportés, et aucun
+      # composant ni méta-donnée de Syncfusion, ML Kit, Play services, Firebase ou de la télémétrie de Google (D-017).
+      - name: Assert the shape of the merged release manifest
+        run: python3 tools/check-manifest-shape.py
+
+      # Ce qu'un manifeste ne voit pas non plus : une bibliothèque de ces groupes n'a besoin d'aucun composant pour
+      # agir. Chaque artefact que la release embarque, transitifs compris, tels que Gradle les a résolus ; le
+      # contrôle négatif de la garde d'abord, contre ce rapport même (D-017).
+      - name: Assert the release classpath holds nothing proprietary or of Google's services
+        run: |
+          ./gradlew --no-daemon -q :app:dependencies --configuration releaseRuntimeClasspath > "$RUNNER_TEMP/classpath.txt"
+          python3 tools/check-guards-negative-control.py --real-classpath "$RUNNER_TEMP/classpath.txt"
+          python3 tools/check-release-classpath.py "$RUNNER_TEMP/classpath.txt"

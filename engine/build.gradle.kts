@@ -1,0 +1,48 @@
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
+// Module `:engine` : le moteur (D-050, docs/03-ARCHITECTURE.md §2). Il tourne dans le processus `:pdf`, sauf ses
+// paquets publics `contract` et `client`, les seuls que `:app` voit (R-03). Le reste est `internal`, et
+// `explicitApi()` oblige à écrire `public` : rien ne devient visible de `:app` par oubli.
+// PdfBox-Android, BouncyCastle et Tesseract4Android y entreront en `implementation`, invisibles de `:app`.
+
+plugins {
+    alias(libs.plugins.android.library)
+}
+
+android {
+    namespace = "com.pdftech.pdf_tech.engine"
+    compileSdk = 37
+
+    defaultConfig {
+        minSdk = 26
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // Les règles R8 du moteur (PdfBox, le service) suivent le moteur dans l'APK de `:app`.
+        consumerProguardFiles("consumer-rules.pro")
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    testOptions {
+        unitTests {
+            all { it.useJUnitPlatform() }
+        }
+    }
+}
+
+kotlin {
+    explicitApi()
+    compilerOptions {
+        jvmTarget.set(JvmTarget.JVM_17)
+    }
+}
+
+dependencies {
+    testImplementation(platform(libs.junit.bom))
+    testImplementation(libs.junit.jupiter.api)
+    testRuntimeOnly(libs.junit.jupiter.engine)
+    testRuntimeOnly(libs.junit.platform.launcher)
+    testImplementation(libs.truth)
+}

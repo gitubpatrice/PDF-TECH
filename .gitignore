@@ -1,0 +1,60 @@
+# === Clés de signature et leurs mots de passe — JAMAIS commités (D-012) ===
+# La clé de PDF Tech vit HORS de ce dépôt (J:\applications\_backups\pdf_tech_keystore\). Ce fichier ignore
+# toutes ses formes dès le premier commit, quel que soit le dossier où elle atterrirait.
+# Liste de Read Files Tech (`.gitignore`, commit 3f474a8), relue le 2026-12-08.
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.key
+*.p8
+*.pk8
+*.der
+key.properties
+keystore.properties
+# Leurs copies : une sauvegarde de la clé EST la clé.
+*.jks.*
+*.keystore.*
+key.properties.*
+keystore.properties.*
+*.properties.bak
+.env
+.env.*
+
+# === Configuration locale d'Android ===
+local.properties
+
+# === Gradle ===
+.gradle/
+build/
+**/build/
+
+# === Fichiers de session et d'erreur du compilateur Kotlin 2.x ===
+.kotlin/
+
+# === IDE ===
+.idea/
+*.iml
+.project
+.classpath
+.settings/
+
+# === Android Studio, natif ===
+captures/
+.cxx/
+*.ap_
+*.dex
+*.class
+obj/
+
+# === Système ===
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Arbres de travail locaux des agents de Claude Code (dépôts imbriqués), jamais dans le dépôt
+/.claude/worktrees/
+
+# Bytecode Python des outils
+__pycache__/
