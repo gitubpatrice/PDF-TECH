@@ -8,7 +8,9 @@ import com.pdftech.pdf_tech.engine.client.IInputSource
 import com.pdftech.pdf_tech.engine.client.IJobListener
 import com.pdftech.pdf_tech.engine.client.InputOpening
 import com.pdftech.pdf_tech.engine.client.JobEnd
+import com.pdftech.pdf_tech.engine.client.JobRequest
 import com.pdftech.pdf_tech.engine.client.JobResult
+import com.pdftech.pdf_tech.engine.client.JobStage
 import com.pdftech.pdf_tech.engine.contract.Failure
 import com.pdftech.pdf_tech.engine.contract.InputProblem
 import com.pdftech.pdf_tech.engine.contract.InputRef
@@ -16,41 +18,51 @@ import com.pdftech.pdf_tech.engine.contract.ToolRequest
 import com.pdftech.pdf_tech.engine.job.InputUnavailableException
 import com.pdftech.pdf_tech.engine.job.JobCancelledException
 import com.pdftech.pdf_tech.engine.job.JobScope
+import com.pdftech.pdf_tech.engine.write.Workspace
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
 /**
- * Une tâche admise par le service : sa demande, la source de ses entrées, son écouteur, le drapeau que lève
- * l'annulation, et où elle en est (en attente de la voie, en cours, finie). C'est aussi le [JobScope] que reçoit
- * l'outil. Elle finit une fois, par la voie ou par une annulation reçue pendant qu'elle attendait ; [forget] est
- * alors appelé.
+ * Une tâche admise par le service : sa demande et son étape ([envelope]), la source de ses entrées, son écouteur, le
+ * drapeau que lève l'annulation, et où elle en est (en attente de la voie, en cours, finie). C'est aussi le [JobScope]
+ * que reçoit l'outil, avec l'espace de travail de la demande, résolu sous [workRoot]. Elle finit une fois, par la voie
+ * ou par une annulation reçue pendant qu'elle attendait ; [forget] est alors appelé.
  */
 internal class RunningJob(
-    override val id: Long,
-    val request: ToolRequest<*>,
+    private val envelope: JobRequest,
     private val inputs: IInputSource,
     private val listener: IJobListener,
+    workRoot: File,
     clock: () -> Long,
     private val forget: (RunningJob) -> Unit,
 ) : JobScope, JobTable.Entry {
     private val cancelled = AtomicBoolean(false)
-    private val stage = AtomicReference(Stage.WAITING)
+    private val state = AtomicReference(State.WAITING)
     private val progress = ProgressGate(clock)
     private val opened = ArrayList<ParcelFileDescriptor>()
+    private val resolvedWorkspace = lazy { Workspace.resolve(workRoot, request.workspace) }
 
     @Volatile
     private var clientDeath: IBinder.DeathRecipient? = null
 
-    private enum class Stage { WAITING, RUNNING, ENDED }
+    private enum class State { WAITING, RUNNING, ENDED }
 
-    val finished: Boolean get() = stage.get() == Stage.ENDED
+    override val id: Long get() = envelope.id
+
+    val request: ToolRequest<*> get() = envelope.request
+
+    val stage: JobStage get() = envelope.stage
+
+    override val workspace: Workspace by resolvedWorkspace
+
+    val finished: Boolean get() = state.get() == State.ENDED
 
     val isCancelled: Boolean get() = cancelled.get()
 
     /** La voie la prend ; faux si elle a fini en attendant (annulée) : il n'y a plus rien à exécuter. */
-    fun begin(): Boolean = stage.compareAndSet(Stage.WAITING, Stage.RUNNING)
+    fun begin(): Boolean = state.compareAndSet(State.WAITING, State.RUNNING)
 
     /**
      * Lève le drapeau que lit [checkpoint]. Une tâche qui attend encore la voie finit aussitôt : sinon le chien de
@@ -58,7 +70,7 @@ internal class RunningJob(
      */
     override fun cancel() {
         cancelled.set(true)
-        if (stage.compareAndSet(Stage.WAITING, Stage.ENDED)) report(JobEnd.Cancelled)
+        if (state.compareAndSet(State.WAITING, State.ENDED)) report(JobEnd.Cancelled)
     }
 
     override fun checkpoint() {
@@ -103,18 +115,20 @@ internal class RunningJob(
 
     /** Finit la tâche, exécutée par la voie ou refusée avant d'y entrer ; sans effet si elle est déjà finie. */
     fun finish(end: JobEnd) {
-        if (stage.getAndSet(Stage.ENDED) != Stage.ENDED) report(end)
+        if (state.getAndSet(State.ENDED) != State.ENDED) report(end)
     }
 
     /**
-     * Ferme ce que l'outil aurait laissé ouvert, oublie la tâche, et dit [end] à l'appli. Une issue qui ne passe pas
-     * chez une appli vivante (trop grosse pour un appel `oneway`) devient `Failed(Internal)` : sans issue, la collecte
-     * attendrait toujours, puis son chien de garde arrêterait un `:pdf` sain.
+     * Ferme ce que l'outil aurait laissé ouvert, vide le `scratch/` de l'étape, oublie la tâche, et dit [end] à
+     * l'appli. Une issue qui ne passe pas chez une appli vivante (trop grosse pour un appel `oneway`) devient
+     * `Failed(Internal)` : sans issue, la collecte attendrait toujours, puis son chien de garde arrêterait un `:pdf`
+     * sain.
      */
     private fun report(end: JobEnd) {
         clientDeath?.let { listener.asBinder().unlinkToDeath(it, 0) }
         opened.forEach { it.closeQuietly() }
         opened.clear()
+        if (resolvedWorkspace.isInitialized()) workspace.clearScratch()
         forget(this)
         if (!send { listener.finished(JobResult(end)) } && listener.asBinder().isBinderAlive) {
             send { listener.finished(JobResult(JobEnd.Failed(Failure.Internal))) }

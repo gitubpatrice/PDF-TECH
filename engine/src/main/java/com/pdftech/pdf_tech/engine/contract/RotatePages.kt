@@ -8,12 +8,11 @@ import kotlinx.parcelize.Parcelize
  */
 @Parcelize
 public data class RotatePages(
-    val input: InputRef,
+    override val input: InputRef,
     override val workspace: WorkspaceRef,
     val rotation: Rotation,
-) : ToolRequest<Outputs> {
-    override val inputs: List<InputRef> get() = listOf(input)
-
+    override val password: Password? = null,
+) : DocumentRequest<Outputs> {
     override val valueType: Class<Outputs> get() = Outputs::class.java
 }
 

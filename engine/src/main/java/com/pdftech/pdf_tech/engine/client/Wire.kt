@@ -3,8 +3,11 @@ package com.pdftech.pdf_tech.engine.client
 import android.os.Binder
 import android.os.Parcelable
 import android.os.Process
+import com.pdftech.pdf_tech.engine.contract.Consequence
 import com.pdftech.pdf_tech.engine.contract.Failure
 import com.pdftech.pdf_tech.engine.contract.Outcome
+import com.pdftech.pdf_tech.engine.contract.Plan
+import com.pdftech.pdf_tech.engine.contract.PlanTerms
 import com.pdftech.pdf_tech.engine.contract.Refusal
 import com.pdftech.pdf_tech.engine.contract.ToolRequest
 import com.pdftech.pdf_tech.engine.contract.ToolValue
@@ -14,11 +17,23 @@ import kotlinx.parcelize.Parcelize
 // compatibilité entre versions à tenir. Ce qui ne passe pas d'un processus à l'autre n'a pas de paramètre de type.
 
 /**
- * L'enveloppe d'une demande : une classe concrète, dont la souche AIDL lit le `CREATOR`, qui porte la demande scellée.
- * [id] vient du client, qui le connaît avant que `start` rende la main.
+ * L'enveloppe d'une demande : une classe concrète, dont la souche AIDL lit le `CREATOR`, qui porte la demande scellée
+ * et son étape. [id] vient du client, qui le connaît avant que `start` rende la main.
  */
 @Parcelize
-internal class JobRequest(val id: Long, val request: ToolRequest<*>) : Parcelable
+internal class JobRequest(val id: Long, val request: ToolRequest<*>, val stage: JobStage) : Parcelable
+
+/**
+ * L'étape d'une tâche (R-12) : faire son plan, ou l'exécuter. Le plan et le plan accepté ne traversent pas le Binder
+ * (docs/03-ARCHITECTURE.md §5) : seuls passent les termes que l'utilisateur a vus et ce qu'il en a accepté.
+ */
+internal sealed interface JobStage : Parcelable {
+    @Parcelize
+    data object Check : JobStage
+
+    @Parcelize
+    data class Run(val seen: PlanTerms, val consented: Set<Consequence>) : JobStage
+}
 
 /** L'enveloppe de la fin d'une tâche (voir [JobRequest]). */
 @Parcelize
@@ -26,6 +41,11 @@ internal class JobResult(val end: JobEnd) : Parcelable
 
 /** La fin d'une tâche, telle que le service la dit ; le client en fait une [Outcome] typée ([toOutcome]). */
 internal sealed interface JobEnd : Parcelable {
+    /** Le plan d'une étape `Check` : rien ne refuse la demande, et voici ses termes. */
+    @Parcelize
+    data class Planned(val terms: PlanTerms) : JobEnd
+
+    /** La valeur d'une étape `Run`. */
     @Parcelize
     data class Done(val value: ToolValue) : JobEnd
 
@@ -41,17 +61,26 @@ internal sealed interface JobEnd : Parcelable {
 }
 
 /**
- * L'issue que voit l'appli. La valeur doit être du type que la demande annonce ([ToolRequest.valueType]) : sinon,
- * c'est une erreur de programmation du moteur. Une fin `Cancelled` n'arrive jamais à une collecte en cours (seul le
- * client annule, après l'avoir quittée) : si elle arrivait, ce serait aussi une erreur.
+ * L'issue d'une étape `Run` que voit l'appli. La valeur doit être du type que la demande annonce
+ * ([ToolRequest.valueType]), et un plan n'y a pas sa place : sinon, c'est une erreur de programmation du moteur. Une fin
+ * `Cancelled` n'arrive jamais à une collecte en cours (seul le client annule, après l'avoir quittée) : si elle
+ * arrivait, ce serait aussi une erreur.
  */
 internal fun <V : ToolValue> JobEnd.toOutcome(request: ToolRequest<V>): Outcome<V> = when (this) {
     is JobEnd.Done -> request.valueType.let { type ->
         if (type.isInstance(value)) Outcome.Done(type.cast(value)) else Outcome.Failed(Failure.Internal)
     }
+    is JobEnd.Planned, JobEnd.Cancelled -> Outcome.Failed(Failure.Internal)
     is JobEnd.Refused -> Outcome.Refused(reasons)
     is JobEnd.Failed -> Outcome.Failed(failure)
-    JobEnd.Cancelled -> Outcome.Failed(Failure.Internal)
+}
+
+/** L'issue d'une étape `Check` : le plan de [request], que seul le client fabrique. Une valeur n'y a pas sa place. */
+internal fun <V : ToolValue> JobEnd.toPlan(request: ToolRequest<V>): Outcome<Plan<V>> = when (this) {
+    is JobEnd.Planned -> Outcome.Done(Plan(request, terms))
+    is JobEnd.Done, JobEnd.Cancelled -> Outcome.Failed(Failure.Internal)
+    is JobEnd.Refused -> Outcome.Refused(reasons)
+    is JobEnd.Failed -> Outcome.Failed(failure)
 }
 
 /**

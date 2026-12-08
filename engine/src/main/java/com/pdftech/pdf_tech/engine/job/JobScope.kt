@@ -3,12 +3,19 @@ package com.pdftech.pdf_tech.engine.job
 import android.os.ParcelFileDescriptor
 import com.pdftech.pdf_tech.engine.contract.InputProblem
 import com.pdftech.pdf_tech.engine.contract.InputRef
+import com.pdftech.pdf_tech.engine.write.Workspace
 
 /**
  * Ce qu'un outil reçoit de la tâche qui l'exécute (docs/03-ARCHITECTURE.md §4) : le seul moyen de lire ses entrées, de
- * dire où il en est, et d'apprendre qu'on l'annule. L'espace de travail s'y ajoutera avec le premier outil qui écrit.
+ * dire où il en est, d'apprendre qu'on l'annule, et le seul endroit où écrire.
  */
 internal interface JobScope {
+    /**
+     * L'espace de travail de la demande (R-17), résolu à la première lecture : une tâche qui n'ouvre aucun document n'y
+     * touche pas. Son `scratch/` est vidé à la fin de l'étape.
+     */
+    val workspace: Workspace
+
     /**
      * Sort de l'outil par [JobCancelledException] si la tâche est annulée. Appelé aussi dans les flux de lecture et
      * d'écriture du moteur (§3), pour que les longs appels de bibliothèque s'annulent.

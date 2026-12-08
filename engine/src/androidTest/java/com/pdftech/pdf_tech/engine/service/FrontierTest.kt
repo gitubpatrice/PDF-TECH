@@ -18,6 +18,10 @@ import com.pdftech.pdf_tech.engine.client.InputSource
 import com.pdftech.pdf_tech.engine.client.JobEnd
 import com.pdftech.pdf_tech.engine.client.JobListener
 import com.pdftech.pdf_tech.engine.client.JobResult
+import com.pdftech.pdf_tech.engine.contract.AcceptedPlan
+import com.pdftech.pdf_tech.engine.contract.AllowedChanges
+import com.pdftech.pdf_tech.engine.contract.Consequence
+import com.pdftech.pdf_tech.engine.contract.DocumentRight
 import com.pdftech.pdf_tech.engine.contract.Failure
 import com.pdftech.pdf_tech.engine.contract.InputProblem
 import com.pdftech.pdf_tech.engine.contract.InputRef
@@ -26,8 +30,14 @@ import com.pdftech.pdf_tech.engine.contract.Outcome
 import com.pdftech.pdf_tech.engine.contract.OutputFile
 import com.pdftech.pdf_tech.engine.contract.OutputKind
 import com.pdftech.pdf_tech.engine.contract.Outputs
+import com.pdftech.pdf_tech.engine.contract.Password
+import com.pdftech.pdf_tech.engine.contract.Plan
+import com.pdftech.pdf_tech.engine.contract.PlanTerms
 import com.pdftech.pdf_tech.engine.contract.Refusal
 import com.pdftech.pdf_tech.engine.contract.RotatePages
+import com.pdftech.pdf_tech.engine.contract.WorkspaceRef
+import com.pdftech.pdf_tech.engine.document.Corpus
+import com.pdftech.pdf_tech.engine.write.Workspace
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -49,23 +59,35 @@ import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * Le contrat minimal d'un processus à l'autre (docs/03-ARCHITECTURE.md §13, §18 étape 2) : la vraie enveloppe, la vraie
- * demande scellée, les vraies issues, la source d'entrées, l'annulation et le chien de garde, entre le processus du
- * test (l'appli) et `:probe`, qui tient le vrai binder du service avec des outils de sonde ([ProbeTools]).
+ * Le contrat d'un processus à l'autre (docs/03-ARCHITECTURE.md §5, §13, §18 étapes 2 et 2.3) : la vraie enveloppe et
+ * son étape, la vraie demande scellée, les vraies issues, la source d'entrées, l'annulation et le chien de garde, entre
+ * le processus du test (l'appli) et `:probe`, qui tient le vrai binder du service. Chaque tâche fait son plan (`check`)
+ * puis l'exécute (`run`) sur un PDF du corpus, ouvert et jugé par la vraie tâche sur un document ; la sonde
+ * ([ProbeTools]) tient la place de l'outil.
  */
 class FrontierTest {
     private val context: Context = InstrumentationRegistry.getInstrumentation().targetContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val probe = ComponentName(context, ProbeService::class.java)
     private val jobs = engineJobs(GRACE_MILLIS)
-    private val noInput = InputOpener { InputOpening.Unavailable(InputProblem.NOT_FOUND) }
+    private val workspaces = CopyOnWriteArrayList<WorkspaceRef>()
 
+    /** Le document des demandes : sain, ni signé ni chiffré ; Pivoter le réécrit sans rien à accepter. */
+    private val document = Corpus.file(PLAIN)
+    private val readsDocument = opener(document)
+
+    /** Ce que rend [Probe.READ_INPUT] quand elle lit [document]. */
+    private val sizeOfDocument = Outcome.Done(Outputs(listOf(OutputFile("size-${document.length()}", OutputKind.PDF))))
+
+    /** L'appli supprime les espaces de travail de ses demandes (R-21). */
     @After
     fun tearDown() {
         jobs.close()
         scope.cancel()
+        workspaces.forEach { File(Workspace.root(context.cacheDir), it.name).deleteRecursively() }
     }
 
     @Test
@@ -76,6 +98,111 @@ class FrontierTest {
     @Test
     fun aRefusalCrossesWithItsReasons() {
         assertThat(outcome(Probe.REFUSED)).isEqualTo(Outcome.Refused(listOf(Refusal.Unreadable)))
+    }
+
+    /** `check` rend les termes, et n'écrit rien : la sonde n'a pas tourné, et `scratch/` est vide. */
+    @Test
+    fun aPlanCrossesWithItsTermsAndWritesNothing() {
+        val workspace = workspaceOf(Probe.DONE)
+
+        val plan = plan(Probe.DONE.request(workspace), opener(Corpus.file(APPEND_ONLY)))
+
+        assertThat((plan as Outcome.Done).value.terms).isEqualTo(PlanTerms(consequences = setOf(Consequence.HistoryKept)))
+        assertThat(contentsOf(workspace)).containsExactly(ProbeTools.BEHAVIOUR, SCRATCH)
+        assertThat(scratchOf(workspace)).isEmpty()
+    }
+
+    /** Une conséquence que l'utilisateur n'a pas acceptée refuse l'exécution : l'outil ne tourne pas. */
+    @Test
+    fun aConsequenceNotAcceptedRefusesTheRunAndTheToolNeverRuns() {
+        val workspace = workspaceOf(Probe.DONE)
+        val inputs = opener(Corpus.file(APPEND_ONLY))
+        val plan = (plan(Probe.DONE.request(workspace), inputs) as Outcome.Done).value
+
+        assertThat(finished(events(plan.accept(emptySet()), inputs)))
+            .isEqualTo(Outcome.Refused(listOf(Refusal.NeedsConsent(setOf(Consequence.HistoryKept)))))
+        assertThat(ranIn(workspace)).isFalse()
+
+        assertThat(finished(events(plan.accept(setOf(Consequence.HistoryKept)), inputs)))
+            .isInstanceOf(Outcome.Done::class.java)
+        assertThat(ranIn(workspace)).isTrue()
+    }
+
+    /**
+     * Le fichier a changé entre le plan et l'exécution : `run` le rejuge sur le fichier tel qu'il est alors. Refusé, il
+     * dit ses motifs ; jugé autrement, le plan a changé, avant tout accord manquant (un avis de plus, ou une
+     * conséquence de plus) ; et l'outil ne tourne pas.
+     */
+    @Test
+    fun aDocumentThatChangedSinceItsPlanIsJudgedAgainAndTheToolNeverRuns() {
+        val file = File(context.cacheDir, "changeant.pdf").apply { writeBytes(document.readBytes()) }
+        val workspace = workspaceOf(Probe.DONE)
+        val inputs = opener(file)
+        val plan = (plan(Probe.DONE.request(workspace), inputs) as Outcome.Done).value
+        assertThat(plan.terms).isEqualTo(PlanTerms())
+        val changes = mapOf(
+            CERTIFIED to Outcome.Refused(listOf(Refusal.Certified(AllowedChanges.NONE))),
+            SIGNED to Outcome.Refused(listOf(Refusal.PlanChanged)),
+            APPEND_ONLY to Outcome.Refused(listOf(Refusal.PlanChanged)),
+        )
+
+        for ((changed, refused) in changes) {
+            file.writeBytes(Corpus.file(changed).readBytes())
+
+            assertThat(finished(events(plan.accept(emptySet()), inputs))).isEqualTo(refused)
+        }
+        assertThat(ranIn(workspace)).isFalse()
+    }
+
+    @Test
+    fun aDocumentTheGuardRefusesGetsNoPlan() {
+        assertThat(outcome(request(Probe.DONE), opener(Corpus.file(CERTIFIED))))
+            .isEqualTo(Outcome.Refused(listOf(Refusal.Certified(AllowedChanges.NONE))))
+    }
+
+    /** Sans mot de passe, le document le réclame ; avec celui de l'utilisateur, il s'ouvre, et ses droits sont jugés. */
+    @Test
+    fun thePasswordCrossesWithTheRequest() {
+        val inputs = opener(Corpus.file(ENCRYPTED))
+        val user = Password(checkNotNull(Corpus.facts.getValue(ENCRYPTED).encryption?.user))
+
+        assertThat(outcome(request(Probe.DONE), inputs)).isEqualTo(Outcome.Refused(listOf(Refusal.PasswordRequired)))
+        assertThat(outcome(request(Probe.DONE, password = user), inputs))
+            .isEqualTo(Outcome.Refused(listOf(Refusal.RightDenied(DocumentRight.MODIFY_ASSEMBLY))))
+    }
+
+    /** Ce que l'outil laisse dans `scratch/` est retiré à la fin de l'étape. */
+    @Test
+    fun eachStageEmptiesTheScratchOfItsWorkspace() {
+        val workspace = workspaceOf(Probe.SCRATCH)
+
+        assertThat(outcome(Probe.SCRATCH.request(workspace))).isInstanceOf(Outcome.Done::class.java)
+
+        assertThat(ranIn(workspace)).isTrue()
+        assertThat(scratchOf(workspace)).isEmpty()
+    }
+
+    @Test
+    fun aRequestWhoseWorkspaceTheAppDidNotCreateIsAProgrammingError() {
+        assertThat(outcome(Probe.DONE.request(WorkspaceRef("absent")))).isEqualTo(Outcome.Failed(Failure.Internal))
+    }
+
+    /** Un descripteur que le noyau refuse de lire (un dossier) : l'entrée est indisponible, le fichier n'est pas jugé. */
+    @Test
+    fun anInputThatDoesNotReadIsUnavailable() {
+        val directory = File(context.cacheDir, "pas-un-fichier").apply { mkdirs() }
+
+        assertThat(outcome(Probe.DONE, opener(directory)))
+            .isEqualTo(Outcome.Failed(Failure.InputUnavailable(InputRef(0), InputProblem.READ_FAILED)))
+    }
+
+    @Test
+    fun anAcceptedPlanRunsOnce() {
+        val plan = accepted(request(Probe.DONE))
+
+        assertThat(finished(events(plan))).isInstanceOf(Outcome.Done::class.java)
+
+        assertThrows(IllegalStateException::class.java) { events(plan) }
     }
 
     @Test
@@ -107,7 +234,7 @@ class FrontierTest {
 
     @Test
     fun progressIsMonotoneAndTheOutcomeComesLast() {
-        val events = events(Probe.PROGRESS.request())
+        val events = events(accepted(request(Probe.PROGRESS)))
 
         val progress = events.dropLast(1).map { it as JobEvent.Progress }
         assertThat(progress).isNotEmpty()
@@ -119,9 +246,10 @@ class FrontierTest {
     /** Une collecte qui traîne perd des progressions, jamais la dernière, ni l'issue qui la suit. */
     @Test
     fun aSlowCollectorStillSeesTheLastProgressThenTheOutcome() {
+        val plan = accepted(request(Probe.PROGRESS))
         val events = runBlocking {
             withTimeout(TIMEOUT_MILLIS) {
-                jobs.run(Probe.PROGRESS.request(), noInput).onEach { delay(SLOW_COLLECTOR_MILLIS) }.toList()
+                jobs.run(plan, readsDocument).onEach { delay(SLOW_COLLECTOR_MILLIS) }.toList()
             }
         }
 
@@ -131,23 +259,20 @@ class FrontierTest {
 
     @Test
     fun theEngineReadsAnInputTheAppOpensForIt() {
-        val readOnly = opener(inputFile(), ParcelFileDescriptor.MODE_READ_ONLY)
-
-        assertThat(outcome(Probe.READ_INPUT, readOnly)).isEqualTo(SIZE_OF_INPUT)
+        assertThat(outcome(Probe.READ_INPUT)).isEqualTo(sizeOfDocument)
     }
 
     /** L'entrée d'une demande est une place dans la liste de l'appli : la première de la demande peut être la seconde. */
     @Test
     fun theAppOpensTheInputTheRequestNames() {
-        val file = inputFile()
         val asked = CopyOnWriteArrayList<InputRef>()
         val opener = InputOpener { input ->
             asked += input
-            InputOpening.Opened(ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY))
+            InputOpening.Opened(ParcelFileDescriptor.open(document, ParcelFileDescriptor.MODE_READ_ONLY))
         }
 
-        assertThat(outcome(Probe.READ_INPUT.request(InputRef(1)), opener)).isEqualTo(SIZE_OF_INPUT)
-        assertThat(asked).containsExactly(InputRef(1))
+        assertThat(outcome(request(Probe.READ_INPUT, InputRef(1)), opener)).isEqualTo(sizeOfDocument)
+        assertThat(asked.toSet()).containsExactly(InputRef(1))
     }
 
     @Test
@@ -155,16 +280,16 @@ class FrontierTest {
         val asked = CopyOnWriteArrayList<InputRef>()
         val opener = InputOpener { input ->
             asked += input
-            InputOpening.Unavailable(InputProblem.NOT_FOUND)
+            InputOpening.Opened(ParcelFileDescriptor.open(document, ParcelFileDescriptor.MODE_READ_ONLY))
         }
 
         assertThat(outcome(Probe.READ_UNDECLARED, opener)).isEqualTo(Outcome.Failed(Failure.Internal))
-        assertThat(asked).isEmpty()
+        assertThat(asked.toSet()).containsExactly(InputRef(0))
     }
 
     @Test
     fun anInputOpenedForWritingIsRefusedByTheEngine() {
-        val writable = opener(inputFile(), ParcelFileDescriptor.MODE_READ_WRITE)
+        val writable = opener(document, ParcelFileDescriptor.MODE_READ_WRITE)
 
         assertThat(outcome(Probe.READ_INPUT, writable)).isEqualTo(Outcome.Failed(Failure.Internal))
     }
@@ -189,25 +314,36 @@ class FrontierTest {
     /** Chaque descripteur passé à `:pdf` est fermé ici, une fois copié dans la réponse. */
     @Test
     fun theAppKeepsNoDescriptorOfTheInputsItHandsOver() {
-        val file = inputFile()
         val handed = CopyOnWriteArrayList<ParcelFileDescriptor>()
         val opener = InputOpener {
-            InputOpening.Opened(ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).also { handed += it })
+            InputOpening.Opened(
+                ParcelFileDescriptor.open(document, ParcelFileDescriptor.MODE_READ_ONLY).also { handed += it },
+            )
         }
 
-        repeat(ROUNDS) { assertThat(outcome(Probe.READ_INPUT, opener)).isEqualTo(SIZE_OF_INPUT) }
+        repeat(ROUNDS) { assertThat(outcome(Probe.READ_INPUT, opener)).isEqualTo(sizeOfDocument) }
 
-        assertThat(handed).hasSize(ROUNDS)
+        assertThat(handed).hasSize(ROUNDS * OPENINGS_PER_ROUND)
         assertThat(handed.filter { it.fileDescriptor.valid() }).isEmpty()
     }
 
-    /** L'entrée est le bout de lecture d'un tube : fermé dans `:pdf`, il n'a plus de lecteur, et l'écriture échoue. */
+    /**
+     * L'entrée que la sonde ouvre, la troisième (après celles du plan et de l'exécution), est le bout de lecture d'un
+     * tube : fermé dans `:pdf`, il n'a plus de lecteur, et l'écriture échoue.
+     */
     @Test
     fun theEngineClosesTheInputsAToolLeavesOpen() {
         val (read, write) = ParcelFileDescriptor.createPipe()
+        val openings = AtomicInteger()
+        val opener = InputOpener {
+            if (openings.incrementAndGet() == OPENINGS_PER_ROUND) {
+                InputOpening.Opened(read)
+            } else {
+                InputOpening.Opened(ParcelFileDescriptor.open(document, ParcelFileDescriptor.MODE_READ_ONLY))
+            }
+        }
         ParcelFileDescriptor.AutoCloseOutputStream(write).use { sink ->
-            assertThat(outcome(Probe.LEAK_INPUT, InputOpener { InputOpening.Opened(read) }))
-                .isInstanceOf(Outcome.Done::class.java)
+            assertThat(outcome(Probe.LEAK_INPUT, opener)).isInstanceOf(Outcome.Done::class.java)
 
             assertThrows(IOException::class.java) { sink.write(1) }
         }
@@ -253,7 +389,10 @@ class FrontierTest {
         assertThat(pidOf(PROBE)).isEqualTo(pid)
     }
 
-    /** Annulée en file, elle finit aussitôt : le chien de garde n'arrête pas `:pdf`, ni la tâche saine qu'il exécute. */
+    /**
+     * Annulé en file, un plan finit aussitôt : le chien de garde n'arrête pas `:pdf`, ni la tâche saine qu'il
+     * exécute.
+     */
     @Test
     fun aJobCancelledWhileItWaitsEndsAtOnceAndSparesTheOneRunning() {
         runBlocking {
@@ -261,7 +400,7 @@ class FrontierTest {
                 val slow = runningInBackground(Probe.SLOW, jobs)
                 val pid = pidOf(PROBE)
 
-                assertThat(withTimeoutOrNull(WAITING_MILLIS) { jobs.run(Probe.DONE.request(), noInput).toList() })
+                assertThat(withTimeoutOrNull(WAITING_MILLIS) { jobs.check(request(Probe.DONE), readsDocument) })
                     .isNull()
 
                 assertThat((slow.await().last() as JobEvent.Finished).outcome).isInstanceOf(Outcome.Done::class.java)
@@ -400,32 +539,56 @@ class FrontierTest {
 
     private fun engineJobs(graceMillis: Long) = EngineJobs(context, probe, Dispatchers.IO, scope, graceMillis)
 
-    private fun outcome(probe: Probe, inputs: InputOpener = noInput, on: EngineJobs = jobs): Outcome<Outputs> =
-        outcome(probe.request(), inputs, on)
+    /** Un espace de travail neuf pour [probe], que [tearDown] supprime. */
+    private fun workspaceOf(probe: Probe): WorkspaceRef = probe.workspaceIn(context).also { workspaces += it }
 
-    private fun outcome(request: RotatePages, inputs: InputOpener = noInput, on: EngineJobs = jobs): Outcome<Outputs> =
-        (events(request, inputs, on).last() as JobEvent.Finished).outcome
+    private fun request(probe: Probe, input: InputRef = InputRef(0), password: Password? = null): RotatePages =
+        probe.request(workspaceOf(probe), input, password)
 
-    private fun events(request: RotatePages, inputs: InputOpener = noInput, on: EngineJobs = jobs) = runBlocking {
-        withTimeout(TIMEOUT_MILLIS) {
-            on.run(request, inputs).toList()
+    private fun outcome(probe: Probe, inputs: InputOpener = readsDocument, on: EngineJobs = jobs): Outcome<Outputs> =
+        outcome(request(probe), inputs, on)
+
+    /** Le plan de [request], puis, s'il tient, son exécution, ses conséquences acceptées : l'issue de la dernière étape. */
+    private fun outcome(request: RotatePages, inputs: InputOpener = readsDocument, on: EngineJobs = jobs): Outcome<Outputs> =
+        when (val plan = plan(request, inputs, on)) {
+            is Outcome.Done -> finished(events(plan.value.acceptingAll(), inputs, on))
+            is Outcome.Refused -> plan
+            is Outcome.Failed -> plan
         }
+
+    private fun plan(request: RotatePages, inputs: InputOpener = readsDocument, on: EngineJobs = jobs) = runBlocking {
+        withTimeout(TIMEOUT_MILLIS) { on.check(request, inputs) }
     }
+
+    /** Le plan de [request], qui doit tenir, ses conséquences acceptées. */
+    private fun accepted(request: RotatePages, on: EngineJobs = jobs): AcceptedPlan<Outputs> =
+        (plan(request, readsDocument, on) as Outcome.Done).value.acceptingAll()
+
+    private fun events(plan: AcceptedPlan<Outputs>, inputs: InputOpener = readsDocument, on: EngineJobs = jobs) =
+        runBlocking {
+            withTimeout(TIMEOUT_MILLIS) { on.run(plan, inputs).toList() }
+        }
+
+    private fun finished(events: List<JobEvent<Outputs>>): Outcome<Outputs> = (events.last() as JobEvent.Finished).outcome
+
+    private fun Plan<Outputs>.acceptingAll(): AcceptedPlan<Outputs> = accept(terms.consequences)
 
     /** Lance la tâche et quitte la collecte à sa première progression : la tâche tourne, et le client l'annule. */
     private fun leaveOnFirstProgress(probe: Probe, on: EngineJobs = jobs) {
+        val plan = accepted(request(probe), on)
         runBlocking {
             withTimeout(TIMEOUT_MILLIS) {
-                on.run(probe.request(), noInput).first { it is JobEvent.Progress }
+                on.run(plan, readsDocument).first { it is JobEvent.Progress }
             }
         }
     }
 
-    /** Lance la tâche dans [CoroutineScope], et rend la main quand elle tourne dans `:probe`. */
+    /** Fait le plan de la tâche, l'exécute dans [CoroutineScope], et rend la main quand elle tourne dans `:probe`. */
     private suspend fun CoroutineScope.runningInBackground(probe: Probe, on: EngineJobs): Deferred<List<JobEvent<Outputs>>> {
+        val plan = (on.check(request(probe), readsDocument) as Outcome.Done).value.acceptingAll()
         val running = CompletableDeferred<Unit>()
         val collected = async(Dispatchers.IO) {
-            on.run(probe.request(), noInput).onEach { if (it is JobEvent.Progress) running.complete(Unit) }.toList()
+            on.run(plan, readsDocument).onEach { if (it is JobEvent.Progress) running.complete(Unit) }.toList()
         }
         running.await()
         return collected
@@ -443,7 +606,10 @@ class FrontierTest {
      */
     private fun orphanOf(probe: Probe, afterItsDeath: (probePid: Int) -> Unit) {
         val marker = OrphanService.startedMarker(context).apply { delete() }
-        val orphan = Intent(context, OrphanService::class.java).putExtra(OrphanService.PROBE, probe.name)
+        val orphan = Intent(context, OrphanService::class.java)
+            .putExtra(OrphanService.PROBE, probe.name)
+            .putExtra(OrphanService.WORKSPACE, workspaceOf(probe).name)
+            .putExtra(OrphanService.INPUT, document.absolutePath)
         val connection = object : ServiceConnection {
             override fun onServiceConnected(name: ComponentName?, service: IBinder?) = Unit
 
@@ -462,13 +628,18 @@ class FrontierTest {
         }
     }
 
-    private fun inputFile() = File(context.cacheDir, "input.bin").apply {
-        writeBytes(ByteArray(INPUT_BYTES) { it.toByte() })
-    }
-
-    private fun opener(file: File, mode: Int) = InputOpener {
+    private fun opener(file: File, mode: Int = ParcelFileDescriptor.MODE_READ_ONLY) = InputOpener {
         InputOpening.Opened(ParcelFileDescriptor.open(file, mode))
     }
+
+    private fun directoryOf(workspace: WorkspaceRef) = File(Workspace.root(context.cacheDir), workspace.name)
+
+    private fun contentsOf(workspace: WorkspaceRef): List<String> = directoryOf(workspace).list().orEmpty().toList()
+
+    private fun scratchOf(workspace: WorkspaceRef): List<String> =
+        checkNotNull(File(directoryOf(workspace), SCRATCH).list()) { "scratch/ absent" }.toList()
+
+    private fun ranIn(workspace: WorkspaceRef): Boolean = File(directoryOf(workspace), ProbeTools.RAN).exists()
 
     private fun pidOf(suffix: String): Int? = context.getSystemService(ActivityManager::class.java).runningAppProcesses
         ?.firstOrNull { it.processName == context.packageName + suffix }
@@ -497,9 +668,27 @@ class FrontierTest {
         const val RESTART_MILLIS = 3_000L
         const val TIMEOUT_MILLIS = 20_000L
         const val POLL_MILLIS = 50L
-        const val INPUT_BYTES = 70_000
         const val ROUNDS = 3
+
+        /** Une tâche de [Probe.READ_INPUT] ouvre son entrée trois fois : au plan, à l'exécution, puis la sonde. */
+        const val OPENINGS_PER_ROUND = 3
         const val CRASH_ROUNDS = 3
-        val SIZE_OF_INPUT = Outcome.Done(Outputs(listOf(OutputFile("size-$INPUT_BYTES", OutputKind.PDF))))
+        const val SCRATCH = "scratch"
+
+        // Les documents du corpus (corpus/README.md), et ce que Pivoter leur fait (corpus/p6/plan.json).
+        /** Ni signé ni chiffré : réécrit, rien à accepter. */
+        const val PLAIN = "texte-latin.pdf"
+
+        /** « Ajouts seulement » sans signature : ajout, historique gardé à accepter. */
+        const val APPEND_ONLY = "p6/ajouts-seulement.pdf"
+
+        /** Signé : ajout, la version signée gardée (un avis). */
+        const val SIGNED = "p6/approbation.pdf"
+
+        /** Certifié P = 1 : refusé. */
+        const val CERTIFIED = "p6/certifie-p1.pdf"
+
+        /** AES-128, à mot de passe utilisateur, qui ne lui permet pas l'assemblage. */
+        const val ENCRYPTED = "chiffre-aes-128.pdf"
     }
 }

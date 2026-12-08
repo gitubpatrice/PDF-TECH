@@ -25,4 +25,10 @@ public enum class InputProblem {
 
     /** Il est là, l'accès tient, mais l'ouvrir a échoué. */
     OPEN_FAILED,
+
+    /**
+     * Ouvert, il ne s'est pas lu : support retiré, fournisseur qui ne répond plus (docs/03-ARCHITECTURE.md §7). Le
+     * fichier n'est pas en cause : ce n'est pas un refus du document.
+     */
+    READ_FAILED,
 }

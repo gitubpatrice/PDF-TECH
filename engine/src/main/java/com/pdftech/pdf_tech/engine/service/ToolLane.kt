@@ -1,25 +1,32 @@
 package com.pdftech.pdf_tech.engine.service
 
 import com.pdftech.pdf_tech.engine.client.JobEnd
+import com.pdftech.pdf_tech.engine.client.JobStage
 import com.pdftech.pdf_tech.engine.client.exhaustsEngine
 import com.pdftech.pdf_tech.engine.contract.Failure
 import com.pdftech.pdf_tech.engine.contract.Outcome
 import com.pdftech.pdf_tech.engine.contract.ToolRequest
 import com.pdftech.pdf_tech.engine.contract.ToolValue
+import com.pdftech.pdf_tech.engine.job.DocumentTask
+import com.pdftech.pdf_tech.engine.job.DocumentWork
 import com.pdftech.pdf_tech.engine.job.InputUnavailableException
 import com.pdftech.pdf_tech.engine.job.JobCancelledException
-import com.pdftech.pdf_tech.engine.job.JobScope
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
-/** Donne chaque demande à son outil : un `when` exhaustif, sans branche `else` (R-07). */
+/**
+ * Dit, de chaque demande, quel outil et quelle modification : un `when` exhaustif, sans branche `else` (R-07). Il
+ * n'exécute rien : toute demande qui modifie un document passe par sa [DocumentTask], qui le juge avant l'outil. La
+ * politique d'un outil qui construit un document neuf viendra avec le premier d'entre eux (phase 6).
+ */
 internal fun interface ToolDispatcher {
-    fun run(request: ToolRequest<*>, job: JobScope): Outcome<ToolValue>
+    fun route(request: ToolRequest<*>): DocumentWork<ToolValue>
 }
 
 /**
  * La voie « outil » (§3) : une tâche à la fois, sur un fil unique dans le processus, pour que deux outils lourds ne se
- * disputent pas le tas d'un processus borné.
+ * disputent pas le tas d'un processus borné. Elle lit l'étape de la tâche (R-12) : `check` rend les termes du plan,
+ * `run` la valeur de l'outil.
  */
 internal class ToolLane(private val dispatcher: ToolDispatcher) {
     fun submit(job: RunningJob) = thread.execute {
@@ -35,18 +42,18 @@ internal class ToolLane(private val dispatcher: ToolDispatcher) {
         if (job.isCancelled && !end.exhaustsEngine) JobEnd.Cancelled else end
 
     /**
-     * L'issue de [job] : ce que rend l'outil, ou ce qu'il a levé changé en issue. C'est le premier attrape-tout de la
-     * liste fermée de R-22, celui de `PdfBinder.answer()` de Read Files Tech (3f474a8, `PdfService.kt:186-203`) : quoi
-     * qu'un fichier piégé fasse lever aux bibliothèques, la réponse part, et l'appli vit. Ce qui ne se rattrape pas
+     * L'issue de [job] : ce que rend son étape, ou ce qu'elle a levé changé en issue. C'est le premier attrape-tout de
+     * la liste fermée de R-22, celui de `PdfBinder.answer()` de Read Files Tech (3f474a8, `PdfService.kt:186-203`) :
+     * quoi qu'un fichier piégé fasse lever aux bibliothèques, la réponse part, et l'appli vit. Ce qui ne se rattrape pas
      * (un plantage natif) arrête `:pdf`, que le client voit mourir.
      */
     // TooGenericExceptionCaught : les exceptions des bibliothèques sur un fichier hostile, toutes une issue (R-22).
     @Suppress("TooGenericExceptionCaught")
     private fun execute(job: RunningJob): JobEnd = try {
-        when (val outcome = dispatcher.run(job.request, job)) {
-            is Outcome.Done -> JobEnd.Done(outcome.value)
-            is Outcome.Refused -> JobEnd.Refused(outcome.reasons)
-            is Outcome.Failed -> JobEnd.Failed(outcome.failure)
+        val task = DocumentTask(dispatcher.route(job.request), job)
+        when (val stage = job.stage) {
+            JobStage.Check -> task.check().toEnd(JobEnd::Planned)
+            is JobStage.Run -> task.run(stage.seen, stage.consented).toEnd(JobEnd::Done)
         }
     } catch (expected: JobCancelledException) {
         JobEnd.Cancelled
@@ -58,6 +65,12 @@ internal class ToolLane(private val dispatcher: ToolDispatcher) {
         JobEnd.Failed(Failure.Internal)
     } catch (expected: Exception) {
         JobEnd.Failed(Failure.Internal)
+    }
+
+    private fun <T> Outcome<T>.toEnd(done: (T) -> JobEnd): JobEnd = when (this) {
+        is Outcome.Done -> done(value)
+        is Outcome.Refused -> JobEnd.Refused(reasons)
+        is Outcome.Failed -> JobEnd.Failed(failure)
     }
 
     private companion object {

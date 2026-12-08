@@ -19,3 +19,17 @@ public sealed interface ToolRequest<out V : ToolValue> : Parcelable {
     /** La classe de ce que l'outil rend : le Binder efface le type, le client le vérifie à la réception. */
     public val valueType: Class<out V>
 }
+
+/**
+ * Une demande à un outil qui modifie un document (D-056) : le moteur l'ouvre avec [password], lit ses faits et le juge
+ * à `check`, puis de nouveau à `run`, avant de le confier à l'outil (docs/03-ARCHITECTURE.md §5).
+ */
+public sealed interface DocumentRequest<out V : ToolValue> : ToolRequest<V> {
+    /** Le document à modifier, seule entrée de la demande. */
+    public val input: InputRef
+
+    /** Le mot de passe qui l'ouvre ; nul s'il n'en a pas, ou si l'utilisateur n'en a pas encore donné (R-16). */
+    public val password: Password?
+
+    override val inputs: List<InputRef> get() = listOf(input)
+}

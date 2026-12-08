@@ -3,8 +3,11 @@ package com.pdftech.pdf_tech.engine.client
 import android.content.ComponentName
 import android.content.Context
 import android.os.RemoteException
+import com.pdftech.pdf_tech.engine.contract.AcceptedPlan
 import com.pdftech.pdf_tech.engine.contract.Failure
 import com.pdftech.pdf_tech.engine.contract.JobEvent
+import com.pdftech.pdf_tech.engine.contract.Outcome
+import com.pdftech.pdf_tech.engine.contract.Plan
 import com.pdftech.pdf_tech.engine.contract.ToolRequest
 import com.pdftech.pdf_tech.engine.contract.ToolValue
 import kotlinx.coroutines.CompletableDeferred
@@ -15,16 +18,22 @@ import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.last
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.random.Random
 
 /**
- * Les tâches du moteur, côté appli (§3, §4). Chacune est un `Flow` froid : sa collecte démarre la tâche dans `:pdf`, en
- * reçoit la progression puis l'issue, toujours le dernier événement ; une collecte quittée avant la fin annule la tâche.
- * Une collecte lente perd des progressions intermédiaires, jamais la dernière, ni l'issue qui la suit.
+ * Les tâches du moteur, côté appli (§3, §4) : [check] fait le plan d'une demande, [run] exécute un plan accepté (R-12).
+ * Chaque étape est une tâche de `:pdf`, sur sa voie « outil », annulable : ouvrir un gros document prend du temps.
+ *
+ * L'exécution est un `Flow` froid : sa collecte démarre la tâche dans `:pdf`, en reçoit la progression puis l'issue,
+ * toujours le dernier événement ; une collecte quittée avant la fin annule la tâche. Une collecte lente perd des
+ * progressions intermédiaires, jamais la dernière, ni l'issue qui la suit.
  *
  * Une tâche annulée qui ne rend pas la main dans [graceMillis] fait arrêter `:pdf` : c'est la seule issue face à un
  * appel natif bloqué (chien de garde, R-10). Il vit dans [scope], la portée de l'appli : il survit à l'écran quitté.
@@ -44,7 +53,31 @@ internal class EngineJobs(
     private var connection: EngineConnection? = null
     private var closed = false
 
-    fun <V : ToolValue> run(request: ToolRequest<V>, inputs: InputOpener): Flow<JobEvent<V>> = channelFlow {
+    /**
+     * Le plan de [request] : ce qui la refuse, ou ses termes, que l'écran montre avant d'exécuter. Aucune sortie. Une
+     * coroutine annulée annule la tâche.
+     */
+    suspend fun <V : ToolValue> check(request: ToolRequest<V>, inputs: InputOpener): Outcome<Plan<V>> =
+        task(request, JobStage.Check, inputs) { it.toPlan(request) }.last().let { finished ->
+            (finished as JobEvent.Finished).outcome
+        }
+
+    /**
+     * Exécute [plan], que `:pdf` refait d'abord sur le fichier tel qu'il est alors (R-12). Un plan accepté ne sert
+     * qu'une fois : collecter de nouveau ce qu'il a lancé est une erreur de programmation.
+     */
+    fun <V : ToolValue> run(plan: AcceptedPlan<V>, inputs: InputOpener): Flow<JobEvent<V>> = flow {
+        plan.claim()
+        emitAll(task(plan.request, JobStage.Run(plan.seen, plan.consented), inputs) { it.toOutcome(plan.request) })
+    }
+
+    /** L'étape [stage] de [request] dans `:pdf` : sa progression, puis son issue, que [outcome] tire de sa fin. */
+    private fun <T> task(
+        request: ToolRequest<*>,
+        stage: JobStage,
+        inputs: InputOpener,
+        outcome: (JobEnd) -> Outcome<T>,
+    ): Flow<JobEvent<T>> = channelFlow {
         val id = ids.incrementAndGet()
         val link = connection()
         val end = CompletableDeferred<JobEnd>()
@@ -60,9 +93,9 @@ internal class EngineJobs(
         val engineStopped = link.whenStopped { listener.end(JobEnd.Failed(Failure.EngineStopped)) }
         var started = false
         try {
-            started = start(link, JobRequest(id, request), source, listener)
+            started = start(link, JobRequest(id, request, stage), source, listener)
             if (!started) listener.end(JobEnd.Failed(Failure.EngineStopped))
-            send(JobEvent.Finished(end.await().toOutcome(request)))
+            send(JobEvent.Finished(outcome(end.await())))
         } finally {
             engineStopped.dispose()
             source.close()
