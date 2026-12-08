@@ -9,6 +9,7 @@ import com.pdftech.pdf_tech.engine.client.IJobListener
 import com.pdftech.pdf_tech.engine.client.InputOpening
 import com.pdftech.pdf_tech.engine.client.JobEnd
 import com.pdftech.pdf_tech.engine.client.JobResult
+import com.pdftech.pdf_tech.engine.contract.Failure
 import com.pdftech.pdf_tech.engine.contract.InputProblem
 import com.pdftech.pdf_tech.engine.contract.InputRef
 import com.pdftech.pdf_tech.engine.contract.ToolRequest
@@ -105,23 +106,30 @@ internal class RunningJob(
         if (stage.getAndSet(Stage.ENDED) != Stage.ENDED) report(end)
     }
 
-    /** Ferme ce que l'outil aurait laissé ouvert, oublie la tâche, et dit [end] à l'appli. */
+    /**
+     * Ferme ce que l'outil aurait laissé ouvert, oublie la tâche, et dit [end] à l'appli. Une issue qui ne passe pas
+     * chez une appli vivante (trop grosse pour un appel `oneway`) devient `Failed(Internal)` : sans issue, la collecte
+     * attendrait toujours, puis son chien de garde arrêterait un `:pdf` sain.
+     */
     private fun report(end: JobEnd) {
         clientDeath?.let { listener.asBinder().unlinkToDeath(it, 0) }
         opened.forEach { it.closeQuietly() }
         opened.clear()
         forget(this)
-        send { listener.finished(JobResult(end)) }
+        if (!send { listener.finished(JobResult(end)) } && listener.asBinder().isBinderAlive) {
+            send { listener.finished(JobResult(JobEnd.Failed(Failure.Internal))) }
+        }
     }
 
-    /** Un envoi à l'appli. Qu'il échoue n'annule pas la tâche. */
-    private inline fun send(call: () -> Unit) {
-        try {
-            call()
-        } catch (expected: RemoteException) {
-            // L'appli est morte, et son `linkToDeath` annule la tâche ([watchClient]) ; ou l'envoi s'est perdu, et la
-            // progression suivante le remplace.
-        }
+    /**
+     * Un envoi à l'appli ; faux s'il a échoué. Qu'il échoue n'annule pas la tâche : l'appli morte, son `linkToDeath`
+     * le fait ([watchClient]) ; vivante, une progression perdue est remplacée par la suivante.
+     */
+    private inline fun send(call: () -> Unit): Boolean = try {
+        call()
+        true
+    } catch (expected: RemoteException) {
+        false
     }
 }
 

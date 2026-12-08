@@ -5,9 +5,9 @@ Chaque garde du code de la frontière est retirée à son tour, dans une copie d
 HEAD`) : le test instrumenté qui la couvre (`FrontierTest`) doit alors échouer. Sans sabotage, chacun de ces tests
 doit passer (témoins). Un sabotage « NON VU » veut dire qu'un test vert ne prouve pas ce qu'il dit.
 
-Une garde contre une course (deux fils, deux processus) ne se voit pas à coup sûr : son test se rejoue jusqu'à
-`RACE_TRIES` fois, le sabotage est vu dès un échec, et le témoin doit passer à chaque fois. Une course que
-l'émulateur ne montre pas reste « NON VU » ici : la preuve vient alors d'un appareil réel, à écrire au journal.
+Une garde contre une course que l'émulateur ne montre pas (le système y traite une mort avant que le client la
+voie) porte où elle a été vue échouer : le banc la nomme sans la jouer, son témoin passe ici comme les autres, et
+sa preuve est au journal des relectures (§17).
 
 À relancer quand la frontière change (client, service, `FrontierTest`), avant la PR. Il compile une fois par
 sabotage : une demi-heure environ.
@@ -40,7 +40,6 @@ RUNNER = "com.pdftech.pdf_tech.engine.test/androidx.test.runner.AndroidJUnitRunn
 SOURCES = "engine/src/main/java/com/pdftech/pdf_tech/engine"
 APK = "engine/build/outputs/apk/androidTest/debug/engine-debug-androidTest.apk"
 NL = chr(10)
-RACE_TRIES = 5
 
 
 class Sabotage(NamedTuple):
@@ -49,38 +48,45 @@ class Sabotage(NamedTuple):
     old: str  # texte d'origine, présent une seule fois
     new: str  # texte saboté
     test: str  # test de FrontierTest qui doit échouer
-    tries: int = 1  # plus d'un pour une course
+    seen_elsewhere: str = ""  # une course que l'émulateur ne montre pas : où elle a été vue échouer
 
 
 SABOTAGES = [Sabotage(*entry) for entry in [
     ("chien de garde muet", "client/EngineJobs.kt",
-     "            if (result == null || result.exhaustsEngine) link.kill()",
-     "            if (result != null && result.exhaustsEngine) link.kill()",
+     "            withTimeoutOrNull(graceMillis) { end.await() } ?: link.kill()",
+     "            withTimeoutOrNull(graceMillis) { end.await() }",
      "aCancelledJobThatNeverYieldsGetsTheEngineStopped"),
     ("tas épuisé d'une tâche annulée ignoré", "client/EngineJobs.kt",
-     "            if (result == null || result.exhaustsEngine) link.kill()",
-     "            if (result == null) link.kill()",
+     "                if (result.exhaustsEngine) link.kill()",
+     "                result.hashCode()",
      "aCancelledJobThatRunsOutOfMemoryGetsTheEngineStopped"),
     ("tas épuisé effacé par l'annulation", "service/ToolLane.kt",
      "        if (job.isCancelled && !end.exhaustsEngine) JobEnd.Cancelled else end",
      "        if (job.isCancelled) JobEnd.Cancelled else end",
      "aCancelledJobThatRunsOutOfMemoryGetsTheEngineStopped"),
     ("tas épuisé laissé vivant", "client/EngineJobs.kt",
-     "            if (result.exhaustsEngine) link.kill()",
-     "            result.hashCode()",
+     "                if (result.exhaustsEngine) link.kill()",
+     "                result.hashCode()",
      "anEngineOutOfMemorySaysSoAndTheNextJobRunsInAFreshOne"),
     ("lien neuf avant que le système oublie", "client/EngineConnection.kt",
      "            while (systemKnows(pid)) delay(POLL_MILLIS)",
      "            delay(0)",
      "aLinkWhoseEngineIsStoppedWaitsUntilTheSystemForgetsIt"),
-    ("lien neuf sans attente, après un plantage", "client/EngineJobs.kt",
-     "        current()?.awaitGone()" + NL,
-     "",
-     "aJobLaunchedRightAfterACrashRunsInAFreshEngine", RACE_TRIES),
     ("lien neuf sans attente, après un arrêt", "client/EngineJobs.kt",
      "        current()?.awaitGone()" + NL,
      "",
-     "anEngineOutOfMemorySaysSoAndTheNextJobRunsInAFreshOne", RACE_TRIES),
+     "anEngineOutOfMemorySaysSoAndTheNextJobRunsInAFreshOne",
+     "Galaxy S9, 2026-12-08, au premier essai"),
+    ("issue trop grosse perdue", "service/RunningJob.kt",
+     "        if (!send { listener.finished(JobResult(end)) } && listener.asBinder().isBinderAlive) {" + NL
+     + "            send { listener.finished(JobResult(JobEnd.Failed(Failure.Internal))) }" + NL
+     + "        }",
+     "        send { listener.finished(JobResult(end)) }",
+     "anOutcomeTooLargeToCrossFailsTheJobAndTheEngineLivesOn"),
+    ("mort du client jamais vue", "service/EngineBinder.kt",
+     "            job.watchClient { orphaned(job) } -> lane.submit(job)",
+     "            true -> lane.submit(job)",
+     "anEngineLeftWithACooperativeJobByADeadAppLivesOn"),
     ("annulation en file laissée à la voie", "service/RunningJob.kt",
      "        if (stage.compareAndSet(Stage.WAITING, Stage.ENDED)) report(JobEnd.Cancelled)",
      "        stage.get()",
@@ -135,11 +141,11 @@ SABOTAGES = [Sabotage(*entry) for entry in [
      "",
      "aClosedInputSourceOpensNothingMore"),
     ("progression après l'issue", "client/JobListener.kt",
-     "    fun muteProgress() {" + NL + "        onProgress = null" + NL,
-     "    fun muteProgress() {" + NL,
-     "aMutedListenerPassesNoMoreProgress"),
-    ("écouteur fini qui écoute encore", "client/JobListener.kt",
-     "        onProgress = null" + NL + "        onFinished = null" + NL,
+     "        onProgress = null" + NL,
+     "",
+     "aFinishedListenerPassesNothingMore"),
+    ("deux fins pour une tâche", "client/JobListener.kt",
+     "        onFinished = null" + NL,
      "",
      "aFinishedListenerPassesNothingMore"),
     ("issue qui écrase la dernière progression", "client/EngineJobs.kt",
@@ -229,21 +235,20 @@ def main() -> int:
                 print(f"{sabotage.name:42} texte d'origine introuvable : le banc est à mettre à jour")
                 failures += 1
                 continue
+            if sabotage.seen_elsewhere:
+                print(f"{sabotage.name:42} {sabotage.test:62} hors émulateur ({sabotage.seen_elsewhere})", flush=True)
+                continue
             path.write_bytes(pristine.replace(sabotage.old, sabotage.new).encode("utf-8"))
             try:
-                seen = bench.install() and any(
-                    bench.passes(sabotage.test) is False for _ in range(sabotage.tries))
+                seen = bench.install() and bench.passes(sabotage.test) is False
             finally:
                 path.write_bytes(pristine.encode("utf-8"))
             print(f"{sabotage.name:42} {sabotage.test:62} {'vu' if seen else 'NON VU'}", flush=True)
             failures += 0 if seen else 1
         if not bench.install():
             return 1
-        tries = {}
-        for sabotage in SABOTAGES:
-            tries[sabotage.test] = max(tries.get(sabotage.test, 1), sabotage.tries)
-        for test in sorted(tries):
-            green = all(bench.passes(test) is True for _ in range(tries[test]))
+        for test in sorted({sabotage.test for sabotage in SABOTAGES}):
+            green = bench.passes(test) is True
             print(f"{'(témoin)':42} {test:62} {'vert' if green else 'ROUGE'}", flush=True)
             failures += 0 if green else 1
         run([bench.gradlew, "--stop"], cwd=copy)

@@ -50,21 +50,21 @@ internal class EngineJobs(
         val end = CompletableDeferred<JobEnd>()
         val listener = JobListener(
             onProgress = { done, total -> trySend(JobEvent.Progress(done, total)) },
-            onFinished = { end.complete(it) },
+            onFinished = { result ->
+                // À la réception, pas à la reprise de la collecte : elle a pu cesser entre-temps.
+                if (result.exhaustsEngine) link.kill()
+                end.complete(result)
+            },
         )
         val source = InputSource(request.inputs, inputs)
-        val engineStopped = link.whenStopped { end.complete(JobEnd.Failed(Failure.EngineStopped)) }
+        val engineStopped = link.whenStopped { listener.end(JobEnd.Failed(Failure.EngineStopped)) }
         var started = false
         try {
             started = start(link, JobRequest(id, request), source, listener)
-            if (!started) end.complete(JobEnd.Failed(Failure.EngineStopped))
-            val result = end.await()
-            listener.muteProgress()
-            if (result.exhaustsEngine) link.kill()
-            send(JobEvent.Finished(result.toOutcome(request)))
+            if (!started) listener.end(JobEnd.Failed(Failure.EngineStopped))
+            send(JobEvent.Finished(end.await().toOutcome(request)))
         } finally {
             engineStopped.dispose()
-            listener.muteProgress()
             source.close()
             if (started && !end.isCompleted) abandon(link, id, end)
         }
@@ -115,13 +115,13 @@ internal class EngineJobs(
 
     /**
      * La collecte a cessé avant la fin : `:pdf` est prié d'arrêter la tâche, qui finira en `Cancelled` à son prochain
-     * `checkpoint()`. Si elle ne finit pas dans le délai de grâce, ou finit sur un tas épuisé, `:pdf` est arrêté.
+     * `checkpoint()`. Si elle ne finit pas dans le délai de grâce, `:pdf` est arrêté ; si elle finit sur un tas épuisé,
+     * l'écouteur l'arrête à la réception, comme pour toute tâche.
      */
     private fun abandon(link: EngineConnection, id: Long, end: Deferred<JobEnd>) {
         link.cancel(id)
         scope.launch {
-            val result = withTimeoutOrNull(graceMillis) { end.await() }
-            if (result == null || result.exhaustsEngine) link.kill()
+            withTimeoutOrNull(graceMillis) { end.await() } ?: link.kill()
         }
     }
 

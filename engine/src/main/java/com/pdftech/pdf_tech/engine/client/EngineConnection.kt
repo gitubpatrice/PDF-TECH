@@ -92,7 +92,8 @@ internal class EngineConnection(context: Context, component: ComponentName) : Au
         try {
             engine.cancel(id)
         } catch (expected: RemoteException) {
-            lost()
+            // Mort, `:pdf` est vu par [death]. Vivant, il n'a pas reçu l'annulation : le chien de garde l'arrêtera,
+            // ce qu'il ne pourrait plus si ce lien le tenait pour mort.
         }
     }
 

@@ -87,6 +87,19 @@ class FrontierTest {
         assertThat(pidOf(PROBE)).isEqualTo(pid)
     }
 
+    /**
+     * Une issue trop grosse pour un appel `oneway` n'est pas perdue chez une appli vivante : la tâche finit en échec,
+     * et `:pdf` vit. Perdue, la collecte attendrait toujours.
+     */
+    @Test
+    fun anOutcomeTooLargeToCrossFailsTheJobAndTheEngineLivesOn() {
+        outcome(Probe.DONE)
+        val pid = pidOf(PROBE)
+
+        assertThat(outcome(Probe.HUGE)).isEqualTo(Outcome.Failed(Failure.Internal))
+        assertThat(pidOf(PROBE)).isEqualTo(pid)
+    }
+
     @Test
     fun aProgressThatGoesBackIsAProgrammingError() {
         assertThat(outcome(Probe.BAD_PROGRESS)).isEqualTo(Outcome.Failed(Failure.Internal))
@@ -214,28 +227,18 @@ class FrontierTest {
         assertThat(asked).isEmpty()
     }
 
-    @Test
-    fun aMutedListenerPassesNoMoreProgress() {
-        val heard = CopyOnWriteArrayList<Int>()
-        val listener = JobListener(onProgress = { done, _ -> heard += done }, onFinished = {})
-
-        listener.progress(1, 2)
-        listener.muteProgress()
-        listener.progress(2, 2)
-
-        assertThat(heard).containsExactly(1)
-    }
-
+    /** Une fin, que `:pdf` l'envoie ou que le client la constate (`:pdf` arrêté), est la dernière chose qui passe. */
     @Test
     fun aFinishedListenerPassesNothingMore() {
         val heard = CopyOnWriteArrayList<Any>()
         val listener = JobListener(onProgress = { done, _ -> heard += done }, onFinished = { heard += it })
 
-        listener.finished(JobResult(JobEnd.Cancelled))
         listener.progress(1, 2)
-        listener.finished(JobResult(JobEnd.Failed(Failure.Internal)))
+        listener.end(JobEnd.Failed(Failure.EngineStopped))
+        listener.progress(2, 2)
+        listener.finished(JobResult(JobEnd.Cancelled))
 
-        assertThat(heard).containsExactly(JobEnd.Cancelled)
+        assertThat(heard).containsExactly(1, JobEnd.Failed(Failure.EngineStopped)).inOrder()
     }
 
     @Test
@@ -373,12 +376,17 @@ class FrontierTest {
         }
     }
 
-    /** L'appli meurt pendant une tâche qui lit l'annulation : elle s'arrête, et `:pdf` vit. */
+    /**
+     * L'appli meurt pendant une tâche qui lit l'annulation : elle s'arrête, et `:pdf` vit. Une tâche qui tournerait
+     * encore tiendrait la voie : la suivante ne finirait pas.
+     */
     @Test
     fun anEngineLeftWithACooperativeJobByADeadAppLivesOn() {
         orphanOf(Probe.PATIENT) { probePid ->
             Thread.sleep(ProbeService.GRACE_MILLIS + MARGIN_MILLIS)
 
+            assertThat(pidOf(PROBE)).isEqualTo(probePid)
+            assertThat(outcome(Probe.DONE)).isInstanceOf(Outcome.Done::class.java)
             assertThat(pidOf(PROBE)).isEqualTo(probePid)
         }
     }

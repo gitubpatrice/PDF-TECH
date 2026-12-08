@@ -46,6 +46,12 @@ internal enum class Probe {
     REFUSED {
         override fun act(input: InputRef, job: JobScope) = Outcome.Refused(listOf(Refusal.Unreadable))
     },
+
+    /** Une valeur de deux mégaoctets environ : plus que n'en porte un appel `oneway`. */
+    HUGE {
+        override fun act(input: InputRef, job: JobScope) =
+            Outcome.Done(Outputs(List(HUGE_OUTPUTS) { OutputFile("f".repeat(LONGEST_NAME), OutputKind.PDF) }))
+    },
     BUG {
         override fun act(input: InputRef, job: JobScope): Outcome<ToolValue> = error("sonde")
     },
@@ -157,6 +163,8 @@ internal object ProbeTools : ToolDispatcher {
 }
 
 private const val LONG_MILLIS = 60_000L
+private const val HUGE_OUTPUTS = 8_000
+private const val LONGEST_NAME = 128
 
 private fun done(name: String) = Outcome.Done(Outputs(listOf(OutputFile(name, OutputKind.PDF))))
 
