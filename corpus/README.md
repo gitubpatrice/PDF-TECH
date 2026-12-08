@@ -1,10 +1,12 @@
 # Corpus de PDF d'essai — PDF Tech 2 (portage Kotlin)
 
 Produit le 2026-12-08 par `tools/make_corpus.py` puis `tools/make_corpus_p6.py`, recopiés du prototype
-`pdf_tech_kotlin_proto` (commits `70f5219` et `6450d40`). Environnement : `tools/requirements-corpus.txt` (pikepdf
-10.18.3 / qpdf 12.4.2, reportlab 5.1.3, pyHanko 0.38.2, Pillow 13.0.0, Python 3.14.6) ; Edge headless 143
-(`Edg/143.0.0.0`, `Skia/PDF m143`). Liste, tailles, empreintes SHA-256, pages et objet de chaque fichier :
-`MANIFEST.tsv` et `p6/MANIFEST.tsv` ; ce que les tests attendent de chacun : `FACTS.json`.
+`pdf_tech_kotlin_proto` (commits `70f5219` et `6450d40`), puis `tools/make_corpus_limites.py` (les fichiers aux
+limites, écrits pour la relecture adverse de l'étape 2.2 du socle). Environnement : `tools/requirements-corpus.txt`
+(pikepdf 10.18.3 / qpdf 12.4.2, reportlab 5.1.3, pyHanko 0.38.2, Pillow 13.0.0, fontTools 4.68.0, Python 3.14.6) ;
+Edge headless 143 (`Edg/143.0.0.0`, `Skia/PDF m143`). Liste, tailles, empreintes SHA-256, pages et objet de chaque
+fichier : `MANIFEST.tsv`, `p6/MANIFEST.tsv` et `limites/MANIFEST.tsv` ; ce que les tests attendent de chacun :
+`FACTS.json`.
 
 **Règle (reprise de RFT) : aucun fichier n'est produit par PdfBox**, la bibliothèque du portage : on ne la teste
 pas avec ses propres fichiers. Producteurs : Edge headless, reportlab, pikepdf/qpdf, pyHanko, Pillow, scripts.
@@ -13,7 +15,10 @@ pas avec ses propres fichiers. Producteurs : Edge headless, reportlab, pikepdf/q
 `tools/fonts/`, la police que PdfBox-Android met déjà dans l'APK), chargée par `@font-face` sous un nom qu'aucune
 police installée ne porte, sans police de repli ; reportlab n'emploie que les polices standard, non embarquées.
 `tools/check_corpus_fonts.py` relit chaque PDF à la fin de chaque script : toute police embarquée qui n'est pas
-Liberation Sans, toute police Type3, tout fichier qu'il ne peut pas relire en entier arrête le script. Vu échouer sur
+Liberation Sans, ou pas dans sa version 2.1.5 (la 1.07.4 de pdf.js, sous GPL v2 avec exceptions, porte le même nom :
+la garde lit la version dans le programme de la police, et vérifie d'abord l'empreinte de celle de `tools/fonts/`),
+toute police Type3, tout fichier qu'il ne peut pas relire en entier arrête le script. D'un fichier que qpdf n'ouvre
+pas (chiffré par certificat, abîmé), seul le nom se lit : le rapport le dit (« version non lue »). Vu échouer sur
 le corpus du prototype : 17 fichiers refusés (les 16 en Segoe UI, et `cjk.pdf`), plus `p6/chiffre-xref-faux.pdf`.
 Conséquence : le corpus n'a ni gras ni italique (seul le romain de Liberation 2.x est sur le poste ; un gras fabriqué
 par Chromium serait écrit en Type3) ; les titres sont en graisse normale. Liberation Sans 2.1.5 ne forme pas les
@@ -24,14 +29,19 @@ celles des fichiers produits ici ; les tests lisent les faits, pas les empreinte
 
 ## Régénérer
 
-Le corpus se régénère en entier (effacer `corpus/*.pdf` et `corpus/p6/` ; `make_corpus.py` refuse de tourner si
-`p6/` existe, `make_corpus_p6.py` refuse un `p6/` existant) :
+Le corpus se régénère en entier, dans cet ordre (effacer `corpus/*.pdf`, `corpus/p6/` et `corpus/limites/` ;
+`make_corpus.py` refuse de tourner si `p6/` existe, `make_corpus_p6.py` refuse un `p6/` existant,
+`make_corpus_limites.py` un `limites/` existant). Chacun réécrit `FACTS.json` ; le dernier, avec tout le corpus :
 
 ```
 python -I -X utf8 tools/make_corpus.py corpus "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe"
 python -I -X utf8 tools/make_corpus_p6.py corpus corpus/p6
+python -I -X utf8 tools/make_corpus_limites.py corpus
 python -I -X utf8 tools/check_corpus_fonts.py corpus --recursive
 ```
+
+Les mots de passe sont écrits une seule fois, dans `tools/corpus_passwords.py`, que lit aussi la garde des polices
+(qui n'a besoin d'aucun générateur : `tools/requirements-font-guard.txt`, ce qu'installe la CI).
 
 **Contrôles faits à la production** (code de sortie 1 au moindre écart, chaque écart listé) : chaque PDF sain s'ouvre
 dans qpdf avec le nombre de pages déclaré ; chaque chiffré s'ouvre avec ses mots de passe utilisateur ET
@@ -52,24 +62,30 @@ son DocMDP et son FieldMDP), puis recoupés avec `FACTS.json`.
 | `chiffre-proprietaire-seul.pdf` | aucun | `proprietaire` (extraction et modification interdites) |
 | `chiffre-certificat.pdf` | aucun mot de passe : `/Adobe.PubSec`, clé du destinataire jetable et perdue (D-004) | — |
 | `p6/signe-chiffre.pdf`, `p6/chiffre-xref-faux.pdf` | `motdepasse` | `proprietaire` |
+| `limites/chiffre-aesv2-sans-longueur.pdf`, `limites/chiffre-impression-fidele-seule.pdf`, `limites/chiffre-r6-id-vide.pdf`, `limites/chiffre-xref-flux-tronque.pdf` | `motdepasse` | `proprietaire` |
+| `limites/chiffre-r6-meme-mot-de-passe.pdf` | `proprietaire` | `proprietaire` (le même) |
+| `limites/chiffre-filtre-inconnu.pdf` | aucun : `/Filter /Inconnu`, que rien ne sait ouvrir | — |
 
 ## `FACTS.json`
 
 Les attentes des tests du moteur viennent des faits du générateur, pas de la mémoire de l'auteur du test
 (architecture § 12). Une ligne par PDF, chemin relatif à `corpus/`. Tout est **relu par qpdf** (pikepdf) sur le
-fichier produit, sauf `damaged`, `user`, `owner` et `structure_sound`, que seul le générateur connaît.
+fichier produit, sauf `damaged`, `encrypted`, `user`, `owner` et `structure_sound`, que seul le générateur connaît.
 
 | Clé | Valeur |
 |---|---|
-| `damaged` | vrai pour les cinq fichiers abîmés, qui n'ont que cette clé |
+| `damaged` | vrai pour les neuf fichiers abîmés (les cinq de la base, quatre de `limites/`), qui n'ont que cette clé, `encrypted` (vrai pour un chiffré abîmé : il ne doit jamais s'ouvrir comme en clair, même avec son mot de passe), `user` (ce mot de passe, null s'il n'est pas chiffré) et `structure_sound` |
 | `pages` | nombre de pages ; null pour le chiffré par certificat (qpdf ne le lit pas) |
-| `encryption` | null, ou `filter` (`Standard`, `Adobe.PubSec`) ; pour Standard : `revision` (R), `permissions` (P, entier signé de 32 bits), `user`, `owner` (mots de passe, `""` si aucun), `user_rights` (noms de `pikepdf.Permissions` vrais quand le fichier est ouvert avec le mot de passe utilisateur, triés) |
+| `encryption` | null, ou `filter` (`Standard`, `Adobe.PubSec`, `Inconnu`) ; pour Standard : `revision` (R), `permissions` (P, entier signé de 32 bits), `user`, `owner` (mots de passe, `""` si aucun), `user_rights` (noms de `pikepdf.Permissions` vrais quand le fichier est ouvert avec le mot de passe utilisateur, triés) |
 | `signatures` | champs `/FT /Sig` (arbre `/Fields` et `/Kids`) qui ont un `/V` |
 | `certification` | `/P` des `/TransformParams` de la référence `/DocMDP` de `/Perms /DocMDP` (2 s'il manque), null sans `/Perms /DocMDP` |
+| `locks` | les verrous des champs signature remplis : le `/Lock` du champ, puis chaque référence `/FieldMDP` de sa signature ; chacun `{action, fields}` (`/Action` sans sa barre, null s'il manque, paramètres compris ; les `/Fields` en chaînes, triés) |
 | `usage_rights` | `/Perms` a `/UR3` ou `/UR` |
 | `append_only` | bit 2 de `/AcroForm /SigFlags` |
 | `perms` | `/Perms` présent |
-| `structure_sound` | faux pour les fichiers au `startxref` faussé exprès (`p6/signe-xref-faux.pdf`, `p6/chiffre-xref-faux.pdf`) ; recoupé par qpdf, qui reconstruit la table des références de ces deux-là et d'eux seuls |
+| `structure_sound` | faux pour les fichiers au `startxref` faussé exprès (`p6/signe-xref-faux.pdf`, `p6/chiffre-xref-faux.pdf`) ; recoupé par qpdf, qui reconstruit la table des références de ces deux-là et d'eux seuls. Pour un abîmé : faux, sauf `corrompu-milieu` et les trois malformés de `limites/` dont la chaîne des références tient |
+
+Pour un filtre de chiffrement inconnu, tout est null sauf `damaged` et `encryption.filter`, comme pour le certificat.
 
 Pour le chiffré par certificat, tout est null sauf `damaged` et `encryption.filter`. Les faits propres à P6 (champs,
 verrous FieldMDP, révisions, sentinelles) sont dans `tools/make_corpus_p6.py` (`FACTS`), et les résultats attendus
@@ -87,6 +103,30 @@ et les `oracles/` (texte attendu). La sortie de PDF Tech 1.13.7 (`sorties-1137/`
 script ne refait) n'est pas reprise : son cas de P6 (`compresse-maximum-images-mixtes--metadata`, réécriture
 complète d'un fichier non signé à deux révisions, cas que couvre aussi `historique.pdf`) est retiré ; `p6/plan.json`
 a 74 cas, les 75 du prototype moins celui-là, identiques et dans le même ordre.
+
+## Les limites (`limites/`) : ce que la relecture adverse a trouvé sans preuve
+
+11 fichiers (`limites/MANIFEST.tsv`), chacun porteur d'une seule particularité, relue sur le fichier avant que rien
+ne soit écrit. Mesurés sous Android (API 34) avec le moteur d'avant leurs correctifs, ils en montraient chacun un
+défaut, ou prouvaient une branche jamais vue :
+
+| Fichier | Particularité | Avant correctif |
+|---|---|---|
+| `chiffre-aesv2-sans-longueur` | R4 AES-128 sans `/Length` (conforme) | mot de passe utilisateur non retrouvé par le propriétaire |
+| `chiffre-impression-fidele-seule` | R6, bit 12 sans le bit 3 | impression fidèle accordée sans impression |
+| `chiffre-filtre-inconnu` | `/Filter /Inconnu` | refus juste (`UnknownEncryption`), branche jamais vue |
+| `chiffre-r6-meme-mot-de-passe` | R6, utilisateur = propriétaire | juste, branche jamais vue |
+| `chiffre-r6-id-vide` | R6, `/ID []` | `IndexOutOfBoundsException` à l'ouverture par le propriétaire |
+| `droits-usage-ur` | `/Perms /UR` (la clé d'avant `/UR3`) | juste, branche jamais vue |
+| `verrous-multiples` | `/Lock` d'action inconnue, deux références FieldMDP | la seconde FieldMDP perdue |
+| `champ-kids-pas-un-tableau` | `/Kids 1` | `ClassCastException` |
+| `champ-son-propre-parent` | un champ sans `/FT` qui est son propre `/Parent` | `StackOverflowError` |
+| `tableaux-imbriques` | 60 000 tableaux imbriqués | `StackOverflowError` |
+| `chiffre-xref-flux-tronque` | R6, table des références en flux, 40 derniers octets ôtés | ouvert **comme en clair**, quel que soit le mot de passe |
+
+Base en reportlab (Helvetica, non embarquée), modifiée par pikepdf, pyHanko ou des octets écrits par le script.
+Écarté après essai : un RC4 dont `/Length` est hors de 40 à 128 (0, 8, 256, en R3 comme en R4) n'est pas abîmé, qpdf
+l'ouvre avec ses deux mots de passe.
 
 ## Corpus de P6 (`p6/`) : enregistrer sans rien casser
 

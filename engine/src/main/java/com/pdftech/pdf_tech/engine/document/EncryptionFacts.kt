@@ -1,6 +1,7 @@
 package com.pdftech.pdf_tech.engine.document
 
 import com.pdftech.pdf_tech.engine.contract.Password
+import com.tom_roush.pdfbox.cos.COSName
 import com.tom_roush.pdfbox.cos.COSString
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.encryption.PDEncryption
@@ -64,13 +65,19 @@ internal class EncryptionFacts(
 private class UserPassword(document: PDDocument, private val encryption: PDEncryption) {
     private val handler = StandardSecurityHandler()
     private val revision = encryption.revision
-    private val keyBytes = encryption.length / BITS_PER_BYTE
-    private val documentId: ByteArray =
-        (document.document.documentID?.getObject(0) as? COSString)?.bytes ?: ByteArray(0)
+    private val keyBytes = keyBytesOf(encryption)
 
-    /** Le mot de passe utilisateur, vérifié par PdfBox ; nul s'il ne peut être retrouvé. */
+    /** Le premier identifiant du document, comme le lit PdfBox pour ouvrir ; vide s'il n'y en a pas. */
+    private val documentId: ByteArray = document.document.documentID?.takeIf { it.size() > 0 }
+        ?.let { it.getObject(0) as? COSString }?.bytes ?: ByteArray(0)
+
+    /**
+     * Le mot de passe utilisateur, vérifié par PdfBox ; nul s'il ne peut être retrouvé. En R5 et R6, il est comparé
+     * tel quel, sans SASLprep (inaccessible dans PdfBox) : un mot de passe que SASLprep transformerait n'est pas
+     * retrouvé, et le document ne se rechiffre pas. Un refus de trop, jamais un mot de passe faux.
+     */
     fun recover(ownerPassword: String): String? {
-        val candidates = listOfNotNull(decryptedFromOwnerKey(ownerPassword), "", ownerPassword)
+        val candidates = (decryptedFromOwnerKey(ownerPassword) + listOf("", ownerPassword)).distinct()
         return candidates.firstOrNull { candidate ->
             handler.isUserPassword(
                 candidate,
@@ -87,32 +94,65 @@ private class UserPassword(document: PDDocument, private val encryption: PDEncry
 
     /**
      * R2 à R4 : `/O` est le mot de passe utilisateur complété par le remplissage normalisé, chiffré en RC4 d'une clé
-     * tirée du mot de passe propriétaire (ISO 32000-1, algorithme 7) ; déchiffré, puis débarrassé du remplissage.
-     * Ces révisions écrivent les mots de passe en ISO 8859-1, comme PdfBox les lit.
+     * tirée du mot de passe propriétaire (ISO 32000-1, algorithme 7) ; déchiffré, puis débarrassé du remplissage. Un
+     * mot de passe de 32 octets n'en a pas, et sa fin peut ressembler au début du remplissage : le bloc entier est
+     * aussi un candidat. Ces révisions écrivent les mots de passe en ISO 8859-1, comme PdfBox les lit.
      */
-    private fun decryptedFromOwnerKey(ownerPassword: String): String? {
-        if (revision > LAST_RC4_REVISION) return null
+    private fun decryptedFromOwnerKey(ownerPassword: String): List<String> {
+        if (revision > LAST_RC4_REVISION) return emptyList()
         val owner = ownerPassword.toByteArray(Charsets.ISO_8859_1)
         val padded = handler.getUserPassword(owner, encryption.ownerKey, revision, keyBytes)
-        return String(withoutPadding(padded), Charsets.ISO_8859_1)
+        return listOf(withoutPasswordPadding(padded), padded).map { String(it, Charsets.ISO_8859_1) }
     }
 
     private companion object {
-        const val BITS_PER_BYTE = 8
         const val LAST_RC4_REVISION = 4
-
-        /** Le remplissage des mots de passe de R2 à R4 (ISO 32000-1 §7.6.3.3, algorithme 2, étape a). */
-        val PADDING = intArrayOf(
-            0x28, 0xBF, 0x4E, 0x5E, 0x4E, 0x75, 0x8A, 0x41, 0x64, 0x00, 0x4E, 0x56, 0xFF, 0xFA, 0x01, 0x08,
-            0x2E, 0x2E, 0x00, 0xB6, 0xD0, 0x68, 0x3E, 0x80, 0x2F, 0x0C, 0xA9, 0xFE, 0x64, 0x53, 0x69, 0x7A,
-        ).map(Int::toByte).toByteArray()
-
-        /** Le plus court début de [padded] dont la suite est le début du remplissage. */
-        fun withoutPadding(padded: ByteArray): ByteArray {
-            val length = padded.indices.firstOrNull { start ->
-                (start until padded.size).all { padded[it] == PADDING[it - start] }
-            } ?: padded.size
-            return padded.copyOf(length)
-        }
     }
 }
+
+/**
+ * La longueur de clé, en octets, que prend PdfBox pour ouvrir [encryption] (bytecode de PdfBox-Android 2.0.27.0,
+ * `StandardSecurityHandler.prepareForDecryption`) : 5 en `/V 1` ; sinon `/Length`, 40 bits s'il manque ; en `/V 4`
+ * ou 5, la méthode du filtre `/StdCF` l'emporte (AES-128 ou AES-256), sauf un `/Length` écrit plus court. Mesuré :
+ * `/Length` seul ne suffit pas, un AES-128 sans `/Length` (`limites/chiffre-aesv2-sans-longueur`) ne rendait pas son
+ * mot de passe utilisateur.
+ */
+private fun keyBytesOf(encryption: PDEncryption): Int {
+    val declared = encryption.length / BITS_PER_BYTE
+    val method = encryption.stdCryptFilterDictionary?.cryptFilterMethod
+        ?.takeIf { encryption.version == CRYPT_FILTER_VERSION || encryption.version == AES_256_VERSION }
+    val aes = when (method) {
+        COSName.AESV2 -> AES_128_BYTES
+        COSName.AESV3 -> AES_256_BYTES
+        else -> null
+    }
+    return when {
+        encryption.version == RC4_40_VERSION -> RC4_40_BYTES
+        aes == null -> declared
+        encryption.cosObject.containsKey(COSName.LENGTH) -> minOf(aes, declared)
+        else -> aes
+    }
+}
+
+/**
+ * Le mot de passe que porte [padded], un bloc de R2 à R4 : son plus court début dont la suite est le début du
+ * remplissage normalisé (ISO 32000-1 §7.6.3.3, algorithme 2, étape a) ; [padded] entier si aucun.
+ */
+internal fun withoutPasswordPadding(padded: ByteArray): ByteArray {
+    val length = padded.indices.firstOrNull { start ->
+        padded.size - start <= PASSWORD_PADDING.size &&
+            (start until padded.size).all { padded[it] == PASSWORD_PADDING[it - start] }
+    } ?: padded.size
+    return padded.copyOf(length)
+}
+
+/** Les 32 octets du remplissage, tels que la norme les écrit. */
+private val PASSWORD_PADDING = "28BF4E5E4E758A4164004E56FFFA01082E2E00B6D0683E802F0CA9FE6453697A".hexToByteArray()
+
+private const val BITS_PER_BYTE = 8
+private const val RC4_40_VERSION = 1
+private const val CRYPT_FILTER_VERSION = 4
+private const val AES_256_VERSION = 5
+private const val RC4_40_BYTES = 5
+private const val AES_128_BYTES = 16
+private const val AES_256_BYTES = 32

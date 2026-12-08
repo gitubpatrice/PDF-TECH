@@ -40,7 +40,7 @@ internal class SignatureFacts(
     val signatures: Int,
     /** Le `P` de la certification (`/Perms /DocMDP`), 2 s'il n'est pas écrit ; nul sans certification. */
     val certification: Int?,
-    /** Les verrous des champs signés : leur `/Lock` et la transformation FieldMDP de leur signature. */
+    /** Les verrous des champs signés : leur `/Lock` et chaque transformation FieldMDP de leur signature. */
     val locks: List<FieldLock>,
     /** Droits d'usage d'Adobe (`/Perms /UR3` ou `/UR`) : la signature d'Adobe sur les fonctions de Reader. */
     val usageRights: Boolean,
@@ -74,32 +74,37 @@ internal class SignatureFacts(
             )
         }
 
-        /** Le `P` de la transformation DocMDP de la signature de certification ; 2 par défaut (tableau 254). */
+        /** Le `P` de la première transformation DocMDP de la signature de certification ; 2 par défaut (tableau 254). */
         private fun certificationLevel(signature: COSDictionary): Int =
-            transformParameters(signature, COSName.DOCMDP)?.getInt(COSName.P, DEFAULT_CERTIFICATION)
+            transformParameters(signature, COSName.DOCMDP).firstOrNull()?.getInt(COSName.P, DEFAULT_CERTIFICATION)
                 ?: DEFAULT_CERTIFICATION
 
+        /**
+         * Le `/Lock` du champ, puis chaque référence FieldMDP de sa signature : une signature peut en porter plusieurs
+         * (mesuré : `limites/verrous-multiples`, dont la seconde était perdue quand seule la première se lisait).
+         */
         private fun locksOf(field: PDSignatureField): List<FieldLock> {
             val signature = field.cosObject.getCOSDictionary(COSName.V)
-            return listOfNotNull(
-                field.cosObject.getCOSDictionary(LOCK)?.let(::lockOf),
-                signature?.let { transformParameters(it, FIELD_MDP) }?.let(::lockOf),
-            )
+            val fieldMdp = signature?.let { transformParameters(it, FIELD_MDP) }.orEmpty()
+            return listOfNotNull(field.cosObject.getCOSDictionary(LOCK)?.let(::lockOf)) + fieldMdp.map(::lockOf)
         }
 
-        /** Les paramètres de la première référence de [signature] dont la méthode est [method]. */
-        private fun transformParameters(signature: COSDictionary, method: COSName): COSDictionary? {
-            val references = signature.getCOSArray(COSName.REFERENCE) ?: return null
-            return (0 until references.size()).asSequence()
+        /** Les paramètres de chaque référence de [signature] dont la méthode est [method] ; nul où il n'y en a pas. */
+        private fun transformParameters(signature: COSDictionary, method: COSName): List<COSDictionary?> {
+            val references = signature.getCOSArray(COSName.REFERENCE) ?: return emptyList()
+            return (0 until references.size())
                 .mapNotNull { references.getObject(it) as? COSDictionary }
-                .firstOrNull { it.getCOSName(COSName.TRANSFORM_METHOD) == method }
-                ?.getCOSDictionary(COSName.TRANSFORM_PARAMS)
+                .filter { it.getCOSName(COSName.TRANSFORM_METHOD) == method }
+                .map { it.getCOSDictionary(COSName.TRANSFORM_PARAMS) }
         }
 
-        /** `/Action` et `/Fields` ; une action inconnue verrouille tout, plutôt que de laisser casser une signature. */
-        private fun lockOf(parameters: COSDictionary): FieldLock {
-            val fields = parameters.getCOSArray(COSName.FIELDS)?.let(::names).orEmpty()
-            return when (parameters.getCOSName(ACTION)) {
+        /**
+         * `/Action` et `/Fields` ; une action inconnue ou absente (paramètres compris) verrouille tout, plutôt que de
+         * laisser casser une signature.
+         */
+        private fun lockOf(parameters: COSDictionary?): FieldLock {
+            val fields = parameters?.getCOSArray(COSName.FIELDS)?.let(::names).orEmpty()
+            return when (parameters?.getCOSName(ACTION)) {
                 INCLUDE -> FieldLock.Include(fields)
                 EXCLUDE -> FieldLock.Exclude(fields)
                 else -> FieldLock.All

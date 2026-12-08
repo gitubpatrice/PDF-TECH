@@ -8,6 +8,7 @@ import java.io.EOFException
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
+import java.nio.channels.ClosedChannelException
 import kotlin.random.Random
 
 /**
@@ -23,8 +24,10 @@ class ChannelRandomAccessTest {
 
     private var checkpoints = 0
 
+    private fun file() = RandomAccessFile(File(tmp, "f.bin").apply { writeBytes(bytes) }, "r")
+
     private fun open(checkpoint: () -> Unit = { checkpoints++ }) =
-        ChannelRandomAccess(RandomAccessFile(File(tmp, "f.bin").apply { writeBytes(bytes) }, "r").channel, checkpoint)
+        ChannelRandomAccess(file().channel, ChannelReads(), checkpoint)
 
     @Test
     fun `byte by byte, then in pieces across the pages, the file's own bytes`() {
@@ -87,6 +90,19 @@ class ChannelRandomAccessTest {
         open { throw Stopped() }.use { input ->
             assertThrows<Stopped> { input.read() }
         }
+    }
+
+    @Test
+    fun `a descriptor that fails is an InputReadException, kept even when the reader catches it`() {
+        val reads = ChannelReads()
+        val file = file()
+        val input = ChannelRandomAccess(file.channel, reads) {}
+        file.close() // un support retiré : le descripteur ne se lit plus
+
+        val thrown = assertThrows<InputReadException> { input.read() }
+
+        assertThat(thrown).hasCauseThat().isInstanceOf(ClosedChannelException::class.java)
+        assertThat(reads.failure).isSameInstanceAs(thrown)
     }
 
     private class Stopped : RuntimeException()

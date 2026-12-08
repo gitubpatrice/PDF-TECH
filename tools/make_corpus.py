@@ -60,12 +60,7 @@ from reportlab.pdfgen import canvas  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # -I retire le dossier du script du chemin d'import
 import check_corpus_fonts  # noqa: E402
-
-# Mots de passe du corpus (données d'essai, publiques par nature).
-USER_PW = "motdepasse"
-OWNER_PW = "proprietaire"
-NON_ASCII_PW = "été€2026"
-PASSWORDS = ("", USER_PW, NON_ASCII_PW, OWNER_PW)  # ceux qu'essaie la garde des polices
+from corpus_passwords import NON_ASCII_PW, OWNER_PW, PASSWORDS, USER_PW  # noqa: E402, F401 - repris par p6 et limites
 
 FONT = Path(__file__).resolve().parent / "fonts" / "LiberationSans-Regular.ttf"
 FONT_FAMILY = "Corpus Liberation Sans"  # nom qu'aucune police installée ne porte : rien ne peut s'y substituer
@@ -153,17 +148,20 @@ class Declared:
 
 @dataclass(frozen=True)
 class Known:
-    """Ce que seul le générateur sait d'un fichier, et que FACTS.json recopie : son abîme, ses mots de passe, si sa
-    structure est saine (un startxref faussé exprès). Tout le reste y est relu sur le fichier."""
+    """Ce que seul le générateur sait d'un fichier, et que FACTS.json recopie : son abîme (et s'il vient d'un fichier
+    chiffré), ses mots de passe, si sa structure est saine (un startxref faussé exprès). Tout le reste y est relu sur
+    le fichier."""
 
     damaged: bool = False
+    encrypted: bool = False  # abîmé tiré d'un fichier chiffré : il ne doit jamais s'ouvrir comme s'il ne l'était pas
     user: str | None = None
     owner: str | None = None
     structure_sound: bool = True
 
 
 KNOWN = {
-    **{name: Known(damaged=True) for name, _, _ in DAMAGES},
+    # Seuls les 2 Kio de zéros au milieu laissent la chaîne des références intacte.
+    **{name: Known(damaged=True, structure_sound=damage == "corrupted_middle") for name, damage, _ in DAMAGES},
     **{spec.name: Known(user=spec.user, owner=OWNER_PW) for spec in ENCRYPTED},
 }
 
@@ -600,30 +598,35 @@ def qpdf_opens(raw: bytes, password: str) -> bool:
 
 # --- FACTS.json : les faits de chaque fichier, relus par qpdf -------------------------------------------------------
 #
-# Partagé avec make_corpus_p6.py, qui le réécrit avec ses fichiers. Clés (corpus/README.md) : damaged, pages,
-# encryption (filter, revision, permissions, user, owner, user_rights), signatures, certification, usage_rights,
-# append_only, perms, structure_sound. Seuls damaged, user, owner et structure_sound viennent du générateur
-# (`Known`) ; structure_sound est recoupé par qpdf (reconstruction de la table des références à l'ouverture).
+# Partagé avec make_corpus_p6.py et make_corpus_limites.py, qui le réécrivent avec leurs fichiers. Clés
+# (corpus/README.md) : damaged (et encrypted pour un abîmé), pages, encryption (filter, revision, permissions, user,
+# owner, user_rights), signatures, certification, locks, usage_rights, append_only, perms, structure_sound. Seuls
+# damaged, encrypted, user, owner et structure_sound viennent du générateur (`Known`) ; structure_sound est recoupé
+# par qpdf (reconstruction de la table des références à l'ouverture).
 
 FACTS_ABOUT = ("Faits de chaque PDF du corpus, attentes des tests du moteur : relus par qpdf (pikepdf) sur le fichier "
                "produit, sauf damaged, user, owner et structure_sound, que seul le générateur connaît "
-               "(tools/make_corpus.py, tools/make_corpus_p6.py) ; clés : corpus/README.md")
-LATER_KEYS = ("signatures", "certification", "usage_rights", "append_only", "perms", "structure_sound")
+               "(tools/make_corpus.py, tools/make_corpus_p6.py, tools/make_corpus_limites.py) ; clés : "
+               "corpus/README.md")
+LATER_KEYS = ("signatures", "certification", "locks", "usage_rights", "append_only", "perms", "structure_sound")
 
 
 def read_facts(path: Path, known: Known) -> tuple[dict, list[str]]:
     """Les faits d'un fichier tels que qpdf les lit, et les écarts vus en le lisant (mot de passe refusé, structure
     que qpdf reconstruit alors que le générateur la dit saine, ou l'inverse)."""
     if known.damaged:
-        return {"damaged": True}, []
+        return {"damaged": True, "encrypted": known.encrypted, "user": known.user,
+                "structure_sound": known.structure_sound}, []
     raw = path.read_bytes()
     try:
         pdf = pikepdf.open(io.BytesIO(raw), password=known.user or "")
     except Exception:  # noqa: BLE001 - relancée plus bas, sauf pour le chiffrement par certificat
-        # qpdf ne connaît pas le chiffrement par certificat : seul son filtre se lit, par pyHanko, sans clé.
-        reader = PdfFileReader(io.BytesIO(raw), strict=False)
-        encrypt_filter = str(reader.encrypt_dict["/Filter"])[1:] if reader.encrypted else None
-        if encrypt_filter != "Adobe.PubSec":
+        # qpdf ne connaît que le chiffrement standard : d'un autre (certificat, filtre inconnu), seul le filtre se
+        # lit, par pyHanko, sans clé.
+        # `encrypt_dict` et non `encrypted`, qui instancie le gestionnaire et lève sur un filtre inconnu.
+        encrypt = PdfFileReader(io.BytesIO(raw), strict=False).encrypt_dict
+        encrypt_filter = str(encrypt["/Filter"])[1:] if encrypt is not None else None
+        if encrypt_filter in (None, "Standard"):
             raise
         return {"damaged": False, "pages": None, "encryption": {"filter": encrypt_filter},
                 **dict.fromkeys(LATER_KEYS)}, []
@@ -637,6 +640,8 @@ def read_facts(path: Path, known: Known) -> tuple[dict, list[str]]:
             "encryption": standard_encryption(pdf, raw, known, problems) if pdf.is_encrypted else None,
             "signatures": sum(1 for kind, node in terminal_fields(pdf) if kind == pikepdf.Name.Sig and "/V" in node),
             "certification": certification(perms),
+            "locks": [lock for kind, node in terminal_fields(pdf) if kind == pikepdf.Name.Sig and "/V" in node
+                      for lock in locks_of(node)],
             "usage_rights": perms is not None and ("/UR3" in perms or "/UR" in perms),
             "append_only": acroform is not None and bool(int(acroform.get("/SigFlags", 0)) & 2),
             "perms": perms is not None,
@@ -706,6 +711,22 @@ def certification(perms: pikepdf.Dictionary | None) -> int | None:
             params = reference.get("/TransformParams")
             return int(params.get("/P", 2)) if params is not None else 2
     return 2
+
+
+def locks_of(field: pikepdf.Dictionary) -> list[dict]:
+    """Les verrous d'un champ signature rempli : son /Lock, puis chaque référence FieldMDP de sa signature ; chacun en
+    {action, fields} (/Action sans sa barre, null s'il manque, /TransformParams compris ; /Fields, les chaînes seules,
+    triées)."""
+    params = [field.Lock] if "/Lock" in field else []
+    signature = field.V
+    if isinstance(signature, pikepdf.Dictionary):
+        params += [reference.get("/TransformParams", pikepdf.Dictionary())
+                   for reference in signature.get("/Reference", [])
+                   if isinstance(reference, pikepdf.Dictionary)
+                   and reference.get("/TransformMethod") == pikepdf.Name.FieldMDP]
+    return [{"action": str(p.Action)[1:] if "/Action" in p else None,
+             "fields": sorted(str(name) for name in p.get("/Fields", []) if isinstance(name, pikepdf.String))}
+            for p in params]
 
 
 def corpus_facts(root: Path, scope: list[str], known: Callable[[str], Known]) -> tuple[dict[str, dict], list[str]]:

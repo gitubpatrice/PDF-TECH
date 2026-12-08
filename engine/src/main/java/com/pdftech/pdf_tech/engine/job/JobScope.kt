@@ -29,7 +29,9 @@ internal interface JobScope {
 
 /**
  * La tâche est annulée. N'hérite pas d'`IOException`, que PdfBox rattrape ; si une bibliothèque l'avale quand même, le
- * drapeau reste levé, et le prochain [JobScope.checkpoint] la relance. Seul `service` la rattrape (R-22).
+ * drapeau reste levé, et le prochain [JobScope.checkpoint] la relance. Seul `service` la rattrape pour en faire un
+ * résultat (R-22) ; le filet de l'ouverture des PDF l'avale avec les erreurs d'un fichier mal formé, et rappelle
+ * [JobScope.checkpoint] pour la relancer (`document/DocumentOpener.kt`).
  */
 internal class JobCancelledException : RuntimeException()
 

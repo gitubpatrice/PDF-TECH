@@ -2,12 +2,12 @@ package com.pdftech.pdf_tech.engine.document
 
 import com.pdftech.pdf_tech.engine.contract.Password
 import com.pdftech.pdf_tech.engine.contract.Refusal
-import com.tom_roush.pdfbox.io.MemoryUsageSetting
 import com.tom_roush.pdfbox.io.RandomAccessRead
 import com.tom_roush.pdfbox.io.ScratchFile
 import com.tom_roush.pdfbox.pdfparser.PDFParser
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.encryption.InvalidPasswordException
+import java.io.Closeable
 import java.io.IOException
 import java.nio.channels.FileChannel
 
@@ -40,107 +40,159 @@ internal class OpenedDocument(
  * PdfBox-Android 2.0.27.0 — le gestionnaire de clé publique lève une `IOException` à ses premières instructions sur
  * une ouverture par mot de passe, sans toucher à BouncyCastle ni aux fournisseurs de cryptographie.
  *
- * Un document dont les faits ne se lisent pas est refusé comme illisible : sans eux, aucune garde ne peut juger ce
- * qu'un outil lui ferait. Une erreur de lecture du descripteur donne le même refus.
+ * Tout fichier donne un document ou un refus (R-11) : un document dont les faits ne se lisent pas est refusé comme
+ * illisible, car sans eux aucune garde ne peut juger ce qu'un outil lui ferait. Une erreur du descripteur n'est pas un
+ * refus (§7) : elle sort d'ici en [InputReadException].
  */
 internal object DocumentOpener {
     private const val STANDARD = "Standard"
     private const val PUBLIC_KEY = "Adobe.PubSec"
 
+    /** Les révisions du gestionnaire standard qui passent le mot de passe par SASLprep (ISO 32000-2 §7.6.4.3.3). */
+    private const val SASLPREP_REVISION = 5
+
     /**
      * Ouvre le PDF de [channel], qui appartient dès lors à l'ouverture : il est fermé ici sur tout chemin, sauf celui
      * du document ouvert, qui le fermera. [checkpoint] est appelé à chaque page lue, pour que l'ouverture d'un gros
-     * fichier s'annule (§3) : ce qu'il lève sort d'ici, tout étant fermé.
+     * fichier s'annule (§3), et une fois encore à la fin : il doit lever tant que la tâche est annulée
+     * ([com.pdftech.pdf_tech.engine.job.JobScope.checkpoint]), car PdfBox ou le filet de [orIfMalformed] ont pu
+     * avaler sa première exception. Ce qu'il lève sort d'ici, tout étant fermé.
      *
-     * @throws IOException le descripteur ou le dossier de [memory] ne s'emploient pas : rien du document.
+     * @throws InputReadException le descripteur ne s'est pas lu, quoi que PdfBox en ait fait.
+     * @throws IOException le descripteur ne donne pas sa taille, ou le dossier de [memory] ne s'emploie pas.
      */
-    fun open(channel: FileChannel, password: Password?, memory: MemoryUsageSetting, checkpoint: () -> Unit): Opening {
+    fun open(channel: FileChannel, password: Password?, memory: PdfMemory, checkpoint: () -> Unit): Opening {
+        val reads = ChannelReads()
         var scratch: ScratchFile? = null
         var document: PDDocument? = null
         var opening: Opening? = null
         try {
-            val source = ChannelRandomAccess(channel, checkpoint)
-            val streams = ScratchFile(memory).also { scratch = it }
+            val source = ChannelRandomAccess(channel, reads, checkpoint)
+            val streams = ScratchFile(memory.setting).also { scratch = it }
             val parser = FilterRecordingParser(source, password?.text.orEmpty(), streams)
-            opening = when (val refusal = parse(parser, password)) {
+            val result = when (val refusal = parse(parser, password)) {
                 null -> {
                     val parsed = parser.pdDocument.also { document = it }
-                    when (val facts = factsOf(parsed, password, channel, checkpoint)) {
+                    when (val facts = factsOf(parsed, password, ChannelBytes(channel, reads, checkpoint))) {
                         null -> Opening.Refused(Refusal.Unreadable)
                         else -> Opening.Opened(OpenedDocument(parsed, facts, channel, streams))
                     }
                 }
                 else -> Opening.Refused(refusal)
             }
-            return opening
+            checkpoint()
+            reads.failure?.let { throw it }
+            opening = result
+            return result
         } finally {
             if (opening !is Opening.Opened) closeTogether(document, channel, scratch)
         }
     }
 
     /** Analyse le fichier ; nul s'il s'ouvre, sinon le motif du refus. */
-    private fun parse(parser: FilterRecordingParser, password: Password?): Refusal? = try {
-        parser.parse()
-        null
-    } catch (expected: InvalidPasswordException) {
-        if (password == null) Refusal.PasswordRequired else Refusal.WrongPassword
-    } catch (expected: IOException) {
-        // Le gestionnaire de chiffrement que demande le fichier dit pourquoi.
-        when (parser.filter) {
-            null, STANDARD -> Refusal.Unreadable
+    private fun parse(parser: FilterRecordingParser, password: Password?): Refusal? =
+        orIfMalformed(Refusal.Unreadable) {
+            try {
+                parser.parse()
+                null
+            } catch (expected: InvalidPasswordException) {
+                if (password == null) Refusal.PasswordRequired else Refusal.WrongPassword
+            } catch (failure: IOException) {
+                refusalOf(parser.filter, parser.revision, passwordGiven = password != null, failure.cause)
+            }
+        }
+
+    /**
+     * Le motif d'une analyse qui a levé une `IOException` de cause [cause] : le gestionnaire de chiffrement que demande
+     * le fichier, [filter] (nul s'il n'en demande pas, ou s'il ne se lit pas), de révision [revision], le dit.
+     *
+     * Révision 5 et au-delà, PdfBox passe le mot de passe donné par SASLprep, qui refuse certains caractères (de
+     * contrôle, par exemple) par une `IllegalArgumentException`, enveloppée dans l'`IOException` de l'ouverture
+     * (bytecode de PdfBox-Android 2.0.27.0, `COSParser.prepareDecryption`). Un producteur conforme applique SASLprep à
+     * ses mots de passe : celui-là n'est donc pas celui du fichier. Un fichier mal formé dont la clé lèverait la même
+     * exception donnerait le même motif : un mot de passe redemandé, jamais un document ouvert. Avant la révision 5,
+     * PdfBox n'applique pas SASLprep : la même cause y est un fichier illisible.
+     */
+    internal fun refusalOf(filter: String?, revision: Int, passwordGiven: Boolean, cause: Throwable?): Refusal =
+        when (filter) {
+            null -> Refusal.Unreadable
+            STANDARD -> {
+                val refusedBySaslPrep = passwordGiven && revision >= SASLPREP_REVISION &&
+                    cause is IllegalArgumentException
+                if (refusedBySaslPrep) Refusal.WrongPassword else Refusal.Unreadable
+            }
             PUBLIC_KEY -> Refusal.CertificateEncryption
             else -> Refusal.UnknownEncryption
         }
-    }
 
-    /** Les faits de [document], relus dans [channel] pour la structure ; nul si une partie ne s'en lit pas. */
-    private fun factsOf(
-        document: PDDocument,
-        password: Password?,
-        channel: FileChannel,
-        checkpoint: () -> Unit,
-    ): DocumentFacts? = try {
-        DocumentFacts.read(document, password, ChannelBytes(channel, checkpoint))
-    } catch (expected: IOException) {
-        null
+    /** Les faits de [document], dont les octets sont [bytes] ; nul si une partie ne s'en lit pas. */
+    private fun factsOf(document: PDDocument, password: Password?, bytes: ByteSource): DocumentFacts? =
+        orIfMalformed(null) {
+            try {
+                DocumentFacts.read(document, password, bytes)
+            } catch (expected: IOException) {
+                null
+            }
+        }
+
+    /**
+     * [read], ou [malformed] si PdfBox s'est arrêté sur un fichier mal formé sans le dire par une `IOException`.
+     * Mesurés sur le corpus `limites/` (API 34) : `ClassCastException` (des `/Kids` qui ne sont pas un tableau),
+     * `IndexOutOfBoundsException` (un `/ID` vide), et `StackOverflowError` (un champ qui est son propre parent, des
+     * tableaux emboîtés par dizaines de milliers). Une entrée de la liste fermée de R-22.
+     *
+     * L'exception du `checkpoint` de [open], qui n'hérite pas d'`IOException`, est avalée ici aussi : [open] rappelle
+     * ce `checkpoint` à sa fin, qui la relève.
+     */
+    // TooGenericExceptionCaught : le filet lui-même ; PdfBox ne dit pas quelles exceptions d'exécution il lève.
+    @Suppress("TooGenericExceptionCaught")
+    private inline fun <T> orIfMalformed(malformed: T, read: () -> T): T = try {
+        read()
+    } catch (expected: RuntimeException) {
+        malformed
+    } catch (expected: StackOverflowError) {
+        malformed
     }
 }
 
 /**
- * Le document (s'il y en a un), le descripteur, puis la mémoire de travail (s'il y en a une), chacun fermé même si
- * le précédent lève. Fermer deux fois ne fait rien : PdfBox ferme déjà sa source et sa mémoire avec son document.
+ * Ferme [resources] dans l'ordre, chacune même si une précédente a échoué, sans lever : ce sont des ressources de
+ * lecture, dont la fermeture n'a rien à rendre, et son erreur masquerait celle qui fait fermer. Fermer deux fois ne
+ * fait rien : PdfBox ferme déjà sa source et sa mémoire avec son document.
  */
-private fun closeTogether(document: PDDocument?, channel: FileChannel, scratch: ScratchFile?) {
-    try {
-        document?.close()
-    } finally {
+internal fun closeTogether(vararg resources: Closeable?) {
+    for (resource in resources) {
         try {
-            channel.close()
-        } finally {
-            scratch?.close()
+            resource?.close()
+        } catch (ignored: IOException) {
+            // Rien à rendre : voir plus haut.
         }
     }
 }
 
 /**
- * Le parseur de PdfBox, qui garde le nom du gestionnaire de chiffrement que demande le fichier quand l'ouverture
- * échoue : `PDFParser.parse` ferme et oublie son document sur toute exception, et avec lui le dictionnaire de
- * chiffrement que lit `getEncryption`, lu ici avant, dans la même analyse. Read Files Tech, même fichier (D-016).
+ * Le parseur de PdfBox, qui garde le gestionnaire de chiffrement que demande le fichier (son nom et sa révision) quand
+ * l'ouverture échoue : `PDFParser.parse` ferme et oublie son document sur toute exception, et avec lui le dictionnaire
+ * de chiffrement que lit `getEncryption`, lu ici avant, dans la même analyse. Read Files Tech, même fichier (D-016).
  */
 private class FilterRecordingParser(source: RandomAccessRead, password: String, scratch: ScratchFile) :
     PDFParser(source, password, scratch) {
     var filter: String? = null
+        private set
+    var revision: Int = 0
         private set
 
     override fun initialParse() {
         try {
             super.initialParse()
         } catch (e: IOException) {
-            filter = try {
-                encryption?.filter
+            val recorded = try {
+                encryption
             } catch (expected: IOException) {
                 null
             }
+            filter = recorded?.filter
+            revision = recorded?.revision ?: 0
             throw e
         }
     }

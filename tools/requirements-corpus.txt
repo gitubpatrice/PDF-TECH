@@ -1,4 +1,5 @@
-# Environnement des générateurs du corpus (tools/make_corpus.py, tools/make_corpus_p6.py, tools/check_corpus_fonts.py).
+# Environnement des générateurs du corpus (tools/make_corpus.py, tools/make_corpus_p6.py, tools/make_corpus_limites.py)
+# et de sa garde des polices (tools/check_corpus_fonts.py, qui a aussi le sien, réduit : requirements-font-guard.txt).
 # Versions exactes relevées le 2026-12-08 dans l'environnement qui a produit corpus/ (Python 3.14.6, Windows) :
 # les racines, puis toutes leurs dépendances. Edge headless (Chromium) n'est pas un paquet Python : sa version est
 # dans corpus/README.md.
@@ -6,9 +7,11 @@
 # Recréer, HORS du dépôt (son .gitignore n'exclut pas un environnement virtuel) :
 #   python -m venv ../pdf_tech_corpus_venv
 #   ../pdf_tech_corpus_venv/Scripts/python.exe -m pip install -r tools/requirements-corpus.txt
-# Puis, depuis la racine du dépôt (le corpus se régénère en entier : effacer d'abord corpus/*.pdf et corpus/p6/) :
+# Puis, depuis la racine du dépôt (le corpus se régénère en entier : effacer d'abord corpus/*.pdf, corpus/p6/ et
+# corpus/limites/ ; les trois, dans cet ordre) :
 #   ../pdf_tech_corpus_venv/Scripts/python.exe -I -X utf8 tools/make_corpus.py corpus "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe"
 #   ../pdf_tech_corpus_venv/Scripts/python.exe -I -X utf8 tools/make_corpus_p6.py corpus corpus/p6
+#   ../pdf_tech_corpus_venv/Scripts/python.exe -I -X utf8 tools/make_corpus_limites.py corpus
 
 # Racines
 pikepdf==10.18.3                # qpdf 12.4.2 embarqué : chiffrement, flux d'objets, annotations, relecture des faits
@@ -18,6 +21,7 @@ pyHanko==0.38.2                 # signatures, révisions incrémentales, chiffre
 pyhanko-certvalidator==0.33.0   # chemin de confiance des signatures de p6, sans réseau
 cryptography==51.0.1            # clés et certificats jetables
 asn1crypto==1.5.1               # certificats passés à pyHanko
+fonttools==4.68.0               # la version des polices embarquées (garde des polices)
 
 # Dépendances des racines
 aiohappyeyeballs==2.7.1

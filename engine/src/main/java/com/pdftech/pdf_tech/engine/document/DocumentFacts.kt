@@ -2,6 +2,7 @@ package com.pdftech.pdf_tech.engine.document
 
 import com.pdftech.pdf_tech.engine.contract.Password
 import com.tom_roush.pdfbox.pdmodel.PDDocument
+import java.io.IOException
 
 /**
  * Les faits d'un document ouvert (R-15), lus une fois, à l'ouverture, et nulle part ailleurs : hors de `document`,
@@ -20,13 +21,24 @@ internal class DocumentFacts(
         /**
          * Les faits de [document], ouvert avec [password], dont les octets sont [bytes].
          *
-         * @throws java.io.IOException une partie du document ne se lit pas.
+         * @throws IOException une partie du document ne se lit pas, ou il a été réparé et ses octets nomment un
+         *   chiffrement que l'ouverture n'a pas appliqué.
          */
-        fun read(document: PDDocument, password: Password?, bytes: ByteSource): DocumentFacts = DocumentFacts(
-            pages = document.numberOfPages,
-            encryption = EncryptionFacts.read(document, password),
-            signatures = SignatureFacts.read(document),
-            structureSound = StructureCheck.isSound(bytes),
-        )
+        fun read(document: PDDocument, password: Password?, bytes: ByteSource): DocumentFacts {
+            val structureSound = StructureCheck.isSound(bytes)
+            val encryption = EncryptionFacts.read(document, password)
+            // Mesuré (corpus `limites/chiffre-xref-flux-tronque`, API 34) : la réparation de PdfBox ne reprend pas le
+            // `/Encrypt` d'un flux de références croisées, et le document chiffré s'ouvrait comme en clair, quel que
+            // soit le mot de passe.
+            if (encryption == null && !structureSound && StructureCheck.namesEncryption(bytes)) {
+                throw IOException("réparé, il nomme un chiffrement que l'ouverture n'a pas appliqué")
+            }
+            return DocumentFacts(
+                pages = document.numberOfPages,
+                encryption = encryption,
+                signatures = SignatureFacts.read(document),
+                structureSound = structureSound,
+            )
+        }
     }
 }

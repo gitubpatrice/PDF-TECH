@@ -66,6 +66,36 @@ internal object StructureCheck {
         }
     }
 
+    /**
+     * Le nom `/Encrypt` paraît dans les octets de [source] : entier, suivi d'un blanc, d'un délimiteur ou de la fin.
+     * Une lecture des octets, pas de la syntaxe : le nom compte aussi dans une chaîne ou un flux non compressé, et une
+     * écriture en `#xx` lui échappe (aucun producteur n'en écrit pour ce nom). C'est le doute de [DocumentFacts] sur
+     * un fichier que PdfBox a réparé, où un refus de trop vaut mieux qu'un document chiffré lu en clair.
+     *
+     * @throws java.io.IOException les octets de [source] ne se lisent pas.
+     */
+    fun namesEncryption(source: ByteSource): Boolean {
+        var start = 0L
+        while (start < source.length) {
+            val window = source.read(start, minOf(WINDOW_BYTES, source.length - start).toInt())
+            val atEnd = start + window.size == source.length
+            if (containsEncrypt(window, atEnd)) return true
+            if (atEnd) return false
+            // La fenêtre suivante reprend le nom qu'a coupé celle-ci, et l'octet qui le suit.
+            start += window.size - ENCRYPT.size
+        }
+        return false
+    }
+
+    private fun containsEncrypt(window: ByteArray, atEnd: Boolean): Boolean =
+        (0..window.size - ENCRYPT.size).any { start ->
+            ENCRYPT.indices.all { window[start + it] == ENCRYPT[it] } && endsName(window, start + ENCRYPT.size, atEnd)
+        }
+
+    /** L'octet en [at] termine un nom ; la fin de [window] le termine si c'est celle du fichier. */
+    private fun endsName(window: ByteArray, at: Int, atEnd: Boolean): Boolean =
+        if (at == window.size) atEnd else PdfScanner.endsName(window[at].toInt() and BYTE_MASK)
+
     private fun lastIndexOf(haystack: ByteArray, needle: ByteArray): Int =
         (haystack.size - needle.size downTo 0).firstOrNull { start ->
             needle.indices.all { haystack[start + it] == needle[it] }
@@ -78,6 +108,7 @@ internal object StructureCheck {
     private const val MAX_SECTIONS = 10_000
 
     private val STARTXREF = "startxref".toByteArray(Charsets.US_ASCII)
+    private val ENCRYPT = "/Encrypt".toByteArray(Charsets.US_ASCII)
     private const val TYPE = "Type"
     private const val XREF = "XRef"
     private const val PREV = "Prev"
@@ -101,17 +132,25 @@ internal interface ByteSource {
 
 /**
  * Les octets du fichier ouvert, en lectures positionnelles comme [ChannelRandomAccess] : la position du descripteur
- * n'est pas touchée. [checkpoint] avant chaque lecture : un long contrôle s'annule (§3).
+ * n'est pas touchée, et chaque lecture passe par [reads]. [checkpoint] avant chaque lecture : un long contrôle s'annule
+ * (§3).
  */
-internal class ChannelBytes(private val channel: FileChannel, private val checkpoint: () -> Unit) : ByteSource {
-    override val length: Long = channel.size()
+internal class ChannelBytes(
+    private val channel: FileChannel,
+    private val reads: ChannelReads,
+    private val checkpoint: () -> Unit,
+) : ByteSource {
+    override val length: Long = reads.of { channel.size() }
 
-    /** @throws EOFException le fichier a raccourci depuis son ouverture. */
+    /**
+     * @throws EOFException le fichier a raccourci depuis son ouverture : ses octets, pas le descripteur.
+     * @throws InputReadException le descripteur ne s'est pas lu.
+     */
     override fun read(offset: Long, size: Int): ByteArray {
         checkpoint()
         val buffer = ByteBuffer.allocate(size)
         while (buffer.hasRemaining()) {
-            if (channel.read(buffer, offset + buffer.position()) < 0) {
+            if (reads.of { channel.read(buffer, offset + buffer.position()) } < 0) {
                 throw EOFException("$size octets demandés en $offset, ${buffer.remaining()} manquent")
             }
         }
@@ -283,21 +322,27 @@ internal class PdfScanner(private val source: ByteSource, private var position: 
         return PdfValue.Other
     }
 
-    private companion object {
-        const val END = -1
-        const val BYTE_MASK = 0xFF
-        const val LF = 0x0A
-        const val CR = 0x0D
-        const val DECIMAL = 10
-        const val MAX_DIGITS = 18
-        const val MAX_DEPTH = 64
-        const val WINDOW_BYTES = 64L * 1024
-        val DIGITS = '0'.code..'9'.code
+    internal companion object {
+        private const val END = -1
+        private const val LF = 0x0A
+        private const val CR = 0x0D
+        private const val DECIMAL = 10
+        private const val MAX_DIGITS = 18
+        private const val MAX_DEPTH = 64
+        private val DIGITS = '0'.code..'9'.code
 
         /** ISO 32000-1 tableau 1. */
-        val WHITESPACE = setOf(0x00, 0x09, 0x0A, 0x0C, 0x0D, 0x20)
+        private val WHITESPACE = setOf(0x00, 0x09, 0x0A, 0x0C, 0x0D, 0x20)
 
         /** ISO 32000-1 tableau 2. */
-        val DELIMITERS = "()<>[]{}/%".map { it.code }.toSet()
+        private val DELIMITERS = "()<>[]{}/%".map { it.code }.toSet()
+
+        /** [byte] termine un nom (ISO 32000-1 §7.3.5) : un blanc ou un délimiteur. */
+        fun endsName(byte: Int): Boolean = byte in WHITESPACE || byte in DELIMITERS
     }
 }
+
+/** Ce que lisent d'un coup [PdfScanner] et [StructureCheck.namesEncryption]. */
+private const val WINDOW_BYTES = 64L * 1024
+
+private const val BYTE_MASK = 0xFF

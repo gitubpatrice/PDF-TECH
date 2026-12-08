@@ -44,12 +44,22 @@ class RightsTest {
     }
 
     @Test
-    fun `rewriting each right one by one keeps every combination`() {
+    fun `faithful printing needs printing, as qpdf reads it`() {
+        // -8 : `limites/chiffre-impression-fidele-seule`, bits 1 à 3 baissés, le bit 12 levé ; qpdf n'y lit pas
+        // l'impression fidèle.
+        for (revision in 3..6) {
+            assertThat(Rights.of(-8, revision).granted).isEqualTo(Rights.ALL.granted - PRINT - PRINT_HIGHRES)
+        }
+    }
+
+    @Test
+    fun `rewriting each right one by one keeps every combination that can be read`() {
         val all = Right.entries
         for (mask in 0 until (1 shl all.size)) {
             val rights = Rights(all.filterIndexed { index, _ -> mask and (1 shl index) != 0 }.toSet())
+            val readable = if (PRINT in rights.granted) rights else Rights(rights.granted - PRINT_HIGHRES)
 
-            assertThat(Rights.of(rights.toAccessPermission().permissionBytes, 6)).isEqualTo(rights)
+            assertThat(Rights.of(rights.toAccessPermission().permissionBytes, 6)).isEqualTo(readable)
         }
     }
 }

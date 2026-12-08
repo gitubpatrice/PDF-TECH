@@ -1,0 +1,14 @@
+# Environnement de la garde des polices du corpus (tools/check_corpus_fonts.py, D-054), seul : c'est ce qu'installe
+# le job « corpus » de la CI. Les générateurs du corpus ont le leur, plus large (tools/requirements-corpus.txt), qui
+# contient celui-ci aux mêmes versions. Versions exactes relevées le 2026-12-08 (Python 3.14.6, Windows).
+#
+# Sans --require-hashes, comme les autres dépôts du portefeuille : PyPI ne laisse pas remplacer une version publiée.
+
+# Racines
+pikepdf==10.18.3    # qpdf 12.4.2 embarqué : la relecture de chaque objet, flux d'objets et fichiers chiffrés compris
+fonttools==4.68.0   # la version de chaque Liberation embarquée (nom n° 5 de sa table name)
+
+# Dépendances des racines (celles de pikepdf ; fontTools n'en a pas)
+lxml==6.2.1
+packaging==26.4
+pillow==13.0.0

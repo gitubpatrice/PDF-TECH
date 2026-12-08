@@ -89,6 +89,32 @@ class StructureCheckTest {
         assertThat(sound(broken, at = HEADER.length)).isFalse()
     }
 
+    @Test
+    fun `finds the name Encrypt whole, followed by a blank, a delimiter or the end`() {
+        for (text in listOf("<< /Encrypt 5 0 R >>", "<</Encrypt<</Filter/Standard>>>>", "x /Encrypt")) {
+            assertThat(namesEncryption(text.toByteArray(Charsets.ISO_8859_1))).isTrue()
+        }
+        for (text in listOf("<< /Encrypted true >>", "<< /EncryptMetadata false >>", "Encrypt 5 0 R", "")) {
+            assertThat(namesEncryption(text.toByteArray(Charsets.ISO_8859_1))).isFalse()
+        }
+    }
+
+    @Test
+    fun `finds the name across the reading windows, and only whole there too`() {
+        for ((start, after, found) in listOf(
+            Triple(WINDOW - 4, ' ', true), // coupé par la fin de la fenêtre
+            Triple(WINDOW - NAME.length, ' ', true), // entier dans la fenêtre, l'octet qui le termine dans la suivante
+            Triple(WINDOW - NAME.length, 'e', false), // idem, mais `/Encrypte` : la fin de la fenêtre ne termine rien
+        )) {
+            val bytes = ByteArray(2 * WINDOW) { 'x'.code.toByte() }
+            (NAME + after).toByteArray(Charsets.ISO_8859_1).copyInto(bytes, start)
+
+            assertThat(namesEncryption(bytes)).isEqualTo(found)
+        }
+    }
+
+    private fun namesEncryption(bytes: ByteArray): Boolean = StructureCheck.namesEncryption(ArrayBytes(bytes))
+
     private fun sound(body: String, at: Int): Boolean = isSound(bytes(body, at))
 
     private fun isSound(bytes: ByteArray): Boolean = StructureCheck.isSound(ArrayBytes(bytes))
@@ -107,6 +133,10 @@ class StructureCheckTest {
     private companion object {
         const val HEADER = "%PDF-1.7\n1 0 obj\n<< /Type /Catalog >>\nendobj\n"
         const val OBJECT_2 = "2 0 obj\n<< /Author (b) >>\nendobj\n"
+
+        /** Ce que lit d'un coup `namesEncryption` (`WINDOW_BYTES`, privé à son fichier). */
+        const val WINDOW = 64 * 1024
+        const val NAME = "/Encrypt"
 
         fun table(prev: Long? = null, extra: String = ""): String =
             "xref\n0 2\n0000000000 65535 f \n0000000009 00000 n \ntrailer\n<< /Size 2 /Root 1 0 R" +

@@ -127,7 +127,8 @@ jobs:
 
   # Le dépôt est public : aucun PDF du corpus de test n'embarque de police qu'il ne peut pas redistribuer (D-054).
   # Les générateurs passent déjà cette garde ; ici, elle arrête un fichier ajouté ou refait à la main. Son contrôle
-  # négatif d'abord, sur des PDF fabriqués. L'environnement est celui qui a produit le corpus (Python et versions).
+  # négatif d'abord, sur des PDF fabriqués. Ses seules dépendances, aux versions de l'environnement qui a produit le
+  # corpus (Python compris) : la garde n'installe ni les générateurs ni leurs dépendances.
   corpus:
     name: Test corpus carries no third-party font
     runs-on: ubuntu-latest
@@ -144,7 +145,7 @@ jobs:
 
       - name: Font guard, its negative control first
         run: |
-          python -m pip install --quiet -r tools/requirements-corpus.txt
+          python -m pip install --quiet -r tools/requirements-font-guard.txt
           python -I -X utf8 tools/check_corpus_fonts.py --self-test
           python -I -X utf8 tools/check_corpus_fonts.py corpus --recursive
 

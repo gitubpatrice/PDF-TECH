@@ -15,15 +15,17 @@ import kotlin.math.min
  *
  * Recopié de Read Files Tech (`data/viewer/pdf/ChannelRandomAccess.kt`, commit 3f474a8, D-016). Ajouté : [checkpoint]
  * à chaque page chargée, pour que les longues lectures de PdfBox s'annulent (docs/03-ARCHITECTURE.md §3) ; il lève une
- * exception qui n'hérite pas d'`IOException`, que PdfBox rattraperait.
+ * exception qui n'hérite pas d'`IOException`, que PdfBox rattraperait. Et chaque lecture du descripteur passe par
+ * [reads], qui en retient l'erreur : PdfBox ne la fera pas passer pour un fichier abîmé (§7).
  */
 // TooManyFunctions : le RandomAccessRead de PdfBox, douze méthodes à écrire, et la page par laquelle elles lisent.
 @Suppress("TooManyFunctions")
 internal class ChannelRandomAccess(
     private val channel: FileChannel,
+    private val reads: ChannelReads,
     private val checkpoint: () -> Unit,
 ) : RandomAccessRead {
-    private val length = channel.size()
+    private val length = reads.of { channel.size() }
     private val page: ByteBuffer = ByteBuffer.allocate(PAGE)
     private var pageStart = -1L
     private var pageLength = 0
@@ -95,7 +97,7 @@ internal class ChannelRandomAccess(
             pageStart = position - position % PAGE
             page.clear()
             do {
-                val read = channel.read(page, pageStart + page.position())
+                val read = reads.of { channel.read(page, pageStart + page.position()) }
             } while (read >= 0 && page.hasRemaining())
             pageLength = page.position()
         }

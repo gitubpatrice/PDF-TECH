@@ -5,7 +5,8 @@ import org.json.JSONObject
 import java.io.File
 
 /**
- * Le corpus du dépôt (`corpus/`, produit sans PdfBox par `tools/make_corpus.py` et `tools/make_corpus_p6.py`, D-054),
+ * Le corpus du dépôt (`corpus/`, produit sans PdfBox par `tools/make_corpus.py`, `make_corpus_p6.py` et
+ * `make_corpus_limites.py`, D-054),
  * asset de l'APK de test, et ses faits (`corpus/FACTS.json`), relus par pikepdf sur chaque fichier produit : les
  * attentes des tests viennent du générateur, jamais de la mémoire de l'auteur (docs/03-ARCHITECTURE.md §12).
  */
@@ -35,23 +36,41 @@ internal object Corpus {
     }
 }
 
-/** Les faits d'un fichier du corpus, tels que FACTS.json les écrit ; nul : sans objet (fichier abîmé, ou chiffré par certificat). */
+/**
+ * Les faits d'un fichier du corpus, tels que FACTS.json les écrit (clés : corpus/README.md) ; nul : sans objet (fichier
+ * abîmé, ou dont qpdf ne connaît pas le chiffrement).
+ */
 internal class FileFacts(json: JSONObject) {
     val damaged: Boolean = json.getBoolean("damaged")
+
+    /** Abîmé, tiré d'un fichier chiffré : il ne doit jamais s'ouvrir comme s'il ne l'était pas. */
+    val encrypted: Boolean = json.optBoolean("encrypted")
+
+    /** Abîmé et chiffré : le mot de passe utilisateur du fichier dont il est tiré (d'un fichier sain : [encryption]). */
+    val user: String? = json.stringOrNull("user")
     val pages: Int? = json.intOrNull("pages")
     val encryption: ExpectedEncryption? = json.optJSONObject("encryption")?.let(::ExpectedEncryption)
     val signatures: Int? = json.intOrNull("signatures")
     val certification: Int? = json.intOrNull("certification")
+    val locks: List<ExpectedLock>? = json.optJSONArray("locks")?.let { array ->
+        (0 until array.length()).map { ExpectedLock(array.getJSONObject(it)) }
+    }
     val usageRights: Boolean? = json.booleanOrNull("usage_rights")
     val appendOnly: Boolean? = json.booleanOrNull("append_only")
     val perms: Boolean? = json.booleanOrNull("perms")
     val structureSound: Boolean? = json.booleanOrNull("structure_sound")
 }
 
+/** Un verrou de champ signé (`/Lock`, ou une référence FieldMDP de la signature), relu par qpdf. */
+internal class ExpectedLock(json: JSONObject) {
+    /** `/Action` sans sa barre ; nul s'il manque. */
+    val action: String? = json.stringOrNull("action")
+    val fields: Set<String> = json.getJSONArray("fields").let { array -> (0 until array.length()).map(array::getString).toSet() }
+}
+
 internal class ExpectedEncryption(json: JSONObject) {
     val filter: String = json.getString("filter")
     val revision: Int? = json.intOrNull("revision")
-    val permissions: Int? = json.intOrNull("permissions")
     val user: String? = json.stringOrNull("user")
     val owner: String? = json.stringOrNull("owner")
 

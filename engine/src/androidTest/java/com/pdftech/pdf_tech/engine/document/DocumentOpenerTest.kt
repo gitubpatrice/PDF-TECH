@@ -7,7 +7,6 @@ import com.pdftech.pdf_tech.engine.contract.Password
 import com.pdftech.pdf_tech.engine.contract.Refusal
 import com.pdftech.pdf_tech.engine.job.JobCancelledException
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
-import com.tom_roush.pdfbox.io.MemoryUsageSetting
 import org.junit.Assert.assertThrows
 import org.junit.Before
 import org.junit.Test
@@ -26,7 +25,10 @@ class DocumentOpenerTest {
     private val scratch = File(context.cacheDir, "document-scratch")
 
     /** Tout en fichiers de travail : leur ménage se voit. */
-    private val onDisk: MemoryUsageSetting get() = MemoryUsageSetting.setupTempFileOnly().setTempDir(scratch)
+    private val onDisk = PdfMemory(scratch, mainMemoryBytes = 0)
+
+    /** Des fichiers de travail existent à cet instant : une vérification de leur ménage n'est pas vide. */
+    private val scratchInUse: Boolean get() = scratch.list()!!.isNotEmpty()
 
     @Before
     fun setUp() {
@@ -37,7 +39,7 @@ class DocumentOpenerTest {
 
     @Test
     fun everySoundFileOpensWithTheFactsItsProducerReadBack() {
-        val sound = Corpus.facts.filterValues { !it.damaged && it.encryption?.filter != PUBLIC_KEY }
+        val sound = Corpus.facts.filterValues { !it.damaged && (it.encryption == null || it.encryption.filter == STANDARD) }
         assertCovers(sound.values)
 
         for ((name, expected) in sound) {
@@ -48,9 +50,16 @@ class DocumentOpenerTest {
                 assertWithMessage("$name : pages").that(facts.pages).isEqualTo(expected.pages)
                 assertWithMessage("$name : signatures").that(signatures.signatures).isEqualTo(expected.signatures)
                 assertWithMessage("$name : certification").that(signatures.certification).isEqualTo(expected.certification)
+                assertWithMessage("$name : verrous")
+                    .that(signatures.locks).containsExactlyElementsIn(expected.locks!!.map(::lockOf))
                 assertWithMessage("$name : droits d'usage").that(signatures.usageRights).isEqualTo(expected.usageRights)
                 assertWithMessage("$name : ajouts seulement").that(signatures.appendOnly).isEqualTo(expected.appendOnly)
                 assertWithMessage("$name : /Perms").that(signatures.hasPermissions).isEqualTo(expected.perms)
+                // Les deux sens de « signé » (R-15) : une signature d'auteur, ou des droits d'usage seuls.
+                val signed = expected.signatures!! > 0 || expected.certification != null || expected.appendOnly!!
+                assertWithMessage("$name : signé").that(signatures.hasDigitalSignature).isEqualTo(signed)
+                assertWithMessage("$name : droits d'usage seuls")
+                    .that(signatures.hasUsageRightsOnly).isEqualTo(expected.perms!! && !signed)
                 assertWithMessage("$name : structure").that(facts.structureSound).isEqualTo(expected.structureSound)
                 assertEncryption(name, facts.encryption, expected.encryption)
             }
@@ -60,10 +69,11 @@ class DocumentOpenerTest {
     @Test
     fun anEncryptedFileOpenedByItsOwnerGivesEveryRightAndItsUserPasswordWhereTheNormKeepsIt() {
         val encrypted = standardEncrypted()
-        // Les deux branches de la règle : /O qui contient le mot de passe utilisateur (R2 à R4), et les empreintes de R5
-        // et R6, où un mot de passe utilisateur non vide et distinct ne se retrouve pas.
+        // Les branches de la règle : /O qui contient le mot de passe utilisateur (R2 à R4), les empreintes de R5 et R6,
+        // où un mot de passe utilisateur non vide et distinct ne se retrouve pas, et le mot de passe partagé.
         assertThat(encrypted.values.any { it.revision!! <= LAST_RC4_REVISION }).isTrue()
         assertThat(encrypted.values.any { it.revision!! > LAST_RC4_REVISION && it.user!!.isNotEmpty() }).isTrue()
+        assertThat(encrypted.values.any { it.revision!! > LAST_RC4_REVISION && it.user == it.owner }).isTrue()
 
         for ((name, expected) in encrypted) {
             opened(name, Password(expected.owner!!)).use { document ->
@@ -82,11 +92,14 @@ class DocumentOpenerTest {
     @Test
     fun anEncryptedFileAsksForItsPasswordThenSaysAWrongOneIsWrong() {
         val locked = standardEncrypted().filterValues { it.user!!.isNotEmpty() }
-        assertThat(locked).isNotEmpty()
+        assertThat(locked.values.any { it.revision!! > LAST_RC4_REVISION }).isTrue()
 
         for (name in locked.keys) {
             assertWithMessage(name).that(refusal(name, null)).isEqualTo(Refusal.PasswordRequired)
             assertWithMessage(name).that(refusal(name, Password("pas-le-bon"))).isEqualTo(Refusal.WrongPassword)
+            // Une tabulation, que SASLprep refuse : en R5 et R6, PdfBox ne peut pas même l'essayer. Un producteur
+            // conforme ne l'aurait pas acceptée : ce n'est pas le mot de passe du fichier.
+            assertWithMessage(name).that(refusal(name, Password("pas\tle-bon"))).isEqualTo(Refusal.WrongPassword)
         }
     }
 
@@ -102,18 +115,52 @@ class DocumentOpenerTest {
     }
 
     @Test
-    fun noDamagedFileLetsAnExceptionOut() {
-        val damaged = Corpus.facts.filterValues { it.damaged }.keys
-        assertThat(damaged).isNotEmpty()
+    fun aFileEncryptedByAnUnknownHandlerIsRefusedAsSuch() {
+        val unknown = Corpus.facts.filterValues { it.encryption?.filter !in setOf(null, STANDARD, PUBLIC_KEY) }.keys
+        assertThat(unknown).isNotEmpty()
 
-        for (name in damaged) {
+        for (name in unknown) {
+            assertWithMessage(name).that(refusal(name, null)).isEqualTo(Refusal.UnknownEncryption)
+            assertWithMessage(name).that(refusal(name, Password("un-mot-de-passe"))).isEqualTo(Refusal.UnknownEncryption)
+        }
+    }
+
+    @Test
+    fun noDamagedFileLetsAnExceptionOut() {
+        val damaged = Corpus.facts.filterValues { it.damaged }
+        var repaired = 0
+
+        for ((name, expected) in damaged) {
             val (opening, channel) = open(name, null)
-            when (opening) {
-                // PdfBox répare sans le dire ce qu'il peut ; ce qu'il ouvre ainsi a ses faits.
-                is Opening.Opened -> opening.document.close()
-                is Opening.Refused -> assertWithMessage(name).that(opening.reason).isEqualTo(Refusal.Unreadable)
-            }
+            if (isRepairedOpening(name, expected, opening)) repaired++
             assertWithMessage("$name : fermé").that(channel.isOpen).isFalse()
+        }
+        assertWithMessage("un fichier abîmé que PdfBox ouvre en le réparant").that(repaired).isGreaterThan(0)
+
+        // Avec son mot de passe non plus, un chiffré abîmé ne s'ouvre pas comme en clair ; et ce mot de passe, le bon,
+        // ne lui est pas dit faux.
+        val encrypted = damaged.filterValues { it.encrypted }
+        assertThat(encrypted).isNotEmpty()
+        for ((name, expected) in encrypted) {
+            assertWithMessage(name).that(refusal(name, Password(expected.user!!))).isEqualTo(Refusal.Unreadable)
+        }
+    }
+
+    /**
+     * Ce que donne un fichier abîmé ; vrai si PdfBox l'a ouvert en le réparant. Il répare sans le dire ce qu'il peut :
+     * ce qu'il ouvre ainsi dit si sa structure est à réparer, et n'est jamais un chiffré privé de son chiffrement. Un
+     * refus est « illisible », ou, pour un chiffré, la demande de son mot de passe.
+     */
+    private fun isRepairedOpening(name: String, expected: FileFacts, opening: Opening): Boolean = when (opening) {
+        is Opening.Opened -> opening.document.use { document ->
+            assertWithMessage("$name : chiffré, ouvert sans son chiffrement").that(expected.encrypted).isFalse()
+            assertWithMessage("$name : structure").that(document.facts.structureSound).isEqualTo(expected.structureSound)
+            !document.facts.structureSound
+        }
+        is Opening.Refused -> {
+            val allowed = if (expected.encrypted) setOf(Refusal.Unreadable, Refusal.PasswordRequired) else setOf(Refusal.Unreadable)
+            assertWithMessage(name).that(opening.reason).isIn(allowed)
+            false
         }
     }
 
@@ -121,8 +168,7 @@ class DocumentOpenerTest {
     fun anOpenedDocumentClosesWithItsDescriptorAndItsScratchFiles() {
         val (opening, channel) = open("texte-latin.pdf", null, onDisk)
         val document = (opening as Opening.Opened).document
-        // Le fichier de travail existe pendant l'ouverture : la vérification qui suit n'est pas vide.
-        assertThat(scratch.list()).isNotEmpty()
+        assertThat(scratchInUse).isTrue()
 
         document.close()
 
@@ -132,11 +178,15 @@ class DocumentOpenerTest {
     }
 
     @Test
-    fun aRefusedFileIsClosedWithItsScratchFiles() {
-        val name = standardEncrypted().filterValues { it.user!!.isNotEmpty() }.keys.first()
-        val (opening, channel) = open(name, null, onDisk)
+    fun aFileRefusedAfterItsAnalysisIsClosedWithItsScratchFiles() {
+        // PdfBox l'analyse en entier, ses flux dans les fichiers de travail ; ses faits ne se lisent pas ensuite.
+        val channel = channel("limites/champ-kids-pas-un-tableau.pdf")
+        var sawScratch = false
 
-        assertThat(opening).isInstanceOf(Opening.Refused::class.java)
+        val opening = DocumentOpener.open(channel, null, onDisk) { sawScratch = sawScratch || scratchInUse }
+
+        assertThat(sawScratch).isTrue()
+        assertThat((opening as? Opening.Refused)?.reason).isEqualTo(Refusal.Unreadable)
         assertThat(channel.isOpen).isFalse()
         assertThat(scratch.list()).isEmpty()
     }
@@ -144,7 +194,7 @@ class DocumentOpenerTest {
     @Test
     fun anOpeningThatCannotStartStillClosesTheDescriptorItWasGiven() {
         val channel = channel("texte-latin.pdf")
-        val missing = MemoryUsageSetting.setupTempFileOnly().setTempDir(File(scratch, "absent"))
+        val missing = PdfMemory(File(scratch, "absent"), mainMemoryBytes = 0)
 
         assertThrows(IOException::class.java) { DocumentOpener.open(channel, null, missing) {} }
 
@@ -158,7 +208,9 @@ class DocumentOpenerTest {
         val file = File(context.cacheDir, "raccourci.pdf").apply { writeBytes(Corpus.file("texte-latin.pdf").readBytes()) }
         val channel = RandomAccessFile(file, "r").channel
         var shortened = false
+        var sawScratch = false
         val shorten = {
+            sawScratch = sawScratch || scratchInUse
             if (!shortened && Throwable().stackTrace.any { it.className == ChannelBytes::class.java.name }) {
                 RandomAccessFile(file, "rw").use { it.setLength(SHORTENED_LENGTH) }
                 shortened = true
@@ -168,23 +220,50 @@ class DocumentOpenerTest {
         val opening = DocumentOpener.open(channel, null, onDisk, shorten)
 
         assertThat(shortened).isTrue()
+        assertThat(sawScratch).isTrue()
         assertThat((opening as? Opening.Refused)?.reason).isEqualTo(Refusal.Unreadable)
         assertThat(channel.isOpen).isFalse()
         assertThat(scratch.list()).isEmpty()
     }
 
     @Test
+    fun aDescriptorThatFailsIsAnInputFailureNeverARefusalOfTheDocument() {
+        // Le descripteur cesse de se lire (fermé, comme un support retiré) pendant l'analyse de PdfBox, qui rattrape
+        // les IOException pour réparer, puis pendant la lecture des faits, qui en ferait un refus : dans les deux, des
+        // fichiers de travail existent déjà, et l'erreur sort telle quelle.
+        for (reader in listOf(ChannelRandomAccess::class.java, ChannelBytes::class.java)) {
+            val channel = channel("long-250p.pdf")
+            var failed = false
+            val failing = {
+                if (!failed && scratchInUse && Throwable().stackTrace.any { it.className == reader.name }) {
+                    channel.close()
+                    failed = true
+                }
+            }
+
+            assertThrows(InputReadException::class.java) { DocumentOpener.open(channel, null, onDisk, failing) }
+
+            assertWithMessage(reader.simpleName).that(failed).isTrue()
+            assertWithMessage(reader.simpleName).that(scratch.list()).isEmpty()
+        }
+    }
+
+    @Test
     fun anOpeningCancelledByItsCheckpointClosesEverythingAndLetsTheCancellationOut() {
         val channel = channel("long-250p.pdf")
-        var checkpoints = 0
+        var cancelled = false
 
+        // Annulée dès que des fichiers de travail existent ; elle le reste, comme une tâche (JobScope).
         assertThrows(JobCancelledException::class.java) {
             DocumentOpener.open(channel, null, onDisk) {
-                if (++checkpoints > CHECKPOINTS_BEFORE_CANCEL) throw JobCancelledException()
+                if (cancelled || scratchInUse) {
+                    cancelled = true
+                    throw JobCancelledException()
+                }
             }
         }
 
-        assertThat(checkpoints).isGreaterThan(CHECKPOINTS_BEFORE_CANCEL)
+        assertThat(cancelled).isTrue()
         assertThat(channel.isOpen).isFalse()
         assertThat(scratch.list()).isEmpty()
     }
@@ -194,7 +273,7 @@ class DocumentOpenerTest {
     private fun open(
         name: String,
         password: Password?,
-        memory: MemoryUsageSetting = PdfMemory.setting(scratch),
+        memory: PdfMemory = PdfMemory(scratch),
     ): Pair<Opening, FileChannel> {
         val channel = channel(name)
         return DocumentOpener.open(channel, password, memory) {} to channel
@@ -229,9 +308,19 @@ class DocumentOpenerTest {
         assertWithMessage("$name : révision").that(read.revision).isEqualTo(expected.revision)
         assertWithMessage("$name : droits utilisateur")
             .that(read.userRights.granted.map(Right::id).toSet()).isEqualTo(expected.userRights)
-        // Ouvert par le mot de passe utilisateur (le vide, sans mot de passe d'ouverture).
-        assertWithMessage("$name : propriétaire").that(read.openedAsOwner).isFalse()
-        assertWithMessage("$name : mot de passe utilisateur").that(read.userPassword).isNull()
+        // Ouvert par le mot de passe utilisateur (le vide, sans mot de passe d'ouverture) : c'est celui du
+        // propriétaire quand les deux sont le même.
+        val asOwner = expected.user == expected.owner
+        assertWithMessage("$name : propriétaire").that(read.openedAsOwner).isEqualTo(asOwner)
+        assertWithMessage("$name : mot de passe utilisateur")
+            .that(read.userPassword).isEqualTo(if (asOwner) Password(expected.user!!) else null)
+    }
+
+    /** Le verrou que le moteur doit lire de ce que qpdf a relu : une action inconnue verrouille tout (R-15). */
+    private fun lockOf(expected: ExpectedLock): FieldLock = when (expected.action) {
+        "Include" -> FieldLock.Include(expected.fields)
+        "Exclude" -> FieldLock.Exclude(expected.fields)
+        else -> FieldLock.All
     }
 
     /** Le corpus éprouve chaque sorte de fait : sans quoi ces tests passeraient à vide. */
@@ -239,8 +328,11 @@ class DocumentOpenerTest {
         val kinds = mapOf<String, (FileFacts) -> Boolean>(
             "chiffré" to { it.encryption != null },
             "sans mot de passe d'ouverture" to { it.encryption?.user == "" },
+            "au mot de passe partagé" to { it.encryption != null && it.encryption.user == it.encryption.owner },
             "signé" to { it.signatures!! > 0 },
             "certifié" to { it.certification != null },
+            "aux champs verrouillés" to { it.locks!!.isNotEmpty() },
+            "au verrou d'action inconnue" to { file -> file.locks!!.any { it.action !in setOf("Include", "Exclude") } },
             "droits d'usage seuls" to { it.usageRights!! && it.signatures == 0 && it.certification == null },
             "structure à réparer" to { it.structureSound == false },
         )
@@ -251,7 +343,6 @@ class DocumentOpenerTest {
         const val STANDARD = "Standard"
         const val PUBLIC_KEY = "Adobe.PubSec"
         const val LAST_RC4_REVISION = 4
-        const val CHECKPOINTS_BEFORE_CANCEL = 2
         const val SHORTENED_LENGTH = 100L
     }
 }

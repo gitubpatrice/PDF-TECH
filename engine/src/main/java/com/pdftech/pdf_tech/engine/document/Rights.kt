@@ -43,10 +43,16 @@ internal data class Rights(val granted: Set<Right>) {
     companion object {
         val ALL = Rights(Right.entries.toSet())
 
-        /** Les droits que [permissions] (`/P`) accorde dans un chiffrement de révision [revision] (`/R`). */
+        /**
+         * Les droits que [permissions] (`/P`) accorde dans un chiffrement de révision [revision] (`/R`). Comme qpdf :
+         * l'impression fidèle exige aussi l'impression (le bit 12 n'en dit que la qualité, tableau 22 ; mesuré sur
+         * `limites/chiffre-impression-fidele-seule`), et remplir les formulaires se lit au seul bit 9, quand la norme
+         * l'accorde aussi par le bit 6 : un refus de trop, jamais un droit de trop.
+         */
         fun of(permissions: Int, revision: Int): Rights {
             val bits = if (revision < FIRST_REVISION_WITH_ALL_BITS) REVISION_2_BITS else REVISION_3_BITS
-            return Rights(Right.entries.filter { permissions and (1 shl (bits.getValue(it) - 1)) != 0 }.toSet())
+            val granted = Right.entries.filter { permissions and (1 shl (bits.getValue(it) - 1)) != 0 }.toSet()
+            return Rights(if (Right.PRINT in granted) granted else granted - Right.PRINT_HIGHRES)
         }
 
         private const val FIRST_REVISION_WITH_ALL_BITS = 3
