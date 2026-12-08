@@ -60,6 +60,7 @@ import org.junit.Test
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
+import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -262,7 +263,9 @@ class FrontierTest {
             asked += input
             InputOpening.Opened(ParcelFileDescriptor.open(document, ParcelFileDescriptor.MODE_READ_ONLY))
         }
-        val absent = WorkspaceRef("absent")
+        // Un nom neuf : un espace qu'un moteur fautif aurait créé avant ne fait ni passer ni échouer ce test ; s'il le
+        // crée, tearDown le retire.
+        val absent = WorkspaceRef("absent-${UUID.randomUUID()}").also { workspaces += it }
 
         assertThat(outcome(Probe.DONE.request(absent), opener)).isEqualTo(Outcome.Failed(Failure.Internal))
         assertThat(asked).isEmpty()
