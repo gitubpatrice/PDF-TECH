@@ -167,7 +167,7 @@ private class CanonicalForm(objects: Collection<COSObject>) {
                 is COSArray -> {
                     tag(ARRAY)
                     integer(value.size().toLong())
-                    (0 until value.size()).forEach { write(value.get(it)) }
+                    for (index in 0 until value.size()) write(value.get(index))
                 }
                 is COSName -> text(NAME, value.name)
                 is COSString -> {
