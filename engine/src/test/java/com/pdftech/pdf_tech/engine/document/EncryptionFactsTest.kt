@@ -1,6 +1,7 @@
 package com.pdftech.pdf_tech.engine.document
 
 import com.google.common.truth.Truth.assertThat
+import com.google.common.truth.Truth.assertWithMessage
 import com.pdftech.pdf_tech.engine.contract.Password
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.PDPage
@@ -40,12 +41,32 @@ class EncryptionFactsTest {
         }
     }
 
+    /**
+     * En R2 à R4, `/O` ne garde que les 32 premiers octets du mot de passe utilisateur, et le remplissage qui les
+     * complète commence par « ( » : le mot de passe n'est certain que s'il en reste au moins deux octets. Au-delà de 30,
+     * il n'est pas retrouvé, et le document ne se rechiffre pas : un refus de trop, jamais un mot de passe faux.
+     */
+    @Test
+    fun `the owner finds back a user password of at most 30 bytes, and no longer one`() {
+        for (length in listOf(CERTAIN_USER_BYTES, CERTAIN_USER_BYTES + 1, BLOCK_BYTES, BLOCK_BYTES + EXTRA_BYTES)) {
+            val user = USER + "x".repeat(length - USER.length)
+            val known = length <= CERTAIN_USER_BYTES
+            PDDocument.load(encryptedWithEveryRight(user), OWNER).use { document ->
+                val facts = checkNotNull(EncryptionFacts.read(document, Password(OWNER)))
+                assertWithMessage("%s octets", length)
+                    .that(facts.userPassword).isEqualTo(Password(user).takeIf { known })
+                assertWithMessage("%s octets", length).that(facts.canReencrypt).isEqualTo(known)
+                assertWithMessage("%s octets", length).that(facts.passwordsNotKept).isFalse()
+            }
+        }
+    }
+
     /** Une page, en RC4 de 128 bits (révision 3), dont l'utilisateur a tous les droits. */
-    private fun encryptedWithEveryRight(): ByteArray = ByteArrayOutputStream().also { output ->
+    private fun encryptedWithEveryRight(user: String = USER): ByteArray = ByteArrayOutputStream().also { output ->
         PDDocument().use { document ->
             document.addPage(PDPage())
             document.protect(
-                StandardProtectionPolicy(OWNER, USER, AccessPermission()).apply {
+                StandardProtectionPolicy(OWNER, user, AccessPermission()).apply {
                     encryptionKeyLength = RC4_128_BITS
                     isPreferAES = false
                 },
@@ -58,5 +79,8 @@ class EncryptionFactsTest {
         const val OWNER = "proprio"
         const val USER = "lecteur"
         const val RC4_128_BITS = 128
+        const val CERTAIN_USER_BYTES = 30
+        const val BLOCK_BYTES = 32
+        const val EXTRA_BYTES = 8
     }
 }

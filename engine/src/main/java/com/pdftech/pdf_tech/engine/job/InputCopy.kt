@@ -44,6 +44,11 @@ internal class CopiedInput(val fingerprint: InputFingerprint, val channel: FileC
  * fournisseur dit s'il a échoué (`checkError`) : sans cela, la copie serait tronquée, et PdfBox la réparerait sans
  * avis. Un tube simple ne le dit pas : ce cas-là reste au mieux.
  *
+ * Un descripteur mandataire (`StorageManager.openProxyFileDescriptor`, API 26 : un fournisseur en ligne qui télécharge
+ * pendant qu'on lit) se présente comme un fichier ordinaire, et rien ne l'en distingue : son `pread` attend le
+ * fournisseur sans atteindre de `checkpoint`. Une annulation pendant cette attente revient au chien de garde, qui
+ * arrête `:pdf` (§3). Ce n'est pas un recul : PdfBox lisait déjà ce descripteur ainsi.
+ *
  * La copie s'écrit en `.document.part`, et n'est nommée qu'une fois finie : une copie interrompue n'a jamais le nom
  * de la copie.
  */

@@ -4,19 +4,21 @@ import com.pdftech.pdf_tech.engine.contract.Password
 import com.tom_roush.pdfbox.cos.COSName
 import com.tom_roush.pdfbox.cos.COSString
 import com.tom_roush.pdfbox.pdmodel.PDDocument
+import com.tom_roush.pdfbox.pdmodel.encryption.InvalidPasswordException
 import com.tom_roush.pdfbox.pdmodel.encryption.PDEncryption
 import com.tom_roush.pdfbox.pdmodel.encryption.StandardProtectionPolicy
 import com.tom_roush.pdfbox.pdmodel.encryption.StandardSecurityHandler
-import java.io.OutputStream
+import java.io.ByteArrayOutputStream
 
 /**
  * Ce que le chiffrement d'un document ouvert permet d'en faire (docs/phase1/P6-enregistrement.md § PDF chiffré).
  *
  * Réécrire en entier un document chiffré, c'est le rechiffrer : PdfBox l'exige, et il faut alors les DEUX mots de
  * passe, pour que chacun ouvre la sortie comme il ouvrait l'entrée. Ouvert par le propriétaire, le mot de passe
- * utilisateur se retrouve en R2 à R4, où `/O` le contient chiffré ; en R5 et R6, `/O` et `/U` ne sont que des
- * empreintes, il n'est connu que s'il est vide ou égal à celui du propriétaire. Sinon, seul l'ajout incrémental
- * garde le document tel qu'il est protégé. Repris du prototype (`save/EncryptionFacts.kt`).
+ * utilisateur se retrouve en R2 à R4, où `/O` contient ses 32 premiers octets chiffrés, s'il en fait au plus 30 ; en R5
+ * et R6, `/O` et `/U` ne sont que des empreintes, il n'est connu que s'il est vide ou égal à celui du propriétaire
+ * ([UserPassword]). Sinon,
+ * seul l'ajout incrémental garde le document tel qu'il est protégé. Repris du prototype (`save/EncryptionFacts.kt`).
  *
  * Connaître les deux ne suffit pas toujours (D-057) : le rechiffrement en AES-256 doit les garder tels quels, ce que
  * PdfBox ne fait pas de tous ([Reencryption.of]). Un tel document ne se rechiffre pas, et s'enregistre donc par ajout.
@@ -48,6 +50,9 @@ internal class EncryptionFacts(
     /** Le document peut être réécrit en entier, et rechiffré à l'identique. */
     val canReencrypt: Boolean get() = reencryption != null
 
+    /** Ses deux mots de passe sont connus, mais un rechiffrement ne les garderait pas tels quels ([Reencryption.of]). */
+    val passwordsNotKept: Boolean get() = userPassword != null && reencryption == null
+
     companion object {
         /**
          * Les faits du chiffrement de [document], ouvert avec [password] (le mot de passe vide s'il n'y en a pas) ;
@@ -66,7 +71,7 @@ internal class EncryptionFacts(
                 userRights = userRights,
                 openedAsOwner = openedAsOwner,
                 userPassword = user,
-                reencryption = user?.let { Reencryption.of(owner, it, userRights) },
+                reencryption = user?.let { Reencryption.of(owner, it, userRights, encryption.revision) },
             )
         }
     }
@@ -90,41 +95,80 @@ internal class Reencryption private constructor(val owner: Password, val user: P
         private const val AES_256_BITS = 256
 
         /**
-         * De quoi rechiffrer le document de mots de passe [owner] et [user], s'ils se gardent tels quels ; nul sinon.
-         * Deux cas ne se gardent pas (bytecode de PdfBox-Android 2.0.27.0, `prepareDocumentForEncryption`) :
-         * - un propriétaire vide, que PdfBox remplace par l'utilisateur : la sortie donnerait tous les droits à qui
-         *   tape le mot de passe d'ouverture. Seul un document de R2 à R4 y arrive (en R5 et R6, l'utilisateur ne se
-         *   retrouve alors que vide) ;
-         * - un mot de passe que refuse le SASLprep des mots de passe enregistrés (RFC 4013), que PdfBox applique aux
-         *   deux en R6 : un caractère de contrôle, admis en R2 à R4, un caractère d'usage privé, un caractère que
-         *   l'Unicode de l'appareil ne définit pas (`Character.isDefined`), un mélange de sens d'écriture que RFC 3454
-         *   interdit (de l'hébreu qui finit par des chiffres). PdfBox lève alors une `IllegalArgumentException`. Sa
-         *   méthode n'étant pas publique, et son verdict dépendant de l'appareil, c'est PdfBox lui-même qui en juge,
-         *   ici, en chiffrant un document vide avec la même politique.
+         * De quoi rechiffrer le document de révision [revision], de mots de passe [owner] et [user], s'ils se gardent
+         * tels quels ; nul sinon. Deux épreuves :
+         * - en R2 à R4, un mot de passe est fait d'octets, que PdfBox lit en ISO 8859-1 et la norme en PDFDocEncoding
+         *   (ISO 32000-1 §7.6.3.3, algorithme 2, étape a) ; en R6, de texte Unicode. Il ne passe de l'un à l'autre que
+         *   s'il s'écrit pareil dans les deux encodages ([readAlikeInBothEncodings]) ;
+         * - PdfBox doit garder chacun pour ce qu'il est ([keptByPdfBox]).
          */
-        fun of(owner: Password, user: Password, userRights: Rights): Reencryption? {
-            if (owner.text.isEmpty() && user.text.isNotEmpty()) return null
-            val reencryption = Reencryption(owner, user, userRights)
-            return reencryption.takeIf { it.acceptedByPdfBox() }
+        fun of(owner: Password, user: Password, userRights: Rights, revision: Int): Reencryption? {
+            if (revision <= LAST_RC4_REVISION && !(readAlikeInBothEncodings(owner) && readAlikeInBothEncodings(user))) {
+                return null
+            }
+            return Reencryption(owner, user, userRights).takeIf { it.keptByPdfBox() }
         }
+
+        /**
+         * [password] s'écrit pareil en ISO 8859-1 et en PDFDocEncoding : des caractères imprimables, sauf 0xA0 (« € »
+         * en PDFDocEncoding, espace insécable en ISO 8859-1) et 0xAD (absent de PDFDocEncoding, trait d'union
+         * conditionnel en ISO 8859-1). Les caractères de contrôle, que SASLprep refuserait de toute façon, aussi.
+         */
+        private fun readAlikeInBothEncodings(password: Password): Boolean = password.text.all { char ->
+            char in PRINTABLE_ASCII || (char in PRINTABLE_LATIN_1 && char != SOFT_HYPHEN)
+        }
+
+        private val PRINTABLE_ASCII = ' '..'~'
+        private val PRINTABLE_LATIN_1 = '\u00A1'..'\u00FF'
+        private const val SOFT_HYPHEN = '\u00AD'
     }
 
-    private fun acceptedByPdfBox(): Boolean = try {
-        PDDocument().use { trial ->
-            trial.protect(policy())
-            trial.save(Discard)
-        }
-        true
+    /**
+     * PdfBox garde-t-il ces deux mots de passe pour ce qu'ils sont ? C'est lui qui en juge, sur un document vide chiffré
+     * avec la même politique, puis rouvert : le mot de passe propriétaire doit l'ouvrir en propriétaire, celui de
+     * l'utilisateur en utilisateur (en propriétaire s'il est le même), et, si l'utilisateur en a un, rien ne doit
+     * l'ouvrir sans mot de passe. La première épreuve est la définition même ; sous PdfBox 2.0.27, la deuxième
+     * l'implique (un propriétaire remplacé par l'utilisateur, l'utilisateur ouvrirait en propriétaire), et aucun
+     * sabotage ne la montre seule : elle reste, pour ne pas dépendre de cette lecture de PdfBox. Ce que PdfBox change
+     * sans le dire y échoue (bytecode de PdfBox-Android 2.0.27.0) :
+     * - un propriétaire vide, que `prepareDocumentForEncryption` remplace par l'utilisateur ;
+     * - deux mots de passe que le SASLprep de R6 (RFC 4013, appliqué aux deux) rend égaux (« pass² » et « pass2 ») :
+     *   PdfBox essaie d'abord le propriétaire, l'utilisateur aurait tous les droits ;
+     * - un mot de passe qu'il rend vide (le trait d'union conditionnel seul) : la sortie s'ouvrirait sans lui.
+     *
+     * Ce que SASLprep refuse fait lever PdfBox (`IllegalArgumentException`) : un caractère de contrôle, admis en R2 à
+     * R4, d'usage privé, que l'Unicode de l'appareil ne définit pas (`Character.isDefined`), un mélange de sens
+     * d'écriture que RFC 3454 interdit (de l'hébreu qui finit par des chiffres). Ce verdict dépendant de l'appareil, et
+     * la méthode de PdfBox n'étant pas publique, rien de tout cela ne se refait ici.
+     */
+    private fun keptByPdfBox(): Boolean {
+        val trial = encryptedTrial() ?: return false
+        val userOpener = if (user == owner) Opener.OWNER else Opener.USER
+        return openerOf(trial, owner) == Opener.OWNER &&
+            openerOf(trial, user) == userOpener &&
+            (user.text.isEmpty() || openerOf(trial, Password("")) == null)
+    }
+
+    /** Un document vide, chiffré par [policy], en mémoire ; nul si PdfBox refuse l'un des mots de passe. */
+    private fun encryptedTrial(): ByteArray? = try {
+        ByteArrayOutputStream().also { output ->
+            PDDocument().use { trial ->
+                trial.protect(policy())
+                trial.save(output)
+            }
+        }.toByteArray()
     } catch (expected: IllegalArgumentException) {
-        false
+        null
     }
 
-    /** Un flux qui ne garde rien : seul compte que PdfBox accepte d'écrire. */
-    private object Discard : OutputStream() {
-        override fun write(b: Int) = Unit
-
-        override fun write(b: ByteArray, off: Int, len: Int) = Unit
+    /** Qui [password] fait de celui qui ouvre [trial] ; nul s'il ne l'ouvre pas. */
+    private fun openerOf(trial: ByteArray, password: Password): Opener? = try {
+        PDDocument.load(trial, password.text).use { if (it.openedWithOwnerPassword) Opener.OWNER else Opener.USER }
+    } catch (expected: InvalidPasswordException) {
+        null
     }
+
+    private enum class Opener { OWNER, USER }
 }
 
 /**
@@ -148,12 +192,18 @@ private class UserPassword(document: PDDocument, private val encryption: PDEncry
         ?.let { it.getObject(0) as? COSString }?.bytes ?: ByteArray(0)
 
     /**
-     * Le mot de passe utilisateur, vérifié par PdfBox ; nul s'il ne peut être retrouvé. En R5 et R6, il est comparé
-     * tel quel, sans SASLprep (inaccessible dans PdfBox) : un mot de passe que SASLprep transformerait n'est pas
-     * retrouvé, et le document ne se rechiffre pas. Un refus de trop, jamais un mot de passe faux.
+     * Le mot de passe utilisateur, vérifié par PdfBox ; nul s'il ne peut être retrouvé avec certitude. Un refus de
+     * trop, jamais un mot de passe faux :
+     * - en R2 à R4, celui que porte `/O` ([fromOwnerKey]) ;
+     * - en R5 et R6, `/O` et `/U` ne sont que des empreintes : le mot de passe vide, ou celui du propriétaire, comparés
+     *   tels quels, sans SASLprep (inaccessible dans PdfBox). Un mot de passe que SASLprep transformerait n'est pas
+     *   retrouvé.
      */
     fun recover(ownerPassword: String): String? {
-        val candidates = (decryptedFromOwnerKey(ownerPassword) + listOf("", ownerPassword)).distinct()
+        val candidates = when {
+            revision <= LAST_RC4_REVISION -> listOfNotNull(fromOwnerKey(ownerPassword))
+            else -> listOf("", ownerPassword)
+        }
         return candidates.firstOrNull { candidate ->
             handler.isUserPassword(
                 candidate,
@@ -169,22 +219,29 @@ private class UserPassword(document: PDDocument, private val encryption: PDEncry
     }
 
     /**
-     * R2 à R4 : `/O` est le mot de passe utilisateur complété par le remplissage normalisé, chiffré en RC4 d'une clé
-     * tirée du mot de passe propriétaire (ISO 32000-1, algorithme 7) ; déchiffré, puis débarrassé du remplissage. Un
-     * mot de passe de 32 octets n'en a pas, et sa fin peut ressembler au début du remplissage : le bloc entier est
-     * aussi un candidat. Ces révisions écrivent les mots de passe en ISO 8859-1, comme PdfBox les lit.
+     * R2 à R4 : `/O` porte les 32 premiers octets du mot de passe utilisateur, complétés par le remplissage normalisé,
+     * chiffrés en RC4 d'une clé tirée du mot de passe propriétaire (ISO 32000-1, algorithmes 2, étape a, et 7) ;
+     * déchiffrés, puis débarrassés du remplissage. Le mot de passe n'est certain que si le remplissage occupe au moins
+     * deux octets, soit un mot de passe d'au plus 30 octets : sans remplissage, il peut être plus long, tronqué par la
+     * norme (la sortie en R6 n'accepterait que ses 32 premiers octets) ; d'un seul octet, « ( », ce peut être son
+     * dernier caractère. Reste un mot de passe de 32 octets qui finirait par « (¿ », les deux premiers octets du
+     * remplissage : écarté. Ces révisions écrivent les mots de passe en ISO 8859-1, comme PdfBox les lit.
      */
-    private fun decryptedFromOwnerKey(ownerPassword: String): List<String> {
-        if (revision > LAST_RC4_REVISION) return emptyList()
+    private fun fromOwnerKey(ownerPassword: String): String? {
         val owner = ownerPassword.toByteArray(Charsets.ISO_8859_1)
         val padded = handler.getUserPassword(owner, encryption.ownerKey, revision, keyBytes)
-        return listOf(withoutPasswordPadding(padded), padded).map { String(it, Charsets.ISO_8859_1) }
+        val password = withoutPasswordPadding(padded)
+        return String(password, Charsets.ISO_8859_1).takeIf { padded.size - password.size >= CERTAIN_PADDING_BYTES }
     }
 
     private companion object {
-        const val LAST_RC4_REVISION = 4
+        /** Les octets de remplissage qui rendent certain le mot de passe d'un bloc de R2 à R4 ([fromOwnerKey]). */
+        const val CERTAIN_PADDING_BYTES = 2
     }
 }
+
+/** La dernière révision du chiffrement RC4 et AES-128, où les mots de passe sont des octets complétés à 32. */
+private const val LAST_RC4_REVISION = 4
 
 /**
  * La longueur de clé, en octets, que prend PdfBox pour ouvrir [encryption] (bytecode de PdfBox-Android 2.0.27.0,

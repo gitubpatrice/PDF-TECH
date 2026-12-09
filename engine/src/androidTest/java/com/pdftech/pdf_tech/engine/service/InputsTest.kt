@@ -225,7 +225,10 @@ internal class InputsTest : FrontierHarness() {
         assertThat(asked.get()).isEqualTo(1)
     }
 
-    /** Une paire de sockets s'ouvre en lecture et en écriture par nature : le moteur la lit quand même, sans y écrire. */
+    /**
+     * Une paire de sockets s'ouvre en lecture et en écriture par nature, et n'est pas un tube : le moteur la lit quand
+     * même, en séquence, et en tire l'empreinte de ses octets.
+     */
     @Test
     fun aSocketPairIsReadToo() {
         val bytes = document.readBytes()

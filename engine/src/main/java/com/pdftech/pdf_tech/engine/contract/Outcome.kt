@@ -70,11 +70,20 @@ public sealed interface Refusal : Parcelable {
 
     /**
      * La structure du document est à réparer, ce qui demande de le réécrire en entier ; chiffré, il ne se réécrit
-     * qu'avec ses deux mots de passe. Ouvert par le propriétaire d'un AES-256, celui de l'utilisateur ne se retrouve
-     * pas : il faut alors les deux.
+     * qu'avec ses deux mots de passe. Ouvert par l'utilisateur, il manque celui du propriétaire ; ouvert par le
+     * propriétaire, celui de l'utilisateur ne se retrouve pas toujours (un AES-256, ou un mot de passe de plus de
+     * 30 octets dans un chiffrement plus ancien) : il faut alors les deux.
      */
     @Parcelize
     public data object RepairNeedsBothPasswords : Refusal
+
+    /**
+     * La structure du document est à réparer, ce qui demande de le réécrire en entier, donc de le rechiffrer. Ses deux
+     * mots de passe sont connus, mais le chiffrement neuf ne les garderait pas tels quels : un mot de passe
+     * propriétaire vide, un caractère que sa norme refuse ou change. Aucun mot de passe n'y peut rien.
+     */
+    @Parcelize
+    public data object RepairCannotKeepPasswords : Refusal
 
     /**
      * Le document a changé depuis le plan accepté, et ses termes avec lui ; aucune sortie. L'écran repasse par `check`,

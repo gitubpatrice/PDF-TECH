@@ -116,7 +116,7 @@ internal object Guard {
         facts.signatures.signatureLock?.let(::allowedChanges)?.takeUnless { it.allowsAll(kinds) }
             ?.let { add(Refusal.SignatureLocked(it)) }
         modification.fields.sorted().filter(facts.signatures::isLocked).forEach { add(Refusal.LockedField(it)) }
-        if (!facts.structureSound && !facts.rewritable) add(Refusal.RepairNeedsBothPasswords)
+        if (!facts.structureSound && !facts.rewritable) add(facts.repairRefusal)
     }
 
     /**
@@ -155,6 +155,16 @@ internal object Guard {
 
     /** Pas chiffré, ou chiffré et ouvert avec ses deux mots de passe : il peut être réécrit, rechiffré à l'identique. */
     private val DocumentFacts.rewritable: Boolean get() = encryption?.canReencrypt ?: true
+
+    /**
+     * Pourquoi un document chiffré à réparer ne se réécrit pas : un mot de passe manque, ou les deux sont connus mais
+     * le rechiffrement ne les garderait pas. L'écran dit à l'utilisateur ce qui y changerait quelque chose.
+     */
+    private val DocumentFacts.repairRefusal: Refusal
+        get() = when (encryption?.passwordsNotKept) {
+            true -> Refusal.RepairCannotKeepPasswords
+            else -> Refusal.RepairNeedsBothPasswords
+        }
 
     private const val FORM_FILLING_P = 2
     private const val FORM_FILLING_AND_ANNOTATIONS_P = 3

@@ -73,6 +73,7 @@ class GuardOracleTest {
             Refusal.SignatureLocked::class,
             Refusal.LockedField::class,
             Refusal.RepairNeedsBothPasswords::class,
+            Refusal.RepairCannotKeepPasswords::class,
         )
         assertThat(refusals.flatMap { it.reasons }.filterIsInstance<Refusal.Certified>().map { it.allowed }.toSet())
             .containsExactlyElementsIn(AllowedChanges.entries)
@@ -136,6 +137,7 @@ class GuardOracleTest {
             "signature_lock" -> Refusal.SignatureLocked(AllowedChanges.valueOf(reason.getString("allowed")))
             "locked_field" -> Refusal.LockedField(reason.getString("field"))
             "repair_needs_both_passwords" -> Refusal.RepairNeedsBothPasswords
+            "repair_cannot_keep_passwords" -> Refusal.RepairCannotKeepPasswords
             else -> error("motif inconnu de l'oracle : $name")
         }
 

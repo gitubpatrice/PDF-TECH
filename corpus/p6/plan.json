@@ -1779,6 +1779,42 @@
    }
   },
   {
+   "id": "chiffre-tabulations-xref-faux--annotate--user",
+   "input": "p6/chiffre-tabulations-xref-faux.pdf",
+   "opening": "user",
+   "password": "mot\tde\tpasse",
+   "kinds": [
+    "ANNOTATE"
+   ],
+   "field": null,
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "repair_needs_both_passwords"
+     }
+    ]
+   }
+  },
+  {
+   "id": "chiffre-tabulations-xref-faux--annotate--owner",
+   "input": "p6/chiffre-tabulations-xref-faux.pdf",
+   "opening": "owner",
+   "password": "proprietaire",
+   "kinds": [
+    "ANNOTATE"
+   ],
+   "field": null,
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "repair_cannot_keep_passwords"
+     }
+    ]
+   }
+  },
+  {
    "id": "certifie-p2--annotate+fill-libre",
    "input": "p6/certifie-p2.pdf",
    "opening": null,

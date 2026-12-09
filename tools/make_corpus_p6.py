@@ -53,9 +53,10 @@ from reportlab.pdfgen import canvas
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # -I retire le dossier du script du chemin d'import
 import check_corpus_fonts  # noqa: E402
+from corpus_passwords import TABS_PW  # noqa: E402
 from make_corpus import (  # noqa: E402 - le corpus de base : mots de passe, chiffrés, clé jetable, faits
-    ENCRYPTED, OWNER_PW, PASSWORDS, RIGHTS, USER_PW, Known, Signing, corpus_facts, keeps_passwords, known_of,
-    throwaway_signing, write_facts_json)
+    CERTAIN_USER_BYTES, ENCRYPTED, LAST_RC4_REVISION, OWNER_PW, PASSWORDS, RIGHTS, USER_PW, Known, Signing,
+    corpus_facts, keeps_passwords, known_of, throwaway_signing, write_facts_json)
 
 # --- Ce que le plan demande -----------------------------------------------------------------------------------------
 
@@ -105,15 +106,20 @@ class Encryption:
 
     def both_passwords_known(self, opening: str | None) -> bool:
         """Rechiffrer en entier demande les deux mots de passe. Ouvert par l'utilisateur, le propriétaire est inconnu ;
-        ouvert par le propriétaire, l'utilisateur se retrouve en R2 à R4 (il est chiffré dans /O), ou s'il est vide
-        ou égal à celui du propriétaire (le moteur essaie les deux) ; en R5 et R6, /O et /U ne sont que des
-        empreintes : sinon, il est perdu (EncryptionFacts.kt)."""
-        return opening == "owner" and (self.revision <= 4 or self.user in ("", self.owner))
+        ouvert par le propriétaire, l'utilisateur se retrouve en R2 à R4 (il est chiffré dans /O) s'il fait au plus 30
+        octets (au-delà, le remplissage ne le délimite plus) ; en R5 et R6, /O et /U ne sont que des empreintes : il
+        se retrouve s'il est vide ou égal à celui du propriétaire (le moteur essaie les deux), sinon il est perdu
+        (EncryptionFacts.kt)."""
+        if opening != "owner":
+            return False
+        if self.revision <= LAST_RC4_REVISION:
+            return len(self.user.encode("latin-1")) <= CERTAIN_USER_BYTES
+        return self.user in ("", self.owner)
 
     def reencryptable(self, opening: str | None) -> bool:
         """Les deux mots de passe connus, et que le rechiffrement en AES-256 garde tels quels (D-057) : sinon, seul
         l'ajout garde le document tel qu'il est protégé."""
-        return self.both_passwords_known(opening) and keeps_passwords(self.user, self.owner)
+        return self.both_passwords_known(opening) and keeps_passwords(self.user, self.owner, self.revision)
 
 
 @dataclass(frozen=True)
@@ -201,7 +207,7 @@ def refusals(case: Case) -> list[dict]:
     """Tous les refus, dans l'ordre de la règle, chacun une fois : les droits que le chiffrement refuse à
     l'utilisateur (pour chaque genre qu'aucun de ses droits ne permet, le plus direct), la certification, le verrou
     d'une signature d'approbation, le champ écrit et verrouillé, puis une structure à réparer qui ne peut être
-    réécrite (ni ajout sûr, ni rechiffrement avec les mêmes mots de passe)."""
+    réécrite : un mot de passe manque, ou les deux sont connus mais un rechiffrement ne les garderait pas."""
     facts, encryption = case.source.facts, case.source.facts.encryption
     reasons: list[dict] = []
     if encryption and case.opening == "user":
@@ -215,7 +221,8 @@ def refusals(case: Case) -> list[dict]:
     if Kind.FILL in case.kinds and case.field in facts.locked:
         reasons.append({"reason": "locked_field", "field": case.field})
     if facts.broken_structure and not rewritable(case):
-        reasons.append({"reason": "repair_needs_both_passwords"})
+        known = encryption is not None and encryption.both_passwords_known(case.opening)
+        reasons.append({"reason": "repair_cannot_keep_passwords" if known else "repair_needs_both_passwords"})
     return reasons
 
 
@@ -438,6 +445,12 @@ class Corpus:
                                              f"AES-256 (R6 ; « {USER_PW} » / « {OWNER_PW} ») dont le startxref est "
                                              "faux : ouvert par le propriétaire, le mot de passe de l'utilisateur ne "
                                              "se retrouve pas"),
+            # Deux mots de passe connus qu'un rechiffrement ne garderait pas (relecture adverse de l'étape 2.4, D-057).
+            "chiffre-tabulations-xref-faux.pdf": (
+                break_startxref(with_encryption(base, user=TABS_PW, R=4, aes=True)),
+                "AES-128 (R4) dont le mot de passe utilisateur porte deux tabulations, que refuse le SASLprep d'un "
+                "rechiffrement, et dont le startxref est faux : ouvert par le propriétaire, les deux mots de passe "
+                "sont connus et ne se garderaient pas"),
         }
         for name, (data, _) in produced.items():
             (self.out / name).write_bytes(data)
@@ -449,9 +462,9 @@ NO_ANNOTATING_NOR_FILLING = pikepdf.Permissions(modify_annotation=False, modify_
 
 
 def with_encryption(source: bytes, **options) -> bytes:
-    """Chiffré par qpdf, « motdepasse » / « proprietaire » ; R6 par défaut, ou ce que disent [options]."""
+    """Chiffré par qpdf, « motdepasse » / « proprietaire », en R6 ; ou ce que disent [options]."""
     with pikepdf.open(io.BytesIO(source)) as pdf:
-        return saved(pdf, encryption=pikepdf.Encryption(user=USER_PW, owner=OWNER_PW, **({"R": 6} | options)))
+        return saved(pdf, encryption=pikepdf.Encryption(**({"user": USER_PW, "owner": OWNER_PW, "R": 6} | options)))
 
 
 def with_append_only(source: bytes) -> bytes:
@@ -495,7 +508,7 @@ def empty_signature_field(writer: IncrementalPdfFileWriter) -> None:
 def producer_of(name: str) -> str:
     if name in ("ur3-seul.pdf", "ajouts-seulement.pdf"):
         return "reportlab + pikepdf/qpdf"
-    if name == "chiffre-aes256-xref-faux.pdf":
+    if name in ("chiffre-aes256-xref-faux.pdf", "chiffre-tabulations-xref-faux.pdf"):
         return "reportlab + pikepdf/qpdf + script"
     if name == "chiffre-xref-faux.pdf":
         return "make_corpus.py + script"
@@ -538,6 +551,8 @@ FACTS = {
                                                encryption=Encryption(USER_PW, OWNER_PW, 4, NEITHER_ANNOTATE_NOR_FILL)),
     "p6/chiffre-aes256-xref-faux.pdf": Facts(**BASE, broken_structure=True,
                                              encryption=Encryption(USER_PW, OWNER_PW, 6, ALL_RIGHTS_BUT_ASSEMBLY)),
+    "p6/chiffre-tabulations-xref-faux.pdf": Facts(**BASE, broken_structure=True,
+                                                  encryption=Encryption(TABS_PW, OWNER_PW, 4, ALL_RIGHTS_BUT_ASSEMBLY)),
     # Repris du corpus de base (tools/make_corpus.py) ; les chiffrés tels qu'il les déclare.
     "texte-latin.pdf": Facts(),
     "formulaire.pdf": Facts(fields=("nom",)),
@@ -610,6 +625,8 @@ def cases(sources: dict[str, Source]) -> list[Case]:
         *of("p6/certifie-chiffre.pdf", (Kind.METADATA,), openings=("owner",)),
         *of("p6/certifie-chiffre-xref-faux.pdf", (Kind.ANNOTATE,), openings=("user", "owner")),
         *of("p6/chiffre-aes256-xref-faux.pdf", (Kind.ANNOTATE,), openings=("user", "owner")),
+        # Deux mots de passe connus qu'un rechiffrement ne garderait pas (relecture adverse de l'étape 2.4, D-057).
+        *of("p6/chiffre-tabulations-xref-faux.pdf", (Kind.ANNOTATE,), openings=("user", "owner")),
         # Plusieurs genres dans un même enregistrement.
         together("p6/certifie-p2.pdf", (Kind.ANNOTATE, Kind.FILL), "libre"),
         together("p6/certifie-p3.pdf", (Kind.ANNOTATE, Kind.FILL), "libre"),

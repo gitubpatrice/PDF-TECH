@@ -6,7 +6,8 @@ docs/03-ARCHITECTURE.md §17). Chacun porte une seule particularité, dite dans 
 - chiffrement : AESV2 sans /Length (conforme : /Length ne vaut que pour V 2 et 3), impression fidèle sans impression
   (bit 12 sans le bit 3), filtre inconnu, R6 dont les deux mots de passe sont le même, R6 à l'/ID vide ; puis, à
   l'étape 2.4 (D-057), deux chiffrés dont un rechiffrement de PdfBox ne garderait pas les mots de passe : un R4 au
-  propriétaire vide, un R4 dont le mot de passe utilisateur porte des tabulations ;
+  propriétaire vide, un R4 dont le mot de passe utilisateur porte des tabulations ; et, après sa relecture adverse, un
+  R4 dont le mot de passe utilisateur fait 40 octets, que le propriétaire ne retrouve pas avec certitude ;
 - signatures : droits d'usage sous /UR (la clé d'avant /UR3), verrous multiples (un /Lock d'action inconnue, deux
   références FieldMDP) ; puis, après la relecture adverse de l'étape 2.3 (lecture prudente de ce qu'une signature
   permet encore, R-15) : une certification au /P illisible, un /DocMDP qui n'est pas un dictionnaire, une signature de
@@ -53,12 +54,12 @@ from reportlab.pdfgen import canvas
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # -I retire le dossier du script du chemin d'import
 import check_corpus_fonts  # noqa: E402
 import make_corpus_p6  # noqa: E402 - ce que le générateur de p6 sait de ses fichiers
+from corpus_passwords import LONG_USER_PW, TABS_PW  # noqa: E402
 from make_corpus import (  # noqa: E402 - mots de passe, faits relus par qpdf
-    OWNER_PW, PASSWORDS, USER_PW, Known, certification, corpus_facts, keeps_passwords, known_of, locks_of, qpdf_opens,
-    signature_lock, write_facts_json)
+    CERTAIN_USER_BYTES, OWNER_PW, PASSWORDS, USER_PW, Known, certification, corpus_facts, keeps_passwords, known_of,
+    locks_of, qpdf_opens, signature_lock, write_facts_json)
 
 FOLDER = "limites"
-TABS_PW = "mot\tde\tpasse"  # deux tabulations : admises en R2 à R4, refusées par SASLprep (RFC 4013)
 NESTING = 60_000  # niveaux de tableaux imbriqués : bien plus que ce que tient la pile d'un fil Android
 TRUNCATED = 40  # octets ôtés à la fin du chiffré à table en flux, comme pour tronque-40-octets.pdf
 
@@ -212,7 +213,7 @@ def empty_owner() -> bytes:
     with pikepdf.open(io.BytesIO(data), password="") as pdf:
         expect(pdf.owner_password_matched and pdf.encryption.R == 4
                and pdf.encryption.stream_method.name == "rc4", "R4 RC4 ouvert en propriétaire")
-    expect(not keeps_passwords(USER_PW, ""), "propriétaire vide que garderait un rechiffrement")
+    expect(not keeps_passwords(USER_PW, "", 4), "propriétaire vide que garderait un rechiffrement")
     return data
 
 
@@ -220,7 +221,16 @@ def tabs_in_password() -> bytes:
     """R4 AES-128 dont le mot de passe utilisateur porte deux tabulations : admises en R2 à R4, refusées par le
     SASLprep d'un rechiffrement en R6."""
     data = encrypted_with_pikepdf("Tabulations dans le mot de passe", user=TABS_PW, owner=OWNER_PW, R=4, aes=True)
-    expect(not keeps_passwords(TABS_PW, OWNER_PW), "mot de passe que SASLprep accepte")
+    expect(not keeps_passwords(TABS_PW, OWNER_PW, 4), "mot de passe que SASLprep accepte")
+    return data
+
+
+def long_user_password() -> bytes:
+    """R4 AES-128 dont le mot de passe utilisateur fait 40 octets : /O n'en garde que les 32 premiers, sans le
+    remplissage qui en marquerait la fin. Ouvert par le propriétaire, il ne se retrouve pas avec certitude."""
+    data = encrypted_with_pikepdf("Mot de passe utilisateur long", user=LONG_USER_PW, owner=OWNER_PW, R=4, aes=True)
+    expect(len(LONG_USER_PW.encode("latin-1")) > CERTAIN_USER_BYTES, "mot de passe utilisateur court")
+    expect(keeps_passwords(LONG_USER_PW, OWNER_PW, 4), "mot de passe qu'un rechiffrement ne garderait pas")
     return data
 
 
@@ -440,6 +450,9 @@ def produce(p6: Path) -> list[Limit]:
         Limit(f"{FOLDER}/chiffre-tabulations.pdf", "pikepdf/qpdf", "R4 AES-128 dont le mot de passe utilisateur porte "
               "deux tabulations, que le SASLprep d'un rechiffrement R6 refuse", Known(user=TABS_PW, owner=OWNER_PW),
               tabs_in_password()),
+        Limit(f"{FOLDER}/chiffre-utilisateur-long.pdf", "pikepdf/qpdf", "R4 AES-128 dont le mot de passe utilisateur "
+              "fait 40 octets : /O n'en garde que 32, sans le remplissage qui en marquerait la fin",
+              Known(user=LONG_USER_PW, owner=OWNER_PW), long_user_password()),
         Limit(f"{FOLDER}/droits-usage-ur.pdf", "pikepdf/qpdf", "/Perms /UR (avant /UR3), signature factice",
               Known(), usage_rights_ur()),
         Limit(f"{FOLDER}/verrous-multiples.pdf", "pikepdf/qpdf, de p6/champ-verrouille.pdf", "/Lock d'action "

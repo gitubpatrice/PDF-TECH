@@ -6,6 +6,7 @@ chiffre-r6-meme-mot-de-passe.pdf	2450	d47798f27cbe4c7cb0cc4a4bb78abe2406e3096907
 chiffre-r6-id-vide.pdf	2434	53362a1d9e50e4def6e410e8aefdf6fdffe57b09758f2c6dba22260418586741	pikepdf/qpdf, puis octets	R6 au trailer /ID []
 chiffre-proprietaire-vide.pdf	1749	bb3d886470a0ecd80739abfe446eef69338eba9cab695985dd4bd80c639453c6	pyHanko	R4 RC4 de 128 bits au mot de passe propriétaire vide : un rechiffrement de PdfBox le remplacerait par l'utilisateur
 chiffre-tabulations.pdf	2182	55b793c149190693e271fb8bac8f7b90cccb929d1649cde172cbd11ad67ca8ae	pikepdf/qpdf	R4 AES-128 dont le mot de passe utilisateur porte deux tabulations, que le SASLprep d'un rechiffrement R6 refuse
+chiffre-utilisateur-long.pdf	2150	3d8e2044a57311a59d9b6266fb340acd511e100129ee6b7e0a59ff7aa967f800	pikepdf/qpdf	R4 AES-128 dont le mot de passe utilisateur fait 40 octets : /O n'en garde que 32, sans le remplissage qui en marquerait la fin
 droits-usage-ur.pdf	2060	964f9457985e67b9f4a677c900fba8509ccedc1c884abfa6dee18cb08730168b	pikepdf/qpdf	/Perms /UR (avant /UR3), signature factice
 verrous-multiples.pdf	14561	bed52eba2884d518bfcceeac340820df3f251299ffcd15ded4f0179a73aef0b0	pikepdf/qpdf, de p6/champ-verrouille.pdf	/Lock d'action inconnue, et deux références FieldMDP (Include « verrouille », Exclude « libre »)
 certification-p-illisible.pdf	14334	9c2e466139887a59d1526f305bee479efc41491a9c8a0f8be5dff83c85afff85	pikepdf/qpdf, de p6/certifie-p2.pdf	certification dont le /P est le nom /Deux

@@ -161,6 +161,10 @@ class GuardTest {
         val ownerOnly = facts(encryption = byOwner(userPassword = null), structureSound = false)
         assertThat(Guard.judge(ownerOnly, only(DRAW)))
             .isEqualTo(Verdict.Refused(listOf(Refusal.RepairNeedsBothPasswords)))
+        // Les deux connus, mais que le rechiffrement ne garderait pas : aucun mot de passe n'y peut rien, l'écran le dit.
+        val notKept = facts(encryption = byOwner(userPassword = Password("u"), kept = false), structureSound = false)
+        assertThat(Guard.judge(notKept, only(DRAW)))
+            .isEqualTo(Verdict.Refused(listOf(Refusal.RepairCannotKeepPasswords)))
     }
 
     @Test
@@ -236,13 +240,17 @@ class GuardTest {
         reencryption = null,
     )
 
-    /** Ouvert par le propriétaire ; rechiffrable si [userPassword] est retrouvé. */
-    private fun byOwner(userPassword: Password?, userRights: Set<DocumentRight> = DocumentRight.entries.toSet()) =
-        EncryptionFacts(
-            revision = 6,
-            userRights = Rights(userRights),
-            openedAsOwner = true,
-            userPassword = userPassword,
-            reencryption = userPassword?.let { checkNotNull(Reencryption.of(Password("o"), it, Rights(userRights))) },
-        )
+    /** Ouvert par le propriétaire ; rechiffrable si [userPassword] est retrouvé, et que le rechiffrement le garde. */
+    private fun byOwner(
+        userPassword: Password?,
+        userRights: Set<DocumentRight> = DocumentRight.entries.toSet(),
+        kept: Boolean = true,
+    ) = EncryptionFacts(
+        revision = 6,
+        userRights = Rights(userRights),
+        openedAsOwner = true,
+        userPassword = userPassword,
+        reencryption = userPassword?.takeIf { kept }
+            ?.let { checkNotNull(Reencryption.of(Password("o"), it, Rights(userRights), revision = 6)) },
+    )
 }

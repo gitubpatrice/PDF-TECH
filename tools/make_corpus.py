@@ -680,24 +680,59 @@ def standard_encryption(pdf: pikepdf.Pdf, raw: bytes, known: Known, problems: li
         "user": known.user,
         "owner": known.owner,
         "user_rights": sorted(right for right in RIGHTS if getattr(pdf.allow, right)),
-        "reencryptable": None if known.user is None or known.owner is None else keeps_passwords(known.user, known.owner),
+        "reencryptable": None if known.user is None or known.owner is None
+        else keeps_passwords(known.user, known.owner, int(encrypt.R)),
     }
 
 
-def keeps_passwords(user: str, owner: str) -> bool:
-    """Un rechiffrement en AES-256 par PdfBox garde-t-il ces deux mots de passe tels quels (D-057) ? Non si le
-    propriétaire est vide et l'utilisateur non (PdfBox le remplace par l'utilisateur), ni si l'un des deux est refusé
-    par SASLprep, que PdfBox leur applique en R6. Écrit ici sans PdfBox, d'après RFC 4013 ; le moteur, lui, le fait
-    juger par PdfBox (EncryptionFacts.kt, Reencryption.of) : les tests confrontent les deux."""
-    return (owner != "" or user == "") and saslprep_accepts(user) and saslprep_accepts(owner)
+LAST_RC4_REVISION = 4  # la dernière révision où un mot de passe est fait d'octets, complétés à 32 (RC4, AES-128)
+CERTAIN_USER_BYTES = 30  # en R2 à R4, le mot de passe utilisateur que /O délimite avec certitude (EncryptionFacts.kt)
+R6_PASSWORD_BYTES = 127  # en R6, ce que PdfBox garde d'un mot de passe préparé, en octets UTF-8
 
 
-def saslprep_accepts(password: str) -> bool:
-    """SASLprep (RFC 4013) accepte [password] comme chaîne enregistrée : correspondances (B.1 effacés, espaces non
-    ASCII rendus en espace), NFKC, caractères interdits (C.1.2 à C.9), sens d'écriture (RFC 3454 §6), caractères non
-    assignés (A.1). Les tables sont celles d'Unicode 3.2 (`stringprep`) ; PdfBox juge « assigné » selon l'Unicode de
-    l'appareil, plus récent : sur un caractère assigné depuis, ce jugement-ci est plus strict, et le corpus n'en a
-    pas."""
+def keeps_passwords(user: str, owner: str, revision: int) -> bool:
+    """Un rechiffrement en AES-256 par PdfBox garde-t-il ces deux mots de passe tels quels (D-057) ? Écrit ici sans
+    PdfBox, d'après les normes et le bytecode de PdfBox-Android 2.0.27.0 ; le moteur, lui, en fait juger PdfBox sur un
+    document d'essai (EncryptionFacts.kt, Reencryption.of) : les tests confrontent les deux. Il faut :
+    - en R2 à R4, que chacun s'écrive pareil en ISO 8859-1, où PdfBox le lit, et en PDFDocEncoding, où la norme le lit ;
+    - que SASLprep, que PdfBox applique aux deux en R6, les accepte ;
+    - que la sortie s'ouvre comme l'entrée : le propriétaire en propriétaire, l'utilisateur en utilisateur (en
+      propriétaire s'il est le même), et rien sans mot de passe si l'utilisateur en a un. PdfBox remplace un
+      propriétaire vide par l'utilisateur, et, à l'ouverture, essaie d'abord le propriétaire."""
+    if revision <= LAST_RC4_REVISION and not (reads_alike_in_both_encodings(user)
+                                              and reads_alike_in_both_encodings(owner)):
+        return False
+    stored_owner, stored_user = prepared(owner or user), prepared(user)
+    if stored_owner is None or stored_user is None:
+        return False
+
+    def opener(password: str) -> str | None:
+        typed = prepared(password)
+        return "owner" if typed == stored_owner else "user" if typed == stored_user else None
+
+    return (opener(owner) == "owner" and opener(user) == ("owner" if user == owner else "user")
+            and (user == "" or opener("") is None))
+
+
+def reads_alike_in_both_encodings(password: str) -> bool:
+    """[password] s'écrit pareil en ISO 8859-1 et en PDFDocEncoding : des caractères imprimables, sauf 0xA0 (« € » en
+    PDFDocEncoding, espace insécable en ISO 8859-1) et 0xAD (absent de PDFDocEncoding, trait d'union conditionnel en
+    ISO 8859-1)."""
+    return all(0x20 <= ord(char) <= 0x7E or (0xA1 <= ord(char) <= 0xFF and ord(char) != 0xAD) for char in password)
+
+
+def prepared(password: str) -> bytes | None:
+    """Ce que fait R6 d'un mot de passe : SASLprep, puis ses 127 premiers octets UTF-8 ; nul si SASLprep le refuse."""
+    text = saslprep(password)
+    return None if text is None else text.encode("utf-8")[:R6_PASSWORD_BYTES]
+
+
+def saslprep(password: str) -> str | None:
+    """[password] préparé par SASLprep (RFC 4013) comme chaîne enregistrée ; nul s'il le refuse. Correspondances (B.1
+    effacés, espaces non ASCII rendus en espace), NFKC, caractères interdits (C.1.2 à C.9), sens d'écriture (RFC 3454
+    §6), caractères non assignés (A.1). Les tables sont celles d'Unicode 3.2 (`stringprep`) ; PdfBox juge « assigné »
+    selon l'Unicode de l'appareil, plus récent : sur un caractère assigné depuis, ce jugement-ci est plus strict, et le
+    corpus n'en a pas."""
     mapped = "".join(" " if stringprep.in_table_c12(char) else char
                      for char in password if not stringprep.in_table_b1(char))
     text = unicodedata.normalize("NFKC", mapped)
@@ -705,11 +740,12 @@ def saslprep_accepts(password: str) -> bool:
                   stringprep.in_table_c3, stringprep.in_table_c4, stringprep.in_table_c5, stringprep.in_table_c6,
                   stringprep.in_table_c7, stringprep.in_table_c8, stringprep.in_table_c9)
     if any(test(char) for char in text for test in prohibited):
-        return False
+        return None
     if any(stringprep.in_table_d1(char) for char in text):
-        return (not any(stringprep.in_table_d2(char) for char in text)
-                and stringprep.in_table_d1(text[0]) and stringprep.in_table_d1(text[-1]))
-    return True
+        sound = (not any(stringprep.in_table_d2(char) for char in text)
+                 and stringprep.in_table_d1(text[0]) and stringprep.in_table_d1(text[-1]))
+        return text if sound else None
+    return text
 
 
 def terminal_fields(pdf: pikepdf.Pdf) -> Iterable[tuple[pikepdf.Object | None, pikepdf.Dictionary]]:

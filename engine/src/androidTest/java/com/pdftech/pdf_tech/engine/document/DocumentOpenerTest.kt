@@ -68,9 +68,11 @@ class DocumentOpenerTest {
     @Test
     fun anEncryptedFileOpenedByItsOwnerGivesEveryRightAndItsUserPasswordWhereTheNormKeepsIt() {
         val encrypted = standardEncrypted()
-        // Les branches de la règle : /O qui contient le mot de passe utilisateur (R2 à R4), les empreintes de R5 et R6,
-        // où un mot de passe utilisateur non vide et distinct ne se retrouve pas, et le mot de passe partagé.
-        assertThat(encrypted.values.any { it.revision!! <= LAST_RC4_REVISION }).isTrue()
+        // Les branches de la règle : /O qui contient le mot de passe utilisateur (R2 à R4), certain s'il fait au plus
+        // 30 octets, les empreintes de R5 et R6, où un mot de passe utilisateur non vide et distinct ne se retrouve
+        // pas, et le mot de passe partagé.
+        assertThat(encrypted.values.any { it.revision!! <= LAST_RC4_REVISION && it.userCertainInOwnerKey }).isTrue()
+        assertThat(encrypted.values.any { it.revision!! <= LAST_RC4_REVISION && !it.userCertainInOwnerKey }).isTrue()
         assertThat(encrypted.values.any { it.revision!! > LAST_RC4_REVISION && it.user!!.isNotEmpty() }).isTrue()
         assertThat(encrypted.values.any { it.revision!! > LAST_RC4_REVISION && it.user == it.owner }).isTrue()
         // Retrouvés, mais qu'un rechiffrement ne garderait pas (D-057) : un propriétaire vide, une tabulation.
@@ -81,7 +83,10 @@ class DocumentOpenerTest {
             opened(name, Password(expected.owner!!)).use { document ->
                 val read = checkNotNull(document.facts.encryption) { name }
                 val user = expected.user!!
-                val recoverable = expected.revision!! <= LAST_RC4_REVISION || user.isEmpty() || user == expected.owner
+                val recoverable = when {
+                    expected.revision!! <= LAST_RC4_REVISION -> expected.userCertainInOwnerKey
+                    else -> user.isEmpty() || user == expected.owner
+                }
                 assertWithMessage("$name : propriétaire").that(read.openedAsOwner).isTrue()
                 assertWithMessage("$name : droits").that(read.rights).isEqualTo(Rights.ALL)
                 assertWithMessage("$name : mot de passe utilisateur")
@@ -301,6 +306,13 @@ class DocumentOpenerTest {
         .filterValues { !it.damaged && it.encryption?.filter == STANDARD }
         .mapValues { it.value.encryption!! }
 
+    /**
+     * En R2 à R4, `/O` porte les 32 premiers octets du mot de passe utilisateur, complétés par un remplissage : certain
+     * s'il en reste au moins deux octets (EncryptionFacts.kt, `fromOwnerKey`).
+     */
+    private val ExpectedEncryption.userCertainInOwnerKey: Boolean
+        get() = user!!.toByteArray(Charsets.ISO_8859_1).size <= CERTAIN_USER_BYTES
+
     private fun providers(): List<String> = Security.getProviders().map { "${it.name} ${it.javaClass.name}" }
 
     private fun assertEncryption(name: String, read: EncryptionFacts?, expected: ExpectedEncryption?) {
@@ -351,6 +363,7 @@ class DocumentOpenerTest {
         const val STANDARD = "Standard"
         const val PUBLIC_KEY = "Adobe.PubSec"
         const val LAST_RC4_REVISION = 4
+        const val CERTAIN_USER_BYTES = 30
         const val SHORTENED_LENGTH = 100L
     }
 }
