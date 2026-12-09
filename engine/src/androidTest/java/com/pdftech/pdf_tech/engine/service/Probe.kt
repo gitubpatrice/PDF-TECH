@@ -8,28 +8,24 @@ import android.os.Binder
 import android.os.IBinder
 import android.os.ParcelFileDescriptor
 import android.os.Process
+import android.system.ErrnoException
+import android.system.Os
 import com.pdftech.pdf_tech.engine.client.EngineJobs
 import com.pdftech.pdf_tech.engine.client.InputOpener
 import com.pdftech.pdf_tech.engine.client.InputOpening
 import com.pdftech.pdf_tech.engine.contract.InputRef
 import com.pdftech.pdf_tech.engine.contract.JobEvent
 import com.pdftech.pdf_tech.engine.contract.Outcome
-import com.pdftech.pdf_tech.engine.contract.OutputFile
-import com.pdftech.pdf_tech.engine.contract.OutputKind
-import com.pdftech.pdf_tech.engine.contract.Outputs
 import com.pdftech.pdf_tech.engine.contract.Password
-import com.pdftech.pdf_tech.engine.contract.Refusal
 import com.pdftech.pdf_tech.engine.contract.RotatePages
 import com.pdftech.pdf_tech.engine.contract.Rotation
 import com.pdftech.pdf_tech.engine.contract.ToolRequest
-import com.pdftech.pdf_tech.engine.contract.ToolValue
 import com.pdftech.pdf_tech.engine.contract.WorkspaceRef
 import com.pdftech.pdf_tech.engine.document.Modification
 import com.pdftech.pdf_tech.engine.document.ModificationKind
-import com.pdftech.pdf_tech.engine.document.SaveMode
 import com.pdftech.pdf_tech.engine.job.DocumentWork
 import com.pdftech.pdf_tech.engine.job.JobCancelledException
-import com.pdftech.pdf_tech.engine.job.JobScope
+import com.pdftech.pdf_tech.engine.job.ModifyScope
 import com.pdftech.pdf_tech.engine.write.Workspace
 import com.pdftech.pdf_tech.engine.write.Workspaces
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
@@ -46,119 +42,106 @@ import java.util.concurrent.atomic.AtomicInteger
 /**
  * Ce que fait la sonde, l'outil de Pivoter : il se lit dans un fichier que le test dépose dans l'espace de travail de la
  * demande ([workspaceIn]), comme l'appli y dépose les gros paramètres. La sonde ne tourne qu'à `run`, sur un document
- * que la vraie tâche a ouvert et jugé.
+ * que la vraie tâche a copié, ouvert et jugé, et ne reçoit que ce que reçoit un outil sur un document : de quoi
+ * s'annuler et dire où elle en est (D-057). Ce qu'elle a vu, elle l'écrit dans l'espace ([ProbeTools.SEEN]), que le
+ * test relit ; la vraie tâche enregistre ensuite le document selon la garde.
  */
 internal enum class Probe {
+    /** Ne modifie rien : la tâche enregistre le document tel quel. */
     DONE {
-        override fun act(input: InputRef, job: JobScope) = done("out.pdf")
-    },
-    REFUSED {
-        override fun act(input: InputRef, job: JobScope) = Outcome.Refused(listOf(Refusal.Unreadable))
-    },
-
-    /** Une valeur de deux mégaoctets environ : plus que n'en porte un appel `oneway`. */
-    HUGE {
-        override fun act(input: InputRef, job: JobScope) =
-            Outcome.Done(Outputs(List(HUGE_OUTPUTS) { OutputFile("f".repeat(LONGEST_NAME), OutputKind.PDF) }))
+        override fun act(scope: ModifyScope, workspace: File) = Unit
     },
     BUG {
-        override fun act(input: InputRef, job: JobScope): Outcome<ToolValue> = error("sonde")
+        override fun act(scope: ModifyScope, workspace: File): Unit = error("sonde")
     },
     PROGRESS {
-        override fun act(input: InputRef, job: JobScope) = pages(job, stepMillis = 5)
+        override fun act(scope: ModifyScope, workspace: File) = pages(scope, stepMillis = 5)
     },
 
     /** Comme [PROGRESS], en trois secondes environ, et en lisant l'annulation : une tâche longue et saine. */
     SLOW {
-        override fun act(input: InputRef, job: JobScope) = pages(job, stepMillis = 75)
-    },
-
-    /** Ouvre son entrée une fois de plus, et la lit. */
-    READ_INPUT {
-        override fun act(input: InputRef, job: JobScope): Outcome<ToolValue> {
-            val size = ParcelFileDescriptor.AutoCloseInputStream(job.openInput(input)).use { it.readBytes().size }
-            return done("size-$size")
-        }
-    },
-
-    /** Demande une entrée que la demande ne nomme pas. */
-    READ_UNDECLARED {
-        override fun act(input: InputRef, job: JobScope): Outcome<ToolValue> {
-            job.openInput(InputRef(input.index + 1))
-            return done("out.pdf")
-        }
-    },
-
-    /** Ouvre son entrée une fois de plus, et ne la ferme pas. */
-    LEAK_INPUT {
-        override fun act(input: InputRef, job: JobScope): Outcome<ToolValue> {
-            job.openInput(input)
-            return done("out.pdf")
-        }
+        override fun act(scope: ModifyScope, workspace: File) = pages(scope, stepMillis = 75)
     },
     BAD_PROGRESS {
-        override fun act(input: InputRef, job: JobScope): Outcome<ToolValue> {
-            job.progress(2, 4)
-            job.progress(1, 4)
-            return done("out.pdf")
+        override fun act(scope: ModifyScope, workspace: File) {
+            scope.progress(2, 4)
+            scope.progress(1, 4)
         }
     },
 
-    /** Rend ce que `scratch/` contient pendant que le document est ouvert, hors ce que la sonde y laisse. */
+    /** Note ce que `scratch/` contient pendant que le document est ouvert, hors ce que la sonde y laisse. */
     LOOKS_IN_SCRATCH {
-        override fun act(input: InputRef, job: JobScope): Outcome<ToolValue> {
-            val names = File(job.workspace.directory, Workspace.SCRATCH).list().orEmpty().filter { it != LEFTOVER }
-            return Outcome.Done(Outputs(names.map { OutputFile(it, OutputKind.PDF) }))
-        }
+        override fun act(scope: ModifyScope, workspace: File) =
+            seen(workspace, File(workspace, Workspace.SCRATCH).list().orEmpty().filter { it != LEFTOVER })
+    },
+
+    /** Note ce que désignent les descripteurs ouverts de `:probe` pendant la modification. */
+    LISTS_DESCRIPTORS {
+        override fun act(scope: ModifyScope, workspace: File) =
+            seen(workspace, File("/proc/self/fd").listFiles().orEmpty().mapNotNull(::linkTarget))
     },
 
     /** S'arrête au premier `checkpoint()` qui suit l'annulation. */
     PATIENT {
-        override fun act(input: InputRef, job: JobScope): Outcome<ToolValue> {
-            job.progress(0, 1)
-            waitForCancel(job)
-            return done("out.pdf")
+        override fun act(scope: ModifyScope, workspace: File) {
+            scope.progress(0, 1)
+            waitForCancel(scope)
         }
     },
 
     /** Ne lit jamais l'annulation : un appel natif bloqué. */
     STUCK {
-        override fun act(input: InputRef, job: JobScope): Outcome<ToolValue> {
-            job.progress(0, 1)
+        override fun act(scope: ModifyScope, workspace: File) {
+            scope.progress(0, 1)
             Thread.sleep(LONG_MILLIS)
-            return done("out.pdf")
         }
     },
 
     /** Annulée, elle manque de mémoire au lieu de s'arrêter. */
     OOM_WHEN_CANCELLED {
-        override fun act(input: InputRef, job: JobScope): Outcome<ToolValue> {
-            job.progress(0, 1)
+        override fun act(scope: ModifyScope, workspace: File) {
+            scope.progress(0, 1)
             try {
-                waitForCancel(job)
+                waitForCancel(scope)
             } catch (expected: JobCancelledException) {
                 exhaustMemory()
             }
-            return done("out.pdf")
         }
     },
     DIE {
-        override fun act(input: InputRef, job: JobScope): Outcome<ToolValue> {
+        override fun act(scope: ModifyScope, workspace: File) {
             Process.killProcess(Process.myPid())
             error("toujours vivant")
         }
     },
     OOM {
-        override fun act(input: InputRef, job: JobScope): Outcome<ToolValue> = exhaustMemory()
+        override fun act(scope: ModifyScope, workspace: File) = exhaustMemory()
     },
 
-    /** Rend le nombre de binders du service créés dans ce processus. */
+    /** Note le nombre de binders du service créés dans ce processus. */
     BINDERS {
-        override fun act(input: InputRef, job: JobScope) = done("binders-${ProbeService.binders.get()}")
+        override fun act(scope: ModifyScope, workspace: File) = seen(workspace, listOf("${ProbeService.binders.get()}"))
+    },
+
+    /**
+     * Écrit des milliers de champs aux noms longs : sur un document dont une signature verrouille tous les champs
+     * (`limites/verrous-multiples.pdf`), la garde les refuse tous, et ce refus pèse plus que n'en porte un appel
+     * `oneway`. La sonde ne tourne jamais.
+     */
+    HUGE {
+        override val modification = Modification(
+            setOf(ModificationKind.ROTATE, ModificationKind.FILL),
+            fields = List(HUGE_FIELDS) { "%0${LONGEST_NAME}d".format(it) }.toSet(),
+        )
+
+        override fun act(scope: ModifyScope, workspace: File): Unit = error("une garde qui refuse ne fait pas tourner l'outil")
     },
     ;
 
-    abstract fun act(input: InputRef, job: JobScope): Outcome<ToolValue>
+    /** Ce que la garde juge de la demande : Pivoter, comme le vrai répartiteur le dit. */
+    open val modification: Modification = Modification(setOf(ModificationKind.ROTATE))
+
+    abstract fun act(scope: ModifyScope, workspace: File)
 
     /**
      * Un espace de travail neuf, créé sous le cache de [context] comme l'appli le crée (R-21), où la sonde lira ce
@@ -178,37 +161,51 @@ internal enum class Probe {
 }
 
 /**
- * Le répartiteur de la sonde : Pivoter, jugé par la vraie tâche sur un document, puis la sonde à la place de l'outil.
- * Deux à la fois dans ce processus, c'est deux voies « outil » : la sonde le refuse, et la tâche finit en
- * `Failed(Internal)`. Chaque fois qu'elle tourne, elle laisse [RAN] dans l'espace, qui dit le mode d'enregistrement
- * qu'elle a reçu (un refus ne doit pas l'y trouver), et [LEFTOVER] dans `scratch/`, comme un outil qui y laisserait un
- * fichier : la fin de l'étape doit le retirer, quelle qu'en soit l'issue.
+ * Le répartiteur de la sonde : Pivoter, copié, jugé et enregistré par la vraie tâche sur un document, la sonde à la
+ * place de l'outil. Il lit la sonde dans l'espace de travail de la demande, sous [root], comme le vrai répartiteur y
+ * lira les gros paramètres d'un outil ; un espace que l'appli n'a pas créé n'en a pas, et la sonde est alors [Probe.DONE]
+ * (la tâche doit refuser l'espace, pas le répartiteur).
+ *
+ * Deux sondes à la fois dans ce processus, c'est deux voies « outil » : la sonde le refuse, et la tâche finit en
+ * `Failed(Internal)`. Chaque fois qu'elle tourne, elle laisse [RAN] dans l'espace (un refus ne doit pas l'y trouver),
+ * et [LEFTOVER] dans `scratch/`, comme un outil qui y laisserait un fichier : la fin de l'étape doit le retirer, quelle
+ * qu'en soit l'issue.
  */
-internal object ProbeTools : ToolDispatcher {
-    const val PAGES = 40
-
-    /** Le fichier de l'espace de travail qui dit ce que fait la sonde. */
-    const val BEHAVIOUR = "sonde"
-
-    /** La marque que la sonde a tourné, et le mode qu'elle a reçu. */
-    const val RAN = "sonde-a-tourne"
-    private val ROTATION = Modification(setOf(ModificationKind.ROTATE))
-    private val busy = AtomicBoolean(false)
-
-    override fun route(request: ToolRequest<*>): DocumentWork<ToolValue> = when (request) {
-        is RotatePages -> DocumentWork(request, ROTATION) { _, mode, job -> act(request.input, mode, job) }
+internal class ProbeTools(private val root: File) : ToolDispatcher {
+    override fun route(request: ToolRequest<*>): DocumentWork = when (request) {
+        is RotatePages -> {
+            val workspace = File(root, request.workspace.name)
+            val behaviour = File(workspace, BEHAVIOUR).takeIf(File::isFile)?.readText()?.let(Probe::valueOf)
+            val probe = behaviour ?: Probe.DONE
+            DocumentWork(request, probe.modification) { _, scope -> act(probe, scope, workspace) }
+        }
     }
 
-    private fun act(input: InputRef, mode: SaveMode, job: JobScope): Outcome<ToolValue> {
+    private fun act(probe: Probe, scope: ModifyScope, workspace: File) {
         check(busy.compareAndSet(false, true)) { "deux outils à la fois" }
         try {
-            val workspace = job.workspace.directory
-            File(workspace, RAN).writeText(mode.name)
+            File(workspace, RAN).createNewFile()
             File(workspace, "${Workspace.SCRATCH}/$LEFTOVER").writeBytes(ByteArray(LEFTOVER_BYTES))
-            return Probe.valueOf(File(workspace, BEHAVIOUR).readText()).act(input, job)
+            probe.act(scope, workspace)
         } finally {
             busy.set(false)
         }
+    }
+
+    companion object {
+        const val PAGES = 40
+
+        /** Le fichier de l'espace de travail qui dit ce que fait la sonde. */
+        const val BEHAVIOUR = "sonde"
+
+        /** La marque que la sonde a tourné. */
+        const val RAN = "sonde-a-tourne"
+
+        /** Ce que la sonde a vu, une ligne par chose. */
+        const val SEEN = "sonde-a-vu"
+
+        /** Une voie pour tout le processus : partagée par les binders, comme la voie elle-même. */
+        private val busy = AtomicBoolean(false)
     }
 }
 
@@ -216,25 +213,31 @@ internal object ProbeTools : ToolDispatcher {
 private const val LEFTOVER = "reste"
 private const val LEFTOVER_BYTES = 4_096
 private const val LONG_MILLIS = 60_000L
-private const val HUGE_OUTPUTS = 8_000
+private const val HUGE_FIELDS = 8_000
 private const val LONGEST_NAME = 128
 
-private fun done(name: String) = Outcome.Done(Outputs(listOf(OutputFile(name, OutputKind.PDF))))
+private fun seen(workspace: File, lines: List<String>) = File(workspace, ProbeTools.SEEN).writeText(lines.joinToString("\n"))
 
-private fun pages(job: JobScope, stepMillis: Long): Outcome<ToolValue> {
+/** Ce que désigne le lien [link] de `/proc/self/fd` ; nul s'il s'est fermé entre-temps. */
+private fun linkTarget(link: File): String? = try {
+    Os.readlink(link.path)
+} catch (expected: ErrnoException) {
+    null
+}
+
+private fun pages(scope: ModifyScope, stepMillis: Long) {
     for (page in 0..ProbeTools.PAGES) {
-        job.checkpoint()
-        job.progress(page, ProbeTools.PAGES)
+        scope.checkpoint()
+        scope.progress(page, ProbeTools.PAGES)
         Thread.sleep(stepMillis)
     }
-    return done("out.pdf")
 }
 
 /** Lit l'annulation jusqu'à ce qu'elle vienne (`JobCancelledException`), ou une minute. */
-private fun waitForCancel(job: JobScope) {
+private fun waitForCancel(scope: ModifyScope) {
     val until = System.nanoTime() + LONG_MILLIS * 1_000_000
     while (System.nanoTime() < until) {
-        job.checkpoint()
+        scope.checkpoint()
         Thread.sleep(10)
     }
 }
@@ -253,7 +256,8 @@ private fun exhaustMemory(): Nothing {
 class ProbeService : Service() {
     private val binder by lazy {
         binders.incrementAndGet()
-        EngineBinder(ProbeTools, Workspaces(Workspaces.rootIn(cacheDir), mainMemoryBytes = 0), GRACE_MILLIS)
+        val root = Workspaces.rootIn(cacheDir)
+        EngineBinder(ProbeTools(root), Workspaces(root, mainMemoryBytes = 0), GRACE_MILLIS)
     }
 
     /** Les ressources de PdfBox, que la vraie tâche emploie dans ce processus, comme le fera le service de `:pdf`. */

@@ -12,6 +12,7 @@ import com.tom_roush.pdfbox.cos.COSStream
 import com.tom_roush.pdfbox.cos.COSString
 import com.tom_roush.pdfbox.cos.COSUpdateInfo
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
 
 /**
  * Un petit document en objets COS, numérotés comme PdfBox les numérote au chargement : catalogue (1), arbre des pages
@@ -41,17 +42,17 @@ class ChangeTrackerTest {
 
     @Test
     fun `sees nothing when nothing changed`() {
-        val tracker = ChangeTracker.snapshot(objects)
+        val tracker = ChangeTracker.snapshot(objects, uncancelled)
 
-        assertThat(tracker.changes(objects).keys).isEmpty()
+        assertThat(tracker.changes(objects, uncancelled).keys).isEmpty()
     }
 
     @Test
     fun `passes a changed dictionary without flagging it`() {
-        val tracker = ChangeTracker.snapshot(objects)
+        val tracker = ChangeTracker.snapshot(objects, uncancelled)
         page.setInt(COSName.ROTATE, 90)
 
-        val changes = tracker.changes(objects)
+        val changes = tracker.changes(objects, uncancelled)
 
         assertThat(changes.keys).containsExactly(key(3))
         assertThat(changes.dictionaries.toList()).containsExactly(page)
@@ -61,32 +62,32 @@ class ChangeTrackerTest {
 
     @Test
     fun `lowers every flag it did not set`() {
-        val tracker = ChangeTracker.snapshot(objects)
+        val tracker = ChangeTracker.snapshot(objects, uncancelled)
         pages.isNeedToBeUpdated = true
         objects[2].isNeedToBeUpdated = true
         page.setInt(COSName.ROTATE, 90)
 
-        tracker.changes(objects)
+        tracker.changes(objects, uncancelled)
 
         assertThat(flagged()).isEmpty()
     }
 
     @Test
     fun `a new object attached to a numbered one changes that one`() {
-        val tracker = ChangeTracker.snapshot(objects)
+        val tracker = ChangeTracker.snapshot(objects, uncancelled)
         val note = dictionary(COSName.SUBTYPE to COSName.getPDFName("Text"))
         note.setItem(COSName.P, page) // un objet numéroté posé directement : écrit en référence par PdfBox
         annotation.setItem(COSName.getPDFName("Popup"), note)
 
-        assertThat(tracker.changes(objects).keys).containsExactly(key(5))
+        assertThat(tracker.changes(objects, uncancelled).keys).containsExactly(key(5))
     }
 
     @Test
     fun `a changed numbered array brings the dictionary that designates it`() {
-        val tracker = ChangeTracker.snapshot(objects)
+        val tracker = ChangeTracker.snapshot(objects, uncancelled)
         annots.add(dictionary(COSName.SUBTYPE to COSName.getPDFName("Square")))
 
-        val changes = tracker.changes(objects)
+        val changes = tracker.changes(objects, uncancelled)
 
         assertThat(changes.keys).containsExactly(key(4))
         assertThat(changes.dictionaries.toList()).containsExactly(page)
@@ -100,10 +101,10 @@ class ChangeTrackerTest {
         outer.add(objects[3])
         page.setItem(COSName.ANNOTS, outerHolder) // la page → tableau 7 → tableau 4 → annotation 5
         val all = objects + outerHolder
-        val tracker = ChangeTracker.snapshot(all)
+        val tracker = ChangeTracker.snapshot(all, uncancelled)
         annots.add(dictionary(COSName.SUBTYPE to COSName.getPDFName("Square")))
 
-        val changes = tracker.changes(all)
+        val changes = tracker.changes(all, uncancelled)
 
         assertThat(changes.keys).containsExactly(key(4))
         assertThat(changes.dictionaries.toList()).containsExactly(page)
@@ -112,59 +113,73 @@ class ChangeTrackerTest {
 
     @Test
     fun `sees new bytes in a stream`() {
-        val tracker = ChangeTracker.snapshot(objects)
+        val tracker = ChangeTracker.snapshot(objects, uncancelled)
         content.createRawOutputStream().use { it.write("1 1 m".toByteArray()) }
 
-        assertThat(tracker.changes(objects).keys).containsExactly(key(6))
+        assertThat(tracker.changes(objects, uncancelled).keys).containsExactly(key(6))
     }
 
     @Test
     fun `reads a stream to its last byte, past the first piece`() {
         val long = ByteArray(LONG_STREAM_BYTES) { (it % 251).toByte() }
         content.createRawOutputStream().use { it.write(long) }
-        val tracker = ChangeTracker.snapshot(objects)
+        val tracker = ChangeTracker.snapshot(objects, uncancelled)
         long[long.lastIndex] = (long.last() + 1).toByte()
         content.createRawOutputStream().use { it.write(long) }
 
-        assertThat(tracker.changes(objects).keys).containsExactly(key(6))
+        assertThat(tracker.changes(objects, uncancelled).keys).containsExactly(key(6))
     }
 
     @Test
     fun `a reference and the numbered dictionary itself are the same thing`() {
-        val tracker = ChangeTracker.snapshot(objects)
+        val tracker = ChangeTracker.snapshot(objects, uncancelled)
         page.setItem(COSName.PARENT, pages) // au lieu du COSObject : PdfBox écrit « 2 0 R » dans les deux cas
 
-        assertThat(tracker.changes(objects).keys).isEmpty()
+        assertThat(tracker.changes(objects, uncancelled).keys).isEmpty()
     }
 
     @Test
     fun `the order of the keys does not matter`() {
-        val tracker = ChangeTracker.snapshot(objects)
+        val tracker = ChangeTracker.snapshot(objects, uncancelled)
         val type = page.getItem(COSName.TYPE)
         page.removeItem(COSName.TYPE)
         page.setItem(COSName.TYPE, type)
 
-        assertThat(tracker.changes(objects).keys).isEmpty()
+        assertThat(tracker.changes(objects, uncancelled).keys).isEmpty()
     }
 
     @Test
     fun `new objects that designate each other do not loop`() {
-        val tracker = ChangeTracker.snapshot(objects)
+        val tracker = ChangeTracker.snapshot(objects, uncancelled)
         val first = COSDictionary()
         val second = COSDictionary()
         first.setItem(COSName.NEXT, second)
         second.setItem(COSName.PREV, first)
         page.setItem(COSName.getPDFName("Essai"), first)
 
-        assertThat(tracker.changes(objects).keys).containsExactly(key(3))
+        assertThat(tracker.changes(objects, uncancelled).keys).containsExactly(key(3))
     }
 
     @Test
     fun `the same value written differently is a change`() {
-        val tracker = ChangeTracker.snapshot(objects)
+        val tracker = ChangeTracker.snapshot(objects, uncancelled)
         annotation.setItem(COSName.CONTENTS, COSName.getPDFName("a")) // un nom n'est pas une chaîne
 
-        assertThat(tracker.changes(objects).keys).containsExactly(key(5))
+        assertThat(tracker.changes(objects, uncancelled).keys).containsExactly(key(5))
+    }
+
+    /** Un gros document s'annule pendant l'empreinte : à chaque objet, avant et après la modification. */
+    @Test
+    fun `each object it fingerprints is a checkpoint`() {
+        var calls = 0
+        val counting: () -> Unit = { calls++ }
+
+        val tracker = ChangeTracker.snapshot(objects, counting)
+        assertThat(calls).isEqualTo(objects.size)
+        tracker.changes(objects, counting)
+        assertThat(calls).isEqualTo(2 * objects.size)
+
+        assertThrows<IllegalStateException> { ChangeTracker.snapshot(objects) { error("annulée") } }
     }
 
     /** Les drapeaux `needToBeUpdated` posés, sur les objets et sur leurs porteurs `COSObject`. */
@@ -176,6 +191,9 @@ class ChangeTrackerTest {
     }
 
     private companion object {
+        /** Une tâche jamais annulée. */
+        val uncancelled: () -> Unit = {}
+
         /** Plus de deux morceaux de lecture de [ChangeTracker], et pas un multiple de leur taille. */
         const val LONG_STREAM_BYTES = 150_001
 

@@ -228,14 +228,21 @@ class GuardTest {
     /** « Ajouts seulement » sans signature : ce que laisse un outil qui retire les signatures sans le drapeau. */
     private fun appendOnly() = SignatureFacts(0, null, null, emptyList(), usageRights = false, appendOnly = true)
 
-    private fun byUser(granted: Set<DocumentRight>) =
-        EncryptionFacts(revision = 6, userRights = Rights(granted), openedAsOwner = false, userPassword = null)
+    private fun byUser(granted: Set<DocumentRight>) = EncryptionFacts(
+        revision = 6,
+        userRights = Rights(granted),
+        openedAsOwner = false,
+        userPassword = null,
+        reencryption = null,
+    )
 
+    /** Ouvert par le propriétaire ; rechiffrable si [userPassword] est retrouvé. */
     private fun byOwner(userPassword: Password?, userRights: Set<DocumentRight> = DocumentRight.entries.toSet()) =
         EncryptionFacts(
             revision = 6,
             userRights = Rights(userRights),
             openedAsOwner = true,
             userPassword = userPassword,
+            reencryption = userPassword?.let { checkNotNull(Reencryption.of(Password("o"), it, Rights(userRights))) },
         )
 }

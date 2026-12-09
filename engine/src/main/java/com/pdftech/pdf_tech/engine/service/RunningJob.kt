@@ -3,6 +3,7 @@ package com.pdftech.pdf_tech.engine.service
 import android.os.IBinder
 import android.os.ParcelFileDescriptor
 import android.os.RemoteException
+import android.system.Os
 import android.system.OsConstants
 import com.pdftech.pdf_tech.engine.client.IInputSource
 import com.pdftech.pdf_tech.engine.client.IJobListener
@@ -95,7 +96,9 @@ internal class RunningJob(
             is InputOpening.Unavailable -> throw InputUnavailableException(input, opening.problem)
         }
         opened += descriptor
-        check(descriptor.isReadOnly()) { "entrée ${input.index} ouverte en écriture" }
+        // Une paire de sockets, que donne un fournisseur sans fichier, s'ouvre en lecture et en écriture par nature :
+        // le contrôle vaut pour un fichier ordinaire. Le moteur n'écrit dans aucune entrée (D-057).
+        check(!descriptor.isRegularFile() || descriptor.isReadOnly()) { "entrée ${input.index} ouverte en écriture" }
         return descriptor
     }
 
@@ -158,6 +161,8 @@ private fun ParcelFileDescriptor.isReadOnly(): Boolean {
     }
     return checkNotNull(flags) { "mode d'accès illisible" } and OsConstants.O_ACCMODE == OsConstants.O_RDONLY
 }
+
+private fun ParcelFileDescriptor.isRegularFile(): Boolean = OsConstants.S_ISREG(Os.fstat(fileDescriptor).st_mode)
 
 private fun ParcelFileDescriptor.closeQuietly() {
     try {

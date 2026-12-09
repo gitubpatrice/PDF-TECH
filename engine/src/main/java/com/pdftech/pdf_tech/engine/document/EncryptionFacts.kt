@@ -5,7 +5,9 @@ import com.tom_roush.pdfbox.cos.COSName
 import com.tom_roush.pdfbox.cos.COSString
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.encryption.PDEncryption
+import com.tom_roush.pdfbox.pdmodel.encryption.StandardProtectionPolicy
 import com.tom_roush.pdfbox.pdmodel.encryption.StandardSecurityHandler
+import java.io.OutputStream
 
 /**
  * Ce que le chiffrement d'un document ouvert permet d'en faire (docs/phase1/P6-enregistrement.md § PDF chiffré).
@@ -15,6 +17,9 @@ import com.tom_roush.pdfbox.pdmodel.encryption.StandardSecurityHandler
  * utilisateur se retrouve en R2 à R4, où `/O` le contient chiffré ; en R5 et R6, `/O` et `/U` ne sont que des
  * empreintes, il n'est connu que s'il est vide ou égal à celui du propriétaire. Sinon, seul l'ajout incrémental
  * garde le document tel qu'il est protégé. Repris du prototype (`save/EncryptionFacts.kt`).
+ *
+ * Connaître les deux ne suffit pas toujours (D-057) : le rechiffrement en AES-256 doit les garder tels quels, ce que
+ * PdfBox ne fait pas de tous ([Reencryption.of]). Un tel document ne se rechiffre pas, et s'enregistre donc par ajout.
  */
 internal class EncryptionFacts(
     /** `/R` du dictionnaire de chiffrement. */
@@ -25,18 +30,23 @@ internal class EncryptionFacts(
     val openedAsOwner: Boolean,
     /** Le mot de passe utilisateur, s'il est connu (ouvert par le propriétaire seulement) ; nul sinon. */
     val userPassword: Password?,
+    /** De quoi le rechiffrer à l'identique ; nul s'il ne se rechiffre pas. */
+    val reencryption: Reencryption?,
 ) {
     init {
         require(userPassword == null || openedAsOwner) {
             "le mot de passe utilisateur ne se retrouve que par le propriétaire"
+        }
+        require(reencryption == null || reencryption.user == userPassword) {
+            "un rechiffrement sans le mot de passe utilisateur retrouvé"
         }
     }
 
     /** Les droits de qui a ouvert le document. */
     val rights: Rights get() = if (openedAsOwner) Rights.ALL else userRights
 
-    /** Les deux mots de passe sont connus : le document peut être réécrit en entier et rechiffré à l'identique. */
-    val canReencrypt: Boolean get() = userPassword != null
+    /** Le document peut être réécrit en entier, et rechiffré à l'identique. */
+    val canReencrypt: Boolean get() = reencryption != null
 
     companion object {
         /**
@@ -46,20 +56,86 @@ internal class EncryptionFacts(
         fun read(document: PDDocument, password: Password?): EncryptionFacts? {
             val encryption = document.encryption ?: return null
             check(encryption.filter == StandardSecurityHandler.FILTER) { "chiffrement non standard ouvert" }
-            val openedAsOwner = document.currentAccessPermission.isOwnerPermission
+            val openedAsOwner = document.openedWithOwnerPassword
+            val userRights = Rights.of(encryption.permissions, encryption.revision)
+            // Ouvert par le propriétaire, le mot de passe qui l'a ouvert est le sien.
+            val owner = Password(password?.text.orEmpty())
+            val user = if (openedAsOwner) UserPassword(document, encryption).recover(owner.text)?.let(::Password) else null
             return EncryptionFacts(
                 revision = encryption.revision,
-                userRights = Rights.of(encryption.permissions, encryption.revision),
+                userRights = userRights,
                 openedAsOwner = openedAsOwner,
-                userPassword = if (openedAsOwner) {
-                    UserPassword(document, encryption).recover(password?.text.orEmpty())?.let(::Password)
-                } else {
-                    null
-                },
+                userPassword = user,
+                reencryption = user?.let { Reencryption.of(owner, it, userRights) },
             )
         }
     }
 }
+
+/**
+ * Ce qu'il faut pour rechiffrer un document réécrit à l'identique : ses deux mots de passe, et les droits de qui ouvre
+ * avec celui de l'utilisateur. Le chiffrement neuf est toujours un AES-256 (R6).
+ */
+internal class Reencryption private constructor(val owner: Password, val user: Password, val userRights: Rights) {
+    /**
+     * La politique de PdfBox qui le rechiffre : les droits réécrits un à un ([Rights.toAccessPermission]), jamais
+     * l'entier `/P` d'origine, dont le sens dépend de la révision.
+     */
+    fun policy(): StandardProtectionPolicy =
+        StandardProtectionPolicy(owner.text, user.text, userRights.toAccessPermission()).apply {
+            encryptionKeyLength = AES_256_BITS
+        }
+
+    companion object {
+        private const val AES_256_BITS = 256
+
+        /**
+         * De quoi rechiffrer le document de mots de passe [owner] et [user], s'ils se gardent tels quels ; nul sinon.
+         * Deux cas ne se gardent pas (bytecode de PdfBox-Android 2.0.27.0, `prepareDocumentForEncryption`) :
+         * - un propriétaire vide, que PdfBox remplace par l'utilisateur : la sortie donnerait tous les droits à qui
+         *   tape le mot de passe d'ouverture. Seul un document de R2 à R4 y arrive (en R5 et R6, l'utilisateur ne se
+         *   retrouve alors que vide) ;
+         * - un mot de passe que refuse le SASLprep des mots de passe enregistrés (RFC 4013), que PdfBox applique aux
+         *   deux en R6 : un caractère de contrôle, admis en R2 à R4, un caractère d'usage privé, un caractère que
+         *   l'Unicode de l'appareil ne définit pas (`Character.isDefined`), un mélange de sens d'écriture que RFC 3454
+         *   interdit (de l'hébreu qui finit par des chiffres). PdfBox lève alors une `IllegalArgumentException`. Sa
+         *   méthode n'étant pas publique, et son verdict dépendant de l'appareil, c'est PdfBox lui-même qui en juge,
+         *   ici, en chiffrant un document vide avec la même politique.
+         */
+        fun of(owner: Password, user: Password, userRights: Rights): Reencryption? {
+            if (owner.text.isEmpty() && user.text.isNotEmpty()) return null
+            val reencryption = Reencryption(owner, user, userRights)
+            return reencryption.takeIf { it.acceptedByPdfBox() }
+        }
+    }
+
+    private fun acceptedByPdfBox(): Boolean = try {
+        PDDocument().use { trial ->
+            trial.protect(policy())
+            trial.save(Discard)
+        }
+        true
+    } catch (expected: IllegalArgumentException) {
+        false
+    }
+
+    /** Un flux qui ne garde rien : seul compte que PdfBox accepte d'écrire. */
+    private object Discard : OutputStream() {
+        override fun write(b: Int) = Unit
+
+        override fun write(b: ByteArray, off: Int, len: Int) = Unit
+    }
+}
+
+/**
+ * Ce document chiffré a été ouvert avec le mot de passe propriétaire. PdfBox ne le dit pas en clair : son
+ * `isOwnerPermission` ne veut dire que « tous les droits accordés », ce qu'a aussi l'utilisateur d'un `/P` qui accorde
+ * tout (`limites/chiffre-proprietaire-vide`, ouvert par l'utilisateur). Ce qui distingue les deux ouvertures (bytecode
+ * de PdfBox-Android 2.0.27.0, `StandardSecurityHandler.prepareForDecryption`) : le propriétaire reçoit
+ * `AccessPermission.getOwnerAccessPermission()`, l'utilisateur des droits lus de `/P`, puis figés par `setReadOnly()` ;
+ * le document garde cet objet même (`COSParser.getAccessPermission`).
+ */
+internal val PDDocument.openedWithOwnerPassword: Boolean get() = !currentAccessPermission.isReadOnly
 
 /** Retrouve le mot de passe utilisateur d'un document ouvert par le propriétaire, par les calculs publics de PdfBox. */
 private class UserPassword(document: PDDocument, private val encryption: PDEncryption) {

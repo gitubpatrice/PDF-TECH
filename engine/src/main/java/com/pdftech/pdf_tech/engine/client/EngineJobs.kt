@@ -63,14 +63,15 @@ internal class EngineJobs(
         }
 
     /**
-     * Exécute [plan], que `:pdf` refait d'abord sur le fichier tel qu'il est alors (R-12). Un plan accepté ne sert
-     * qu'une fois, pris à la collecte : collecter de nouveau ce flux (`retry`, un `shareIn` relancé) lève, c'est une
-     * erreur de programmation. Une exécution qui finit sans avoir tourné (`EngineStopped`) se relance d'un nouvel
-     * accord, `Plan.accept`.
+     * Exécute [plan], que `:pdf` refait d'abord (R-12) sur la copie de l'entrée que le plan a jugée ; la copie perdue,
+     * sur l'entrée recopiée, qui doit avoir la même empreinte (D-057). Un plan accepté ne sert qu'une fois, pris à la
+     * collecte : collecter de nouveau ce flux (`retry`, un `shareIn` relancé) lève, c'est une erreur de programmation.
+     * Une exécution qui finit sans avoir tourné (`EngineStopped`) se relance d'un nouvel accord, `Plan.accept`.
      */
     fun <V : ToolValue> run(plan: AcceptedPlan<V>, inputs: InputOpener): Flow<JobEvent<V>> = flow {
         plan.claim()
-        emitAll(task(plan.request, JobStage.Run(plan.seen, plan.consented), inputs) { it.toOutcome(plan.request) })
+        val stage = JobStage.Run(plan.seen, plan.fingerprint, plan.consented)
+        emitAll(task(plan.request, stage, inputs) { it.toOutcome(plan.request) })
     }
 
     /** L'étape [stage] de [request] dans `:pdf` : sa progression, puis son issue, que [outcome] tire de sa fin. */

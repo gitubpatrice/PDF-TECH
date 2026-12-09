@@ -5,6 +5,7 @@ import android.os.Parcelable
 import android.os.Process
 import com.pdftech.pdf_tech.engine.contract.Consequence
 import com.pdftech.pdf_tech.engine.contract.Failure
+import com.pdftech.pdf_tech.engine.contract.InputFingerprint
 import com.pdftech.pdf_tech.engine.contract.Outcome
 import com.pdftech.pdf_tech.engine.contract.Plan
 import com.pdftech.pdf_tech.engine.contract.PlanTerms
@@ -25,14 +26,15 @@ internal class JobRequest(val id: Long, val request: ToolRequest<*>, val stage: 
 
 /**
  * L'étape d'une tâche (R-12) : faire son plan, ou l'exécuter. Le plan et le plan accepté ne traversent pas le Binder
- * (docs/03-ARCHITECTURE.md §5) : seuls passent les termes que l'utilisateur a vus et ce qu'il en a accepté.
+ * (docs/03-ARCHITECTURE.md §5) : seuls passent les termes que l'utilisateur a vus, l'empreinte de l'entrée jugée
+ * (D-057) et ce qu'il en a accepté.
  */
 internal sealed interface JobStage : Parcelable {
     @Parcelize
     data object Check : JobStage
 
     @Parcelize
-    data class Run(val seen: PlanTerms, val consented: Set<Consequence>) : JobStage
+    data class Run(val seen: PlanTerms, val fingerprint: InputFingerprint, val consented: Set<Consequence>) : JobStage
 }
 
 /** L'enveloppe de la fin d'une tâche (voir [JobRequest]). */
@@ -41,9 +43,9 @@ internal class JobResult(val end: JobEnd) : Parcelable
 
 /** La fin d'une tâche, telle que le service la dit ; le client en fait une [Outcome] typée ([toOutcome]). */
 internal sealed interface JobEnd : Parcelable {
-    /** Le plan d'une étape `Check` : rien ne refuse la demande, et voici ses termes. */
+    /** Le plan d'une étape `Check` : rien ne refuse la demande, voici ses termes et l'empreinte de l'entrée jugée. */
     @Parcelize
-    data class Planned(val terms: PlanTerms) : JobEnd
+    data class Planned(val terms: PlanTerms, val fingerprint: InputFingerprint) : JobEnd
 
     /** La valeur d'une étape `Run`. */
     @Parcelize
@@ -77,7 +79,7 @@ internal fun <V : ToolValue> JobEnd.toOutcome(request: ToolRequest<V>): Outcome<
 
 /** L'issue d'une étape `Check` : le plan de [request], que seul le client fabrique. Une valeur n'y a pas sa place. */
 internal fun <V : ToolValue> JobEnd.toPlan(request: ToolRequest<V>): Outcome<Plan<V>> = when (this) {
-    is JobEnd.Planned -> Outcome.Done(Plan(request, terms))
+    is JobEnd.Planned -> Outcome.Done(Plan(request, terms, fingerprint))
     is JobEnd.Done, JobEnd.Cancelled -> Outcome.Failed(Failure.Internal)
     is JobEnd.Refused -> Outcome.Refused(reasons)
     is JobEnd.Failed -> Outcome.Failed(failure)

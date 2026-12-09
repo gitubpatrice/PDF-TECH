@@ -21,10 +21,11 @@ public sealed interface ToolRequest<out V : ToolValue> : Parcelable {
 }
 
 /**
- * Une demande à un outil qui modifie un document (D-056) : le moteur l'ouvre avec [password], lit ses faits et le juge
- * à `check`, puis de nouveau à `run`, avant de le confier à l'outil (docs/03-ARCHITECTURE.md §5).
+ * Une demande à un outil qui modifie un document (D-056, D-057) : le moteur en copie l'entrée, l'ouvre avec [password],
+ * lit ses faits et le juge à `check`, puis de nouveau à `run`, avant de le confier à l'outil
+ * (docs/03-ARCHITECTURE.md §5 et §6). Il rend le document modifié, une sortie.
  */
-public sealed interface DocumentRequest<out V : ToolValue> : ToolRequest<V> {
+public sealed interface DocumentRequest : ToolRequest<Outputs> {
     /** Le document à modifier, seule entrée de la demande. */
     public val input: InputRef
 

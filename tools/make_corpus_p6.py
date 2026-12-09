@@ -54,8 +54,8 @@ from reportlab.pdfgen import canvas
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # -I retire le dossier du script du chemin d'import
 import check_corpus_fonts  # noqa: E402
 from make_corpus import (  # noqa: E402 - le corpus de base : mots de passe, chiffrés, clé jetable, faits
-    ENCRYPTED, OWNER_PW, PASSWORDS, RIGHTS, USER_PW, Known, Signing, corpus_facts, known_of, throwaway_signing,
-    write_facts_json)
+    ENCRYPTED, OWNER_PW, PASSWORDS, RIGHTS, USER_PW, Known, Signing, corpus_facts, keeps_passwords, known_of,
+    throwaway_signing, write_facts_json)
 
 # --- Ce que le plan demande -----------------------------------------------------------------------------------------
 
@@ -109,6 +109,11 @@ class Encryption:
         ou égal à celui du propriétaire (le moteur essaie les deux) ; en R5 et R6, /O et /U ne sont que des
         empreintes : sinon, il est perdu (EncryptionFacts.kt)."""
         return opening == "owner" and (self.revision <= 4 or self.user in ("", self.owner))
+
+    def reencryptable(self, opening: str | None) -> bool:
+        """Les deux mots de passe connus, et que le rechiffrement en AES-256 garde tels quels (D-057) : sinon, seul
+        l'ajout garde le document tel qu'il est protégé."""
+        return self.both_passwords_known(opening) and keeps_passwords(self.user, self.owner)
 
 
 @dataclass(frozen=True)
@@ -215,9 +220,10 @@ def refusals(case: Case) -> list[dict]:
 
 
 def rewritable(case: Case) -> bool:
-    """Pas chiffré, ou chiffré et ouvert avec ses deux mots de passe : il peut être réécrit, rechiffré à l'identique."""
+    """Pas chiffré, ou chiffré, ouvert avec ses deux mots de passe, et qu'un rechiffrement garde tels quels : il peut
+    être réécrit, rechiffré à l'identique."""
     encryption = case.source.facts.encryption
-    return encryption is None or encryption.both_passwords_known(case.opening)
+    return encryption is None or encryption.reencryptable(case.opening)
 
 
 def allowed_changes(p: int) -> str:

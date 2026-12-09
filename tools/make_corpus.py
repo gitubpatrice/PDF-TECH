@@ -28,9 +28,11 @@ import html
 import io
 import json
 import shutil
+import stringprep
 import subprocess
 import sys
 import tempfile
+import unicodedata
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
@@ -678,7 +680,36 @@ def standard_encryption(pdf: pikepdf.Pdf, raw: bytes, known: Known, problems: li
         "user": known.user,
         "owner": known.owner,
         "user_rights": sorted(right for right in RIGHTS if getattr(pdf.allow, right)),
+        "reencryptable": None if known.user is None or known.owner is None else keeps_passwords(known.user, known.owner),
     }
+
+
+def keeps_passwords(user: str, owner: str) -> bool:
+    """Un rechiffrement en AES-256 par PdfBox garde-t-il ces deux mots de passe tels quels (D-057) ? Non si le
+    propriétaire est vide et l'utilisateur non (PdfBox le remplace par l'utilisateur), ni si l'un des deux est refusé
+    par SASLprep, que PdfBox leur applique en R6. Écrit ici sans PdfBox, d'après RFC 4013 ; le moteur, lui, le fait
+    juger par PdfBox (EncryptionFacts.kt, Reencryption.of) : les tests confrontent les deux."""
+    return (owner != "" or user == "") and saslprep_accepts(user) and saslprep_accepts(owner)
+
+
+def saslprep_accepts(password: str) -> bool:
+    """SASLprep (RFC 4013) accepte [password] comme chaîne enregistrée : correspondances (B.1 effacés, espaces non
+    ASCII rendus en espace), NFKC, caractères interdits (C.1.2 à C.9), sens d'écriture (RFC 3454 §6), caractères non
+    assignés (A.1). Les tables sont celles d'Unicode 3.2 (`stringprep`) ; PdfBox juge « assigné » selon l'Unicode de
+    l'appareil, plus récent : sur un caractère assigné depuis, ce jugement-ci est plus strict, et le corpus n'en a
+    pas."""
+    mapped = "".join(" " if stringprep.in_table_c12(char) else char
+                     for char in password if not stringprep.in_table_b1(char))
+    text = unicodedata.normalize("NFKC", mapped)
+    prohibited = (stringprep.in_table_a1, stringprep.in_table_c12, stringprep.in_table_c21_c22,
+                  stringprep.in_table_c3, stringprep.in_table_c4, stringprep.in_table_c5, stringprep.in_table_c6,
+                  stringprep.in_table_c7, stringprep.in_table_c8, stringprep.in_table_c9)
+    if any(test(char) for char in text for test in prohibited):
+        return False
+    if any(stringprep.in_table_d1(char) for char in text):
+        return (not any(stringprep.in_table_d2(char) for char in text)
+                and stringprep.in_table_d1(text[0]) and stringprep.in_table_d1(text[-1]))
+    return True
 
 
 def terminal_fields(pdf: pikepdf.Pdf) -> Iterable[tuple[pikepdf.Object | None, pikepdf.Dictionary]]:

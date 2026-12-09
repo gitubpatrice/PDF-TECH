@@ -42,10 +42,10 @@ internal class ChangeTracker private constructor(private val before: Map<COSObje
 
     /**
      * Les objets numérotés de [objects] changés depuis l'empreinte ; pose les drapeaux de PdfBox pour que chacun soit
-     * écrit, et une seule fois.
+     * écrit, et une seule fois. [checkpoint] est appelé à chaque objet empreint.
      */
-    fun changes(objects: Collection<COSObject>): Changes {
-        val form = CanonicalForm(objects)
+    fun changes(objects: Collection<COSObject>, checkpoint: () -> Unit): Changes {
+        val form = CanonicalForm(objects, checkpoint)
         val after = form.digests()
         val changed = after.filter { (key, digest) -> !digest.contentEquals(before[key]) }.keys
         val dictionaries = Collections.newSetFromMap(IdentityHashMap<COSDictionary, Boolean>())
@@ -66,8 +66,12 @@ internal class ChangeTracker private constructor(private val before: Map<COSObje
     }
 
     companion object {
-        /** L'empreinte de chaque objet numéroté de [objects] (le dépôt d'objets du document chargé). */
-        fun snapshot(objects: Collection<COSObject>): ChangeTracker = ChangeTracker(CanonicalForm(objects).digests())
+        /**
+         * L'empreinte de chaque objet numéroté de [objects] (le dépôt d'objets du document chargé). [checkpoint] est
+         * appelé à chaque objet : un gros document en compte des centaines de milliers, et ses flux se lisent en entier.
+         */
+        fun snapshot(objects: Collection<COSObject>, checkpoint: () -> Unit): ChangeTracker =
+            ChangeTracker(CanonicalForm(objects, checkpoint).digests())
     }
 }
 
@@ -77,7 +81,7 @@ internal class ChangeTracker private constructor(private val before: Map<COSObje
  * écrit l'un et l'autre en référence, `COSWriter.visitFromDictionary`) ; tout le reste écrit en entier, un flux par
  * son dictionnaire et ses octets bruts ; un cycle entre objets sans numéro, par sa profondeur.
  */
-private class CanonicalForm(objects: Collection<COSObject>) {
+private class CanonicalForm(objects: Collection<COSObject>, private val checkpoint: () -> Unit) {
 
     private val numbered: Map<COSObjectKey, COSObject> =
         objects.filter { it.getObject() != null }.associateBy(::COSObjectKey)
@@ -91,6 +95,7 @@ private class CanonicalForm(objects: Collection<COSObject>) {
     private val referencedBy = HashMap<COSObjectKey, MutableSet<COSObjectKey>>()
 
     fun digests(): Map<COSObjectKey, ByteArray> = numbered.mapValues { (key, holder) ->
+        checkpoint()
         MessageDigest.getInstance(SHA_256).also { Encoder(it, key).inline(holder.getObject()) }.digest()
     }
 

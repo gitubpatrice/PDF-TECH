@@ -12,7 +12,7 @@ public data class RotatePages(
     override val workspace: WorkspaceRef,
     val rotation: Rotation,
     override val password: Password? = null,
-) : DocumentRequest<Outputs> {
+) : DocumentRequest {
     override val valueType: Class<Outputs> get() = Outputs::class.java
 }
 

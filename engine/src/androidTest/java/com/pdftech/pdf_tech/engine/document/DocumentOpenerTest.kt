@@ -73,6 +73,9 @@ class DocumentOpenerTest {
         assertThat(encrypted.values.any { it.revision!! <= LAST_RC4_REVISION }).isTrue()
         assertThat(encrypted.values.any { it.revision!! > LAST_RC4_REVISION && it.user!!.isNotEmpty() }).isTrue()
         assertThat(encrypted.values.any { it.revision!! > LAST_RC4_REVISION && it.user == it.owner }).isTrue()
+        // Retrouvés, mais qu'un rechiffrement ne garderait pas (D-057) : un propriétaire vide, une tabulation.
+        assertThat(encrypted.values.any { it.owner == "" && it.user!!.isNotEmpty() }).isTrue()
+        assertThat(encrypted.values.any { it.reencryptable == false && it.owner!!.isNotEmpty() }).isTrue()
 
         for ((name, expected) in encrypted) {
             opened(name, Password(expected.owner!!)).use { document ->
@@ -83,14 +86,16 @@ class DocumentOpenerTest {
                 assertWithMessage("$name : droits").that(read.rights).isEqualTo(Rights.ALL)
                 assertWithMessage("$name : mot de passe utilisateur")
                     .that(read.userPassword).isEqualTo(if (recoverable) Password(user) else null)
-                assertWithMessage("$name : rechiffrable").that(read.canReencrypt).isEqualTo(recoverable)
+                assertWithMessage("$name : rechiffrable")
+                    .that(read.canReencrypt).isEqualTo(recoverable && expected.reencryptable!!)
             }
         }
     }
 
     @Test
     fun anEncryptedFileAsksForItsPasswordThenSaysAWrongOneIsWrong() {
-        val locked = standardEncrypted().filterValues { it.user!!.isNotEmpty() }
+        // Un propriétaire vide ouvre sans mot de passe : seul le non-vide verrouille.
+        val locked = standardEncrypted().filterValues { it.user!!.isNotEmpty() && it.owner!!.isNotEmpty() }
         assertThat(locked.values.any { it.revision!! > LAST_RC4_REVISION }).isTrue()
 
         for (name in locked.keys) {

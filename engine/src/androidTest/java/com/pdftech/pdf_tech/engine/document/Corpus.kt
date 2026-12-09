@@ -80,6 +80,12 @@ internal class ExpectedEncryption(json: JSONObject) {
 
     /** Les droits du mot de passe utilisateur, lus par qpdf (`pikepdf.Permissions`). */
     val userRights: Set<DocumentRight>? = json.optJSONArray("user_rights")?.strings()?.map(::qpdfRight)?.toSet()
+
+    /**
+     * Un rechiffrement garde ses deux mots de passe tels quels (D-057) : jugé par le générateur, d'après RFC 4013,
+     * sans PdfBox (`keeps_passwords`, tools/make_corpus.py).
+     */
+    val reencryptable: Boolean? = json.booleanOrNull("reencryptable")
 }
 
 /**

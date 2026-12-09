@@ -24,9 +24,26 @@ internal sealed interface Opening {
 internal class OpenedDocument(
     val document: PDDocument,
     val facts: DocumentFacts,
+    /**
+     * Les octets d'où [document] a été analysé, ceux que les faits ont jugés : ce que l'ajout incrémental recopie en
+     * tête de sa sortie (D-057). Ils restent au document, qui les ferme.
+     */
+    val source: RandomAccessRead,
+    private val reads: ChannelReads,
     private val channel: FileChannel,
     private val scratch: ScratchFile,
 ) : AutoCloseable {
+    /**
+     * Relève la première erreur du descripteur depuis l'ouverture : PdfBox lit encore [source] après elle (objets
+     * chargés à la demande, préfixe d'un ajout), et peut rattraper l'erreur pour réparer ce qu'il lit. Ce qu'il en a
+     * fait ne s'écrit pas.
+     *
+     * @throws InputReadException une lecture a échoué.
+     */
+    fun checkReads() {
+        reads.failure?.let { throw it }
+    }
+
     override fun close() = closeTogether(document, channel, scratch)
 }
 
@@ -75,7 +92,7 @@ internal object DocumentOpener {
                     val parsed = parser.pdDocument.also { document = it }
                     when (val facts = factsOf(parsed, password, ChannelBytes(channel, reads, checkpoint))) {
                         null -> Opening.Refused(Refusal.Unreadable)
-                        else -> Opening.Opened(OpenedDocument(parsed, facts, channel, streams))
+                        else -> Opening.Opened(OpenedDocument(parsed, facts, source, reads, channel, streams))
                     }
                 }
                 else -> Opening.Refused(refusal)

@@ -6,8 +6,9 @@ import com.pdftech.pdf_tech.engine.contract.InputRef
 import com.pdftech.pdf_tech.engine.write.Workspace
 
 /**
- * Ce qu'un outil reçoit de la tâche qui l'exécute (docs/03-ARCHITECTURE.md §4) : le seul moyen de lire ses entrées, de
- * dire où il en est, d'apprendre qu'on l'annule, et le seul endroit où écrire.
+ * Ce qu'une étape reçoit du service qui l'exécute (docs/03-ARCHITECTURE.md §4) : le seul moyen de lire ses entrées, de
+ * dire où elle en est, d'apprendre qu'on l'annule, et le seul endroit où écrire. Un outil sur un document n'en reçoit
+ * que de quoi s'annuler et dire où il en est ([ModifyScope], D-057).
  */
 internal interface JobScope {
     /**
@@ -17,7 +18,7 @@ internal interface JobScope {
     val workspace: Workspace
 
     /**
-     * Sort de l'outil par [JobCancelledException] si la tâche est annulée. Appelé aussi dans les flux de lecture et
+     * Sort de l'étape par [JobCancelledException] si la tâche est annulée. Appelé aussi dans les flux de lecture et
      * d'écriture du moteur (§3), pour que les longs appels de bibliothèque s'annulent.
      */
     fun checkpoint()
@@ -26,8 +27,9 @@ internal interface JobScope {
     fun progress(done: Int, total: Int)
 
     /**
-     * [input], que l'appli ouvre à cet instant, en lecture seule (vérifié : le reste est une erreur de programmation).
-     * L'outil le ferme après usage ; la tâche ferme à sa fin ce qu'il aurait laissé ouvert.
+     * [input], que l'appli ouvre à cet instant, en lecture seule s'il s'agit d'un fichier (vérifié : le reste est une
+     * erreur de programmation). L'étape le ferme après usage ; le service ferme à sa fin ce qu'elle aurait laissé
+     * ouvert.
      *
      * Lève [InputUnavailableException] quand l'appli ne peut pas l'ouvrir.
      */

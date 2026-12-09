@@ -31,7 +31,9 @@ celles des fichiers produits ici ; les tests lisent les faits, pas les empreinte
 
 Le corpus se régénère en entier, dans cet ordre (effacer `corpus/*.pdf`, `corpus/p6/` et `corpus/limites/` ;
 `make_corpus.py` refuse de tourner si `p6/` existe, `make_corpus_p6.py` refuse un `p6/` existant,
-`make_corpus_limites.py` un `limites/` existant). Chacun réécrit `FACTS.json` ; le dernier, avec tout le corpus :
+`make_corpus_limites.py` un `limites/` existant). Chacun réécrit `FACTS.json` ; le dernier, avec tout le corpus.
+`limites/` peut aussi se régénérer seul (effacer `corpus/limites/`, lancer la troisième ligne) : il dérive de
+`p6/` sans le changer, et `FACTS.json` est relu sur tout le corpus (fait le 2026-12-09, étape 2.4) :
 
 ```
 python -I -X utf8 tools/make_corpus.py corpus "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe"
@@ -64,6 +66,8 @@ son DocMDP et son FieldMDP), puis recoupés avec `FACTS.json`.
 | `p6/signe-chiffre.pdf`, `p6/chiffre-xref-faux.pdf` | `motdepasse` | `proprietaire` |
 | `limites/chiffre-aesv2-sans-longueur.pdf`, `limites/chiffre-impression-fidele-seule.pdf`, `limites/chiffre-r6-id-vide.pdf`, `limites/chiffre-xref-flux-tronque.pdf` | `motdepasse` | `proprietaire` |
 | `limites/chiffre-r6-meme-mot-de-passe.pdf` | `proprietaire` | `proprietaire` (le même) |
+| `limites/chiffre-proprietaire-vide.pdf` | `motdepasse` | aucun : sans mot de passe, il s'ouvre en propriétaire |
+| `limites/chiffre-tabulations.pdf` | `mot⇥de⇥passe` (deux tabulations, U+0009) | `proprietaire` |
 | `limites/chiffre-filtre-inconnu.pdf` | aucun : `/Filter /Inconnu`, que rien ne sait ouvrir | — |
 
 ## `FACTS.json`
@@ -76,7 +80,7 @@ fichier produit, sauf `damaged`, `encrypted`, `user`, `owner` et `structure_soun
 |---|---|
 | `damaged` | vrai pour les neuf fichiers abîmés (les cinq de la base, quatre de `limites/`), qui n'ont que cette clé, `encrypted` (vrai pour un chiffré abîmé : il ne doit jamais s'ouvrir comme en clair, même avec son mot de passe), `user` (ce mot de passe, null s'il n'est pas chiffré) et `structure_sound` |
 | `pages` | nombre de pages ; null pour le chiffré par certificat (qpdf ne le lit pas) |
-| `encryption` | null, ou `filter` (`Standard`, `Adobe.PubSec`, `Inconnu`) ; pour Standard : `revision` (R), `permissions` (P, entier signé de 32 bits), `user`, `owner` (mots de passe, `""` si aucun), `user_rights` (noms de `pikepdf.Permissions` vrais quand le fichier est ouvert avec le mot de passe utilisateur, triés) |
+| `encryption` | null, ou `filter` (`Standard`, `Adobe.PubSec`, `Inconnu`) ; pour Standard : `revision` (R), `permissions` (P, entier signé de 32 bits), `user`, `owner` (mots de passe, `""` si aucun), `user_rights` (noms de `pikepdf.Permissions` vrais quand le fichier est ouvert avec le mot de passe utilisateur, triés), `reencryptable` (un rechiffrement en AES-256 garde les deux mots de passe tels quels : faux pour un propriétaire vide et un utilisateur qui ne l'est pas, ou pour un mot de passe que refuse SASLprep ; jugé par le générateur d'après RFC 4013, sans PdfBox, D-057) |
 | `signatures` | champs `/FT /Sig` (arbre `/Fields` et `/Kids`) qui ont un `/V` |
 | `certification` | `/P` des `/TransformParams` de la première référence `/DocMDP` de la signature que désigne `/Perms /DocMDP`, lu par prudence (D-056) : 2 si les paramètres ou leur `/P` manquent ; 1 si `/Perms /DocMDP` n'est pas un dictionnaire, n'a pas de référence `/DocMDP` ou des paramètres qui n'en sont pas un, ou si `/P` n'est pas un entier ; null sans `/Perms /DocMDP` |
 | `signature_lock` | le `/P` le plus strict des signatures d'approbation (toutes, sauf celle de la certification) : celui du `/Lock` de leur champ et celui des `/TransformParams` de chaque référence `/FieldMDP` ou `/DocMDP` de leur signature ; 1 pour un `/P` qui n'est pas un entier ; null si aucune n'en porte |

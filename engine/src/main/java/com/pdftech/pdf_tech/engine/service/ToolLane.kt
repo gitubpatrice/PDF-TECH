@@ -6,7 +6,6 @@ import com.pdftech.pdf_tech.engine.client.exhaustsEngine
 import com.pdftech.pdf_tech.engine.contract.Failure
 import com.pdftech.pdf_tech.engine.contract.Outcome
 import com.pdftech.pdf_tech.engine.contract.ToolRequest
-import com.pdftech.pdf_tech.engine.contract.ToolValue
 import com.pdftech.pdf_tech.engine.job.DocumentTask
 import com.pdftech.pdf_tech.engine.job.DocumentWork
 import com.pdftech.pdf_tech.engine.job.InputUnavailableException
@@ -20,7 +19,7 @@ import java.util.concurrent.Executors
  * politique d'un outil qui construit un document neuf viendra avec le premier d'entre eux (phase 6).
  */
 internal fun interface ToolDispatcher {
-    fun route(request: ToolRequest<*>): DocumentWork<ToolValue>
+    fun route(request: ToolRequest<*>): DocumentWork
 }
 
 /**
@@ -52,8 +51,8 @@ internal class ToolLane(private val dispatcher: ToolDispatcher) {
     private fun execute(job: RunningJob): JobEnd = try {
         val task = DocumentTask(dispatcher.route(job.request), job)
         when (val stage = job.stage) {
-            JobStage.Check -> task.check().toEnd(JobEnd::Planned)
-            is JobStage.Run -> task.run(stage.seen, stage.consented).toEnd(JobEnd::Done)
+            JobStage.Check -> task.check().toEnd { JobEnd.Planned(it.terms, it.fingerprint) }
+            is JobStage.Run -> task.run(stage.seen, stage.fingerprint, stage.consented).toEnd(JobEnd::Done)
         }
     } catch (expected: JobCancelledException) {
         JobEnd.Cancelled

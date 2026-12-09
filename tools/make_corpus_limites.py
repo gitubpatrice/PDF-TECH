@@ -4,7 +4,9 @@ le corpus : base, p6 et limites.
 Ils éprouvent ce que la relecture adverse de l'étape 2.2 du socle a trouvé sans preuve (pdf_tech_kotlin_proto,
 docs/03-ARCHITECTURE.md §17). Chacun porte une seule particularité, dite dans MANIFEST.tsv :
 - chiffrement : AESV2 sans /Length (conforme : /Length ne vaut que pour V 2 et 3), impression fidèle sans impression
-  (bit 12 sans le bit 3), filtre inconnu, R6 dont les deux mots de passe sont le même, R6 à l'/ID vide ;
+  (bit 12 sans le bit 3), filtre inconnu, R6 dont les deux mots de passe sont le même, R6 à l'/ID vide ; puis, à
+  l'étape 2.4 (D-057), deux chiffrés dont un rechiffrement de PdfBox ne garderait pas les mots de passe : un R4 au
+  propriétaire vide, un R4 dont le mot de passe utilisateur porte des tabulations ;
 - signatures : droits d'usage sous /UR (la clé d'avant /UR3), verrous multiples (un /Lock d'action inconnue, deux
   références FieldMDP) ; puis, après la relecture adverse de l'étape 2.3 (lecture prudente de ce qu'une signature
   permet encore, R-15) : une certification au /P illisible, un /DocMDP qui n'est pas un dictionnaire, une signature de
@@ -25,7 +27,8 @@ relue sur le fichier avant que rien ne soit écrit ; les faits de chaque fichier
 
 Usage : python -I -X utf8 tools/make_corpus_limites.py corpus
 Après tools/make_corpus.py et tools/make_corpus_p6.py ; corpus/limites/ ne doit pas exister (un corpus se régénère en
-entier, corpus/README.md).
+entier, corpus/README.md). limites/ peut aussi se régénérer seul : il dérive de p6 sans le changer, et FACTS.json est
+relu sur tout le corpus.
 """
 from __future__ import annotations
 
@@ -41,6 +44,7 @@ from pathlib import Path
 
 import pikepdf
 from pyhanko.pdf_utils.crypt.permissions import StandardPermissions
+from pyhanko.pdf_utils.crypt.standard import StandardSecurityHandler, StandardSecuritySettingsRevision
 from pyhanko.pdf_utils.reader import PdfFileReader
 from pyhanko.pdf_utils.writer import copy_into_new_writer
 from reportlab.lib.pagesizes import A4
@@ -50,10 +54,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))  # -I retire le dossier
 import check_corpus_fonts  # noqa: E402
 import make_corpus_p6  # noqa: E402 - ce que le générateur de p6 sait de ses fichiers
 from make_corpus import (  # noqa: E402 - mots de passe, faits relus par qpdf
-    OWNER_PW, PASSWORDS, USER_PW, Known, certification, corpus_facts, known_of, locks_of, qpdf_opens, signature_lock,
-    write_facts_json)
+    OWNER_PW, PASSWORDS, USER_PW, Known, certification, corpus_facts, keeps_passwords, known_of, locks_of, qpdf_opens,
+    signature_lock, write_facts_json)
 
 FOLDER = "limites"
+TABS_PW = "mot\tde\tpasse"  # deux tabulations : admises en R2 à R4, refusées par SASLprep (RFC 4013)
 NESTING = 60_000  # niveaux de tableaux imbriqués : bien plus que ce que tient la pile d'un fil Android
 TRUNCATED = 40  # octets ôtés à la fin du chiffré à table en flux, comme pour tronque-40-octets.pdf
 
@@ -190,6 +195,33 @@ def unknown_filter() -> bytes:
 def same_passwords() -> bytes:
     """R6 dont le mot de passe utilisateur est celui du propriétaire : ouvert, c'est toujours par le propriétaire."""
     return encrypted_with_pikepdf("Mots de passe identiques", user=OWNER_PW, owner=OWNER_PW, R=6)
+
+
+def empty_owner() -> bytes:
+    """R4, RC4 de 128 bits, au mot de passe propriétaire vide : sans mot de passe, il s'ouvre en propriétaire. qpdf
+    remplace un propriétaire vide par l'utilisateur (ISO 32000-1, algorithme 3, étape a), pyHanko non ; son API
+    publique ne chiffre qu'en R6, d'où le gestionnaire assigné à la main (pyHanko 0.38.2)."""
+    writer = copy_into_new_writer(PdfFileReader(io.BytesIO(base("Propriétaire vide")), strict=False))
+    handler = StandardSecurityHandler.build_from_pw_legacy(
+        StandardSecuritySettingsRevision.RC4_OR_AES128, writer.document_id[0], desired_owner_pass=b"",
+        desired_user_pass=USER_PW.encode("ascii"), keylen_bytes=16, use_aes128=False)
+    writer._assign_security_handler(handler)  # noqa: SLF001 - voir plus haut
+    buffer = io.BytesIO()
+    writer.write(buffer)
+    data = buffer.getvalue()
+    with pikepdf.open(io.BytesIO(data), password="") as pdf:
+        expect(pdf.owner_password_matched and pdf.encryption.R == 4
+               and pdf.encryption.stream_method.name == "rc4", "R4 RC4 ouvert en propriétaire")
+    expect(not keeps_passwords(USER_PW, ""), "propriétaire vide que garderait un rechiffrement")
+    return data
+
+
+def tabs_in_password() -> bytes:
+    """R4 AES-128 dont le mot de passe utilisateur porte deux tabulations : admises en R2 à R4, refusées par le
+    SASLprep d'un rechiffrement en R6."""
+    data = encrypted_with_pikepdf("Tabulations dans le mot de passe", user=TABS_PW, owner=OWNER_PW, R=4, aes=True)
+    expect(not keeps_passwords(TABS_PW, OWNER_PW), "mot de passe que SASLprep accepte")
+    return data
 
 
 def empty_id() -> bytes:
@@ -402,6 +434,12 @@ def produce(p6: Path) -> list[Limit]:
               f"celui du propriétaire, « {OWNER_PW} »", Known(user=OWNER_PW, owner=OWNER_PW), same_passwords()),
         Limit(f"{FOLDER}/chiffre-r6-id-vide.pdf", "pikepdf/qpdf, puis octets", "R6 au trailer /ID []", encrypted,
               empty_id()),
+        Limit(f"{FOLDER}/chiffre-proprietaire-vide.pdf", "pyHanko", "R4 RC4 de 128 bits au mot de passe propriétaire "
+              "vide : un rechiffrement de PdfBox le remplacerait par l'utilisateur", Known(user=USER_PW, owner=""),
+              empty_owner()),
+        Limit(f"{FOLDER}/chiffre-tabulations.pdf", "pikepdf/qpdf", "R4 AES-128 dont le mot de passe utilisateur porte "
+              "deux tabulations, que le SASLprep d'un rechiffrement R6 refuse", Known(user=TABS_PW, owner=OWNER_PW),
+              tabs_in_password()),
         Limit(f"{FOLDER}/droits-usage-ur.pdf", "pikepdf/qpdf", "/Perms /UR (avant /UR3), signature factice",
               Known(), usage_rights_ur()),
         Limit(f"{FOLDER}/verrous-multiples.pdf", "pikepdf/qpdf, de p6/champ-verrouille.pdf", "/Lock d'action "

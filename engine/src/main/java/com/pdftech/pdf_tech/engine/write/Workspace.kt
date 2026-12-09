@@ -13,7 +13,7 @@ import java.nio.file.LinkOption
  * endroit où le moteur écrit. `check` et `run` d'un même plan partagent celui de leur demande. L'appli le crée avant
  * la demande et le supprime après (R-21) : absent, c'est une erreur de programmation, et le moteur ne le crée jamais.
  * Il y crée `scratch/`, le dossier d'appoint de PdfBox, qu'il vide au début et à la fin de chaque étape, quelle qu'en
- * soit l'issue, et `out/`, où il écrit ses sorties (D-057).
+ * soit l'issue, `input/`, où `check` copie l'entrée jugée, et `out/`, où il écrit ses sorties (D-057).
  *
  * @throws IllegalStateException l'appli n'a pas créé l'espace.
  * @throws IOException `scratch/` ne se crée pas, ou c'est un lien : il n'est pas au moteur.
@@ -24,6 +24,7 @@ internal class Workspace(
     mainMemoryBytes: Long,
 ) {
     private val scratch = File(directory, SCRATCH)
+    private val input = File(directory, INPUT)
     private val outputs = File(directory, OUT)
 
     init {
@@ -42,6 +43,17 @@ internal class Workspace(
      */
     fun clearScratch() {
         scratch.listFiles()?.forEach(::deleteTree)
+    }
+
+    /**
+     * `input/`, le dossier de la copie de l'entrée (D-057), créé au besoin. Seul le moteur y écrit ; la copie part avec
+     * l'espace (R-21).
+     *
+     * @throws IOException il ne se crée pas, ou c'est un lien.
+     */
+    fun inputDirectory(): File {
+        if (!input.isRealDirectory() && !input.mkdir()) throw IOException("dossier de la copie impossible à créer")
+        return input
     }
 
     /**
@@ -70,10 +82,13 @@ internal class Workspace(
         /** Le dossier d'appoint de PdfBox, dans l'espace. */
         const val SCRATCH = "scratch"
 
+        /** Le dossier de la copie de l'entrée, dans l'espace (D-057). */
+        const val INPUT = "input"
+
         /** Le dossier des sorties, dans l'espace : la porte les y lit (D-053, D-057). */
         const val OUT = "out"
 
-        /** Le suffixe d'une sortie pas encore finie. */
+        /** Le suffixe d'un fichier pas encore fini : une sortie, la copie de l'entrée. */
         const val PART = ".part"
 
         /** Un dossier, et pas un lien vers un dossier. */

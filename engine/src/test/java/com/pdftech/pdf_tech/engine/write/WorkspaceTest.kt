@@ -149,6 +149,23 @@ class WorkspaceTest {
         assertThat(outside.list()).asList().containsExactly(kept.name)
     }
 
+    @Test
+    fun `the folder of the input copy is created once, and never through a link`() {
+        directory.mkdirs()
+        val workspace = workspaces.resolve(ref)
+
+        val input = workspace.inputDirectory()
+        assertThat(input).isEqualTo(File(directory, Workspace.INPUT))
+        assertThat(input.isDirectory).isTrue()
+        assertThat(workspace.inputDirectory()).isEqualTo(input)
+
+        input.delete()
+        Files.createSymbolicLink(input.toPath(), outside.toPath())
+        assertThat(kept.exists()).isTrue()
+
+        assertThrows<IOException> { workspace.inputDirectory() }
+    }
+
     private companion object {
         val OUTPUT = OutputFile("sortie.pdf", OutputKind.PDF)
         val CONTENT = "%PDF-1.7 neuf".toByteArray()

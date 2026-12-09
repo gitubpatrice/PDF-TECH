@@ -49,10 +49,13 @@ public data class PlanTerms(
 /**
  * Ce que `check` a trouvé : rien n'y refuse [request], et voici ses [terms]. Seul le client le fabrique, à la réception
  * des termes : sauter `check` ne compile pas. Il ne traverse pas le Binder (docs/03-ARCHITECTURE.md §5).
+ *
+ * [fingerprint] est celle de l'entrée jugée, que `run` exige de la copie qu'il exécute (D-057).
  */
 public class Plan<out V : ToolValue> internal constructor(
     public val request: ToolRequest<V>,
     public val terms: PlanTerms,
+    internal val fingerprint: InputFingerprint,
 ) {
     /**
      * Le plan, avec les conséquences que l'utilisateur a acceptées, après les avoir vues : seul l'écran commun des
@@ -61,16 +64,19 @@ public class Plan<out V : ToolValue> internal constructor(
      * termes : le remplacement de l'original, que le moteur ne met jamais dans ses termes, la porte le lit dans
      * l'accord. L'accord est copié : l'ensemble de l'écran peut changer ensuite, pas ce qui a été accepté.
      */
-    public fun accept(consented: Set<Consequence>): AcceptedPlan<V> = AcceptedPlan(request, terms, consented.toSet())
+    public fun accept(consented: Set<Consequence>): AcceptedPlan<V> =
+        AcceptedPlan(request, terms, fingerprint, consented.toSet())
 }
 
 /**
- * Un plan, les termes que l'utilisateur a vus et ce qu'il en a accepté : ce que `run` exécute, s'ils tiennent encore.
- * Il ne sert qu'une fois : l'exécuter de nouveau est une erreur de programmation (R-12).
+ * Un plan, les termes que l'utilisateur a vus et ce qu'il en a accepté : ce que `run` exécute, s'ils tiennent encore,
+ * sur l'entrée de l'empreinte [fingerprint]. Il ne sert qu'une fois : l'exécuter de nouveau est une erreur de
+ * programmation (R-12).
  */
 public class AcceptedPlan<out V : ToolValue> internal constructor(
     public val request: ToolRequest<V>,
     public val seen: PlanTerms,
+    internal val fingerprint: InputFingerprint,
     public val consented: Set<Consequence>,
 ) {
     private val used = AtomicBoolean(false)
