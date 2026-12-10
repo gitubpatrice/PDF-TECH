@@ -23,10 +23,11 @@ Suites :
     le contrôle de `checkPages` ; `PdfBoxLossTest`, `UnreadObjectsTest`), le parcours des pages de PdfRenderer
     (`PageTree`, les pages des faits ; `PageTreeTest`, `DocumentFactsTest`), Pivoter et sa rotation lue comme
     PDFium (`DisplayedRotationTest`, `RotateTest`, `RotationOracleTest`, PdfRenderer pour oracle), l'ajout
-    incrémental qui ne rend
-    jamais une sortie vide (`IncrementalWriterTest`), et la révision bornée : ce qui a une clé, les porteurs de ce
-    qu'un outil annonce, la prévision qui contient les changements, la borne de la révision (`ObjectGraphTest`,
-    `ChangeTrackerTest`, `SavePlanTest`, `RevisionSizeTest`).
+    incrémental qui ne rend jamais une sortie vide et garde le premier élément de `/ID`
+    (`IncrementalWriterTest`), et la révision bornée : ce qui a une clé, les porteurs de ce qu'un outil annonce, la
+    prévision qui contient les changements, l'empreinte par ce qui s'écrit, la borne de la révision, un flux plus
+    long que son `/Length` compté entier (`ObjectGraphTest`, `ChangeTrackerTest`, `SavePlanTest`,
+    `RevisionSizeTest`, `LongerThanDeclaredTest`).
 
 Une garde contre une course que l'émulateur ne montre pas (le système y traite une mort avant que le client la
 voie) porte où elle a été vue échouer : le banc la nomme sans la jouer, son témoin passe ici comme les autres, et
@@ -110,6 +111,7 @@ TESTS = {
     "DocumentFactsTest": ("document.DocumentFactsTest", JVM),
     "ObjectGraphTest": ("write.ObjectGraphTest", JVM),
     "RevisionSizeTest": ("write.RevisionSizeTest", JVM),
+    "LongerThanDeclaredTest": ("write.LongerThanDeclaredTest", INSTRUMENTED),
     "DisplayedRotationTest": ("pages.DisplayedRotationTest", JVM),
     "RotateTest": ("pages.RotateTest", JVM),
     "RotationOracleTest": ("pages.RotationOracleTest", INSTRUMENTED),
@@ -895,8 +897,9 @@ ECRITURE = [Sabotage(*entry) for entry in [
      "                number.hashCode()",
      "IncrementalWriterTest"),
     ("empreinte des objets sans point d'annulation", "write/ChangeTracker.kt",
+     "    fun digests(): Map<COSObjectKey, ByteArray> = graph.numbered.mapValues { (_, holder) ->" + NL +
      "        checkpoint()" + NL,
-     "",
+     "    fun digests(): Map<COSObjectKey, ByteArray> = graph.numbered.mapValues { (_, holder) ->" + NL,
      "ChangeTrackerTest"),
     # L'enregistrement selon la garde (D-057) : SavePlan exécute le mode, et rechiffre à l'identique.
     ("droits d'usage gardés à la réécriture", "write/SavePlan.kt",
@@ -1023,8 +1026,8 @@ PLACE = [Sabotage(*entry) for entry in [
      "        return inline(target)",
      "WrittenSizeTest#sharing that cascades is counted once per object and saturates"),
     ("somme qui déborde", "write/WrittenSize.kt",
-     "    if (this > Long.MAX_VALUE - other) Long.MAX_VALUE else this + other",
-     "    this + other",
+     "    return if (this > Long.MAX_VALUE - other) Long.MAX_VALUE else this + other",
+     "    return this + other",
      "WrittenSizeTest#sharing that cascades is counted once per object and saturates"),
     ("boucle d'objets en ligne suivie", "write/WrittenSize.kt",
      "        if (!inlining.add(target)) return REFERENCE_BYTES",
@@ -1391,6 +1394,60 @@ PIVOTER = [Sabotage(*entry) for entry in [
      "        is COSString -> if (encrypts) 2 * (base.bytes.size + CIPHER_BYTES) + HEX_DELIMITER_BYTES else exact(base)",
      "        is COSString -> exact(base)",
      "RevisionSizeTest#a revision of an AES file writes its strings encrypted"),
+    # Relecture de la décision 7 : un flux plus long que son /Length, le /ID d'une révision, l'empreinte par ce qui
+    # s'écrit, l'annulation dans un flux.
+    ("flux compté par son /Length, à la réécriture complète", "write/WrittenSize.kt",
+     "            dictionaryBytes(base) plusSaturated STREAM_BYTES plusSaturated rawBytes(base) plusSaturated streamCipherBytes",
+     "            dictionaryBytes(base) plusSaturated STREAM_BYTES plusSaturated base.length plusSaturated streamCipherBytes",
+     "LongerThanDeclaredTest#aFullRewriteCountsAllTheStreamHolds"),
+    ("flux compté par son /Length, dans une révision", "write/WrittenSize.kt",
+     "            dictionaryBytes(base) plusSaturated STREAM_BYTES plusSaturated rawBytes(base) plusSaturated streamCipherBytes",
+     "            dictionaryBytes(base) plusSaturated STREAM_BYTES plusSaturated base.length plusSaturated streamCipherBytes",
+     "LongerThanDeclaredTest#aRevisionThatRewritesTheStreamCountsAllItHolds"),
+    ("taille négative saturée en silence", "write/WrittenSize.kt",
+     "    require(this >= 0 && other >= 0)",
+     "    require(true)",
+     "WrittenSizeTest#a negative size is a programming error"),
+    ("/ID d'une révision mesuré tel qu'il est", "write/WrittenSize.kt",
+     "            val written = COSDictionary(trailer).apply { setItem(COSName.ID, IncrementalWriter.revisionId(document)) }",
+     "            val written = trailer",
+     "RevisionSizeTest#an identifier designated by a reference is counted as the revision writes it"),
+    ("/ID laissé à PdfBox, référence lue", "write/IncrementalWriter.kt",
+     "        if (first == null) trailer.removeItem(COSName.ID) else trailer.setItem(COSName.ID, pair(first, first))",
+     "        if (first == null) trailer.removeItem(COSName.ID)",
+     "IncrementalWriterTest#a first identifier designated by a reference that PdfBox read is kept"),
+    ("/ID laissé à PdfBox, chiffré d'un seul élément", "write/IncrementalWriter.kt",
+     "        if (first == null) trailer.removeItem(COSName.ID) else trailer.setItem(COSName.ID, pair(first, first))",
+     "        if (first == null) trailer.removeItem(COSName.ID)",
+     "IncrementalWriterTest#an encrypted file whose identifier holds a single string stays readable"),
+    ("/ID sans cible laissé à PdfBox", "write/IncrementalWriter.kt",
+     "        if (first == null) trailer.removeItem(COSName.ID) else trailer.setItem(COSName.ID, pair(first, first))",
+     "        if (first != null) trailer.setItem(COSName.ID, pair(first, first))",
+     "IncrementalWriterTest#a first identifier designated by a reference that PdfBox did not read is replaced"),
+    ("premier élément de /ID non résolu", "write/IncrementalWriter.kt",
+     "        val first = id?.takeIf { it.size() > 0 }?.getObject(0) as? COSString",
+     "        val first = id?.takeIf { it.size() > 0 }?.get(0) as? COSString",
+     "IncrementalWriterTest#a first identifier designated by a reference that PdfBox read is kept"),
+    ("chiffré sans /ID traité en clair", "write/IncrementalWriter.kt",
+     "        return first ?: COSString(ByteArray(0)).takeIf { document.isEncrypted }",
+     "        return first",
+     "IncrementalWriterTest#an encrypted file without an identifier stays readable"),
+    ("en clair sans /ID, un premier élément vide", "write/IncrementalWriter.kt",
+     "        return first ?: COSString(ByteArray(0)).takeIf { document.isEncrypted }",
+     "        return first ?: COSString(ByteArray(0))",
+     "IncrementalWriterTest#a plain file without an identifier receives a new one"),
+    ("réel empreint par sa valeur", "write/WrittenLeaf.kt",
+     "        is COSFloat -> leaf.writePDF(output)",
+     "        is COSFloat -> output.write(leaf.floatValue().toString().toByteArray())",
+     "ChangeTrackerTest#a real written differently is a change, even when it reads the same"),
+    ("chaîne empreinte sans sa forme", "write/WrittenLeaf.kt",
+     "        is COSString -> COSWriter.writeString(leaf, output)",
+     "        is COSString -> output.write(leaf.bytes)",
+     "ChangeTrackerTest#a string turned to hexadecimal is a change"),
+    ("flux empreint sans point d'annulation", "write/ChangeTracker.kt",
+     "                    checkpoint()" + NL + "                    content.update(buffer, 0, read)",
+     "                    content.update(buffer, 0, read)",
+     "ChangeTrackerTest#each piece of a stream it reads is a checkpoint"),
 ]]
 
 SUITES = {

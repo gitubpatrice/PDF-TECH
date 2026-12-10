@@ -5,6 +5,7 @@ import com.tom_roush.pdfbox.cos.COSArray
 import com.tom_roush.pdfbox.cos.COSBase
 import com.tom_roush.pdfbox.cos.COSDictionary
 import com.tom_roush.pdfbox.cos.COSDocument
+import com.tom_roush.pdfbox.cos.COSFloat
 import com.tom_roush.pdfbox.cos.COSInteger
 import com.tom_roush.pdfbox.cos.COSName
 import com.tom_roush.pdfbox.cos.COSObject
@@ -174,6 +175,27 @@ class ChangeTrackerTest {
         assertThat(tracker.changes(graph(), uncancelled).keys).containsExactly(key(5))
     }
 
+    /** Un réel s'écrit par son texte : un autre texte change le fichier, même quand sa valeur en `float` est la même. */
+    @Test
+    fun `a real written differently is a change, even when it reads the same`() {
+        page.setItem(SCALE, COSFloat("1.0"))
+        val tracker = ChangeTracker.snapshot(graph(), uncancelled)
+        val closer = COSFloat("1.00000001")
+        page.setItem(SCALE, closer)
+
+        assertThat(closer.floatValue()).isEqualTo(1.0f)
+        assertThat(tracker.changes(graph(), uncancelled).keys).containsExactly(key(3))
+    }
+
+    /** Une chaîne passée en hexadécimal s'écrit autrement : c'est un changement. */
+    @Test
+    fun `a string turned to hexadecimal is a change`() {
+        val tracker = ChangeTracker.snapshot(graph(), uncancelled)
+        (annotation.getItem(COSName.CONTENTS) as COSString).setForceHexForm(true)
+
+        assertThat(tracker.changes(graph(), uncancelled).keys).containsExactly(key(5))
+    }
+
     /** L'outil annonce une page numérotée : elle est passée, comme son changement la ferait passer. */
     @Test
     fun `an announced numbered dictionary is passed itself`() {
@@ -243,18 +265,32 @@ class ChangeTrackerTest {
         assertThat(predicted.covers(beforeAnnots.changes(graph(), uncancelled))).isFalse()
     }
 
-    /** Un gros document s'annule pendant l'empreinte : à chaque objet, avant et après la modification. */
+    /**
+     * Un gros document s'annule pendant l'empreinte : à chaque objet, et à chaque morceau d'un flux lu (ici le flux de
+     * contenu, d'un seul morceau), avant et après la modification.
+     */
     @Test
     fun `each object it fingerprints is a checkpoint`() {
         var calls = 0
         val counting: () -> Unit = { calls++ }
 
         val tracker = ChangeTracker.snapshot(graph(), counting)
-        assertThat(calls).isEqualTo(objects.size)
+        assertThat(calls).isEqualTo(objects.size + 1)
         tracker.changes(graph(), counting)
-        assertThat(calls).isEqualTo(2 * objects.size)
+        assertThat(calls).isEqualTo(2 * (objects.size + 1))
 
         assertThrows<IllegalStateException> { ChangeTracker.snapshot(graph()) { error("annulée") } }
+    }
+
+    /** Un seul flux peut peser des centaines de mégaoctets : chaque morceau qu'elle en lit est un point d'annulation. */
+    @Test
+    fun `each piece of a stream it reads is a checkpoint`() {
+        content.createRawOutputStream().use { it.write(ByteArray(LONG_STREAM_BYTES)) }
+        var calls = 0
+
+        ChangeTracker.snapshot(graph()) { calls++ }
+
+        assertThat(calls).isAtLeast(objects.size + LONG_STREAM_PIECES)
     }
 
     /** Le graphe du document tel qu'il est, avec les porteurs de [touched]. */
@@ -278,6 +314,9 @@ class ChangeTrackerTest {
 
         /** Plus de deux morceaux de lecture de [ChangeTracker], et pas un multiple de leur taille. */
         const val LONG_STREAM_BYTES = 150_001
+        const val LONG_STREAM_PIECES = 3
+
+        val SCALE: COSName = COSName.getPDFName("Echelle")
 
         fun key(number: Long) = COSObjectKey(number, 0)
 

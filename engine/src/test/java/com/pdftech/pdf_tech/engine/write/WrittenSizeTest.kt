@@ -95,6 +95,13 @@ class WrittenSizeTest {
         assertThat(counted).isEqualTo(Long.MAX_VALUE)
     }
 
+    /** Une taille négative, saturée, ferait refuser faute de place un document qui tient : c'est un défaut, qui lève. */
+    @Test
+    fun `a negative size is a programming error`() {
+        assertThrows<IllegalArgumentException> { 1L plusSaturated -1L }
+        assertThrows<IllegalArgumentException> { -1L plusSaturated 1L }
+    }
+
     /**
      * Deux tableaux qui se désignent l'un l'autre : `COSWriter`, qui les écrit en ligne, descend sans fin jusqu'au
      * débordement de sa pile (`Internal`) ; la borne, elle, finit.

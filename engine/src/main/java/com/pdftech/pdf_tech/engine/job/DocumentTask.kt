@@ -39,6 +39,10 @@ internal interface ModifyScope {
 /**
  * Un outil qui modifie un document : il reçoit le document ouvert et jugé, et le modifie (D-057). La tâche l'enregistre
  * ensuite selon le mode que la garde a choisi (D-049, D-056).
+ *
+ * Un outil atteint les pages par [com.pdftech.pdf_tech.engine.document.PageTree], jamais par `PDDocument.getPages`
+ * ni `getPage` : PdfBox y pose `/Type /Page` à chaque page parcourue qui ne l'a pas (`PDPageTree.sanitizeType`), un
+ * changement que l'outil n'annonce pas, et que l'enregistrement incrémental refuse en erreur interne.
  */
 internal interface DocumentTool {
     fun modify(document: PDDocument, scope: ModifyScope)

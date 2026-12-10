@@ -3,17 +3,13 @@ package com.pdftech.pdf_tech.engine.write
 import com.pdftech.pdf_tech.engine.document.identitySet
 import com.tom_roush.pdfbox.cos.COSArray
 import com.tom_roush.pdfbox.cos.COSBase
-import com.tom_roush.pdfbox.cos.COSBoolean
 import com.tom_roush.pdfbox.cos.COSDictionary
-import com.tom_roush.pdfbox.cos.COSFloat
-import com.tom_roush.pdfbox.cos.COSInteger
-import com.tom_roush.pdfbox.cos.COSName
 import com.tom_roush.pdfbox.cos.COSNull
 import com.tom_roush.pdfbox.cos.COSObject
 import com.tom_roush.pdfbox.cos.COSObjectKey
 import com.tom_roush.pdfbox.cos.COSStream
-import com.tom_roush.pdfbox.cos.COSString
 import com.tom_roush.pdfbox.cos.COSUpdateInfo
+import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.security.MessageDigest
 import java.util.IdentityHashMap
@@ -58,7 +54,8 @@ internal class ChangeTracker private constructor(private val before: Map<COSObje
 
     /**
      * Ce que font écrire les objets numérotés de [after], le graphe du document modifié, changés depuis l'empreinte ;
-     * pose les drapeaux de PdfBox pour que chacun soit écrit, et une seule fois. [checkpoint] à chaque objet empreint.
+     * pose les drapeaux de PdfBox pour que chacun soit écrit, et une seule fois. [checkpoint] à chaque objet empreint, et
+     * à chaque morceau d'un flux lu.
      */
     fun changes(after: ObjectGraph, checkpoint: () -> Unit): Changes {
         val digests = CanonicalForm(after, checkpoint).digests()
@@ -68,8 +65,8 @@ internal class ChangeTracker private constructor(private val before: Map<COSObje
 
     companion object {
         /**
-         * L'empreinte de chaque objet numéroté de [graph]. [checkpoint] est appelé à chaque objet : un gros document en
-         * compte des centaines de milliers, et ses flux se lisent en entier.
+         * L'empreinte de chaque objet numéroté de [graph]. [checkpoint] est appelé à chaque objet, un gros document en
+         * comptant des centaines de milliers, et à chaque morceau d'un flux, qui se lit en entier.
          */
         fun snapshot(graph: ObjectGraph, checkpoint: () -> Unit): ChangeTracker =
             ChangeTracker(CanonicalForm(graph, checkpoint).digests())
@@ -111,7 +108,9 @@ internal class ChangeTracker private constructor(private val before: Map<COSObje
  * La forme canonique des objets numérotés d'un document, et leur empreinte. Clés de dictionnaire triées ; une
  * référence écrite par son numéro, qu'elle soit un `COSObject` ou un dictionnaire numéroté posé directement (PdfBox
  * écrit l'un et l'autre en référence, `COSWriter.visitFromDictionary`) ; tout le reste écrit en entier, un flux par
- * son dictionnaire et ses octets bruts ; un cycle entre objets sans numéro, par sa profondeur.
+ * son dictionnaire et ses octets bruts, une feuille par les octets que `COSWriter` en écrit ; un cycle entre objets
+ * sans numéro, par sa profondeur. Elle descend dans les objets par récursion, comme `COSWriter` : une imbrication qui
+ * la déborderait déborderait aussi l'écriture ([WrittenSize]).
  */
 private class CanonicalForm(private val graph: ObjectGraph, private val checkpoint: () -> Unit) {
 
@@ -124,6 +123,9 @@ private class CanonicalForm(private val graph: ObjectGraph, private val checkpoi
 
         /** Les objets sans numéro en cours d'écriture, et leur profondeur : un cycle s'écrit par elle. */
         private val open = IdentityHashMap<COSBase, Int>()
+
+        /** Les octets de la dernière feuille, dans un tampon réutilisé : un document en compte des millions. */
+        private val written = LeafBytes()
 
         fun write(value: COSBase?) {
             val numbered = (value as? COSDictionary)?.let(graph::keyOf)
@@ -157,21 +159,7 @@ private class CanonicalForm(private val graph: ObjectGraph, private val checkpoi
                     integer(value.size().toLong())
                     for (index in 0 until value.size()) write(value.get(index))
                 }
-                is COSName -> text(NAME, value.name)
-                is COSString -> {
-                    tag(STRING)
-                    bytes(value.bytes)
-                }
-                is COSInteger -> {
-                    tag(INTEGER)
-                    integer(value.longValue())
-                }
-                is COSFloat -> text(FLOAT, value.floatValue().toString())
-                is COSBoolean -> {
-                    tag(BOOLEAN)
-                    tag(if (value.value) 1 else 0)
-                }
-                else -> error("objet COS inattendu : ${value.javaClass.name}")
+                else -> leaf(value)
             }
             open.remove(value)
         }
@@ -180,9 +168,23 @@ private class CanonicalForm(private val graph: ObjectGraph, private val checkpoi
             val keys = dictionary.keySet().sortedBy { it.name }
             integer(keys.size.toLong())
             keys.forEach { name ->
-                text(NAME, name.name)
+                leaf(name)
                 write(dictionary.getItem(name))
             }
+        }
+
+        /**
+         * Une feuille par les octets que `COSWriter` en écrit ([writeLeaf]) : ce qui s'écrit autrement change le fichier,
+         * même quand la valeur lue reste la même (un réel ne garde pas sa valeur en `float`, mais son texte) ; ce qui
+         * s'écrit pareil ne le change pas. Les feuilles ne s'écrivent pas pareil d'une sorte à l'autre (un nom commence
+         * par `/`, une chaîne par `(` ou `<`), sauf un entier et un réel au même texte : le même fichier.
+         */
+        private fun leaf(value: COSBase) {
+            written.reset()
+            writeLeaf(value, written)
+            tag(LEAF)
+            integer(written.size().toLong())
+            written.digestInto(digest)
         }
 
         private fun reference(key: COSObjectKey) {
@@ -193,8 +195,9 @@ private class CanonicalForm(private val graph: ObjectGraph, private val checkpoi
 
         /**
          * Les octets bruts d'un flux, lus par morceaux : un flux peut faire la taille du document, et le tas de `:pdf`
-         * est borné (le prototype les lisait d'un bloc). Leur nombre et leur propre empreinte entrent dans celle de
-         * l'objet, comme [bytes] y fait entrer un nombre et des octets : la forme reste sans ambiguïté.
+         * est borné (le prototype les lisait d'un bloc). Chaque morceau est un point d'annulation : un seul flux peut
+         * peser des centaines de mégaoctets. Leur nombre et leur propre empreinte entrent dans celle de l'objet, comme
+         * [leaf] y fait entrer un nombre et des octets : la forme reste sans ambiguïté.
          */
         private fun content(stream: COSStream) {
             val content = MessageDigest.getInstance(SHA_256)
@@ -203,6 +206,7 @@ private class CanonicalForm(private val graph: ObjectGraph, private val checkpoi
                 val buffer = ByteArray(CHUNK_BYTES)
                 var read = input.read(buffer)
                 while (read >= 0) {
+                    checkpoint()
                     content.update(buffer, 0, read)
                     count += read
                     read = input.read(buffer)
@@ -215,16 +219,11 @@ private class CanonicalForm(private val graph: ObjectGraph, private val checkpoi
         private fun tag(value: Int) = digest.update(value.toByte())
 
         private fun integer(value: Long) = digest.update(ByteBuffer.allocate(Long.SIZE_BYTES).putLong(value).array())
+    }
 
-        private fun bytes(value: ByteArray) {
-            integer(value.size.toLong())
-            digest.update(value)
-        }
-
-        private fun text(kind: Int, value: String) {
-            tag(kind)
-            bytes(value.toByteArray(Charsets.UTF_8))
-        }
+    /** Un tampon qui se vide sans rendre sa mémoire, et se lit sans copie. */
+    private class LeafBytes : ByteArrayOutputStream() {
+        fun digestInto(digest: MessageDigest) = digest.update(buf, 0, count)
     }
 
     private companion object {
@@ -234,11 +233,7 @@ private class CanonicalForm(private val graph: ObjectGraph, private val checkpoi
         const val STREAM = 3
         const val DICTIONARY = 4
         const val ARRAY = 5
-        const val NAME = 6
-        const val STRING = 7
-        const val INTEGER = 8
-        const val FLOAT = 9
-        const val BOOLEAN = 10
+        const val LEAF = 6
         const val SHA_256 = "SHA-256"
 
         /** Lecture d'un flux par morceaux de 64 Kio. */

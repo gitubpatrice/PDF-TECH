@@ -30,7 +30,8 @@ import kotlin.random.Random
  * chaque cas mesure la révision au plan, puis l'écrit par [SavePlan], et vérifie que l'écrit ne dépasse pas la borne, ni
  * la borne trois fois l'écrit plus 8 Kio ([assertBounds]). Les cas sont ceux où `COSWriter` écrit autre chose que les
  * dictionnaires qu'on lui passe : deux tables, des chaînes et des flux chiffrés, des dictionnaires de tableau et des
- * nombres devenus objets neufs, un tableau marqué, un parent qui porte ses pages en ligne.
+ * nombres devenus objets neufs, un tableau marqué, un parent qui porte ses pages en ligne, un `/ID` désigné par une
+ * référence. Un flux plus long que son `/Length` se mesure sous Android (`LongerThanDeclaredTest`).
  */
 class RevisionSizeTest {
 
@@ -49,24 +50,34 @@ class RevisionSizeTest {
 
     /**
      * Un fichier hybride reçoit deux tables, chacune avec son trailer, et le premier élément de `/ID`, de seize Kio,
-     * s'y écrit deux fois : dans le dictionnaire de la table en flux, et dans le trailer classique. Le second, que
-     * PdfBox remplace par une empreinte neuve, est court : la borne, qui mesure le trailer tel qu'il est, ne peut
-     * compter une table de moins sans que cela se voie.
+     * s'y écrit deux fois : dans le dictionnaire de la table en flux, et dans le trailer classique. La borne, qui mesure
+     * le `/ID` que la révision écrit ([IncrementalWriter.revisionId]), ne peut compter une table de moins sans que cela
+     * se voie.
      */
     @Test
     fun `a revision of a hybrid file writes both tables, and its long identifier twice`() {
-        val hex = Random(SEED).nextBytes(LONG_ID_BYTES).joinToString("") { "%02x".format(it) }
         val input = HandWrittenPdf()
             .put(1, "<< /Type /Catalog /Pages 2 0 R >>")
             .put(2, "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>")
             .putStream(5, mapOf(3 to PAGE_BODY, 4 to PAGE_BODY))
-            .write(File(folder, "hybride.pdf"), Table.HYBRID, trailer = "/ID [<$hex> <00>]")
+            .write(File(folder, "hybride.pdf"), Table.HYBRID, trailer = "/ID [<${longIdHex()}> <00>]")
 
         val written = assertBounds(input) { document ->
             assertThat(document.document.trailer.getLong(COSName.XREF_STM)).isNotEqualTo(-1L)
         }
 
         assertThat(written).isGreaterThan(2L * LONG_ID_BYTES * 2)
+    }
+
+    /**
+     * Un `/ID` désigné par une référence : la révision l'écrit en ligne, son premier élément gardé
+     * ([IncrementalWriter.revisionId]), ici de seize Kio, qu'une référence de quelques octets ne compterait pas.
+     */
+    @Test
+    fun `an identifier designated by a reference is counted as the revision writes it`() {
+        val input = IrregularFiles.onePage(File(folder, "id-designe.pdf"), "/ID 9 0 R", mapOf(9 to "[<${longIdHex()}> <00>]"))
+
+        assertThat(assertBounds(input)).isGreaterThan(2L * LONG_ID_BYTES)
     }
 
     /** Chiffrée, chaque chaîne d'une page récrite s'écrit chiffrée, en hexadécimal : plus du double de ses octets. */
@@ -321,6 +332,9 @@ class RevisionSizeTest {
             announce = { document -> pagesOf(document).let { Revision(it, ROTATE_BYTES * it.size) } },
             apply = { document -> pagesOf(document).forEach { it.setInt(COSName.ROTATE, QUARTER) } },
         )
+
+        /** [LONG_ID_BYTES] octets d'un identifiant, en hexadécimal. */
+        fun longIdHex() = Random(SEED).nextBytes(LONG_ID_BYTES).joinToString("") { "%02x".format(it) }
 
         fun pagesOf(document: PDDocument): List<COSDictionary> = PageTree.of(document.documentCatalog.cosObject) {}.pages
 

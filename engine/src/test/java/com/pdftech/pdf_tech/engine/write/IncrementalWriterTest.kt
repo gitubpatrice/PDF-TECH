@@ -15,8 +15,9 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 
 /**
- * Les deux défauts de PdfBox que corrige [IncrementalWriter] : le `/Size` d'un trailer classique compte les objets de
- * tout le fichier ; une table en flux a une entrée pour elle-même.
+ * Les trois défauts de PdfBox que corrige [IncrementalWriter] : le `/Size` d'un trailer classique compte les objets de
+ * tout le fichier ; une table en flux a une entrée pour elle-même ; une révision garde le premier élément de `/ID`, qui
+ * fait la clé d'un document chiffré, quelle que soit la forme de `/ID`.
  */
 class IncrementalWriterTest {
 
@@ -82,6 +83,64 @@ class IncrementalWriterTest {
         }
     }
 
+    /**
+     * Un premier élément de `/ID` désigné par une référence : PdfBox le prendrait tel quel pour une chaîne, et
+     * échouerait. Quand l'analyse a lu ce qu'il désigne (le catalogue le désigne aussi), la révision le garde.
+     */
+    @Test
+    fun `a first identifier designated by a reference that PdfBox read is kept`() {
+        val objects = mapOf(9 to "($PERMANENT)")
+        val input = IrregularFiles.onePage(File(folder, "id-lu.pdf"), ID_BY_REFERENCE, objects, catalog = "/Lu 9 0 R")
+
+        assertThat(firstId(rotated(input)).string).isEqualTo(PERMANENT)
+    }
+
+    /**
+     * L'analyse ne lit pas ce que désigne un tableau du trailer : ce premier élément reste sans cible, il compte comme
+     * absent, et le document en clair reçoit un `/ID` neuf, plutôt qu'une révision qui échoue.
+     */
+    @Test
+    fun `a first identifier designated by a reference that PdfBox did not read is replaced`() {
+        val input = IrregularFiles.onePage(File(folder, "id-non-lu.pdf"), ID_BY_REFERENCE, mapOf(9 to "($PERMANENT)"))
+
+        assertThat(firstId(rotated(input)).bytes).hasLength(MD5_BYTES)
+    }
+
+    /** Un document en clair sans `/ID` en reçoit un neuf, une empreinte de seize octets, comme PdfBox le fait. */
+    @Test
+    fun `a plain file without an identifier receives a new one`() {
+        val input = IrregularFiles.onePage(File(folder, "sans-id.pdf"), trailer = "")
+
+        assertThat(firstId(rotated(input)).bytes).hasLength(MD5_BYTES)
+    }
+
+    /**
+     * Le premier élément de `/ID` entre dans la clé d'un document chiffré. D'un `/ID` d'un seul élément, PdfBox ferait
+     * un `/ID` neuf, qui rendrait le document illisible ; la révision garde ce premier élément.
+     */
+    @Test
+    fun `an encrypted file whose identifier holds a single string stays readable`() {
+        val input = IrregularFiles.encrypted(File(folder, "un-seul-id.pdf"), id = null) { trailer ->
+            trailer.replace(Regex("""/ID\s*\[\s*(<[0-9A-Fa-f]+>)\s*<[0-9A-Fa-f]+>\s*]"""), "/ID [$1]")
+        }
+
+        assertThat(noteOf(rotated(input, IrregularFiles.USER))).isEqualTo(IrregularFiles.NOTE_TEXT)
+    }
+
+    /**
+     * Un document chiffré sans `/ID` a sa clé faite d'octets vides : la révision lui donne un `/ID` dont le premier
+     * élément est vide, plutôt que l'`/ID` neuf de PdfBox.
+     */
+    @Test
+    fun `an encrypted file without an identifier stays readable`() {
+        val empty = COSArray().apply { repeat(2) { add(COSString(ByteArray(0))) } }
+        val input = IrregularFiles.encrypted(File(folder, "chiffre-sans-id.pdf"), empty) { trailer ->
+            trailer.replace(Regex("""/ID\s*\[[^\]]*]"""), "")
+        }
+
+        assertThat(noteOf(rotated(input, IrregularFiles.USER))).isEqualTo(IrregularFiles.NOTE_TEXT)
+    }
+
     private fun widgetWithSignatureInLine(): COSDictionary {
         val signature = COSDictionary().apply {
             setItem(COSName.TYPE, COSName.SIG)
@@ -99,11 +158,20 @@ class IncrementalWriterTest {
     private fun original(streamTable: Boolean): File =
         XrefFiles.pages(File(folder, "entree.pdf"), PAGES, streamTable)
 
-    /** La première page tournée d'un quart de tour, ajoutée en révision. */
-    private fun rotated(input: File): ByteArray = PDDocument.load(input).use { document ->
+    /** La première page tournée d'un quart de tour, ajoutée en révision ; [input] ouvert avec [password]. */
+    private fun rotated(input: File, password: String = ""): ByteArray = PDDocument.load(input, password).use { document ->
         val page = document.getPage(0)
-        page.rotation = 90
+        page.rotation = QUARTER_TURN
         added(document, input, setOf(page.cosObject))
+    }
+
+    /** Le premier élément de `/ID` dans le dernier trailer de [pdf]. */
+    private fun firstId(pdf: ByteArray): COSString =
+        PDDocument.load(pdf).use { it.document.documentID.getObject(0) as COSString }
+
+    /** La note de la première page de [pdf], rouvert avec le mot de passe de l'utilisateur. */
+    private fun noteOf(pdf: ByteArray): String? = PDDocument.load(pdf, IrregularFiles.USER).use { document ->
+        document.getPage(0).cosObject.getString(IrregularFiles.NOTE)
     }
 
     private fun added(document: PDDocument, input: File, objects: Set<COSDictionary>): ByteArray =
@@ -114,6 +182,9 @@ class IncrementalWriterTest {
     private companion object {
         const val PAGES = 4
         const val QUARTER_TURN = 90
+        const val PERMANENT = "permanent"
+        const val ID_BY_REFERENCE = "/ID [9 0 R <00>]"
+        const val MD5_BYTES = 16
         const val SIGNATURE_BYTES = 64
         const val BYTE_RANGE_ITEMS = 4
         const val WIDE_NUMBER = 1_000_000_000L
