@@ -8,6 +8,7 @@ import com.tom_roush.pdfbox.io.RandomAccessRead
 import com.tom_roush.pdfbox.pdfwriter.COSWriter
 import com.tom_roush.pdfbox.pdfwriter.COSWriterXRefEntry
 import com.tom_roush.pdfbox.pdmodel.PDDocument
+import java.io.FilterOutputStream
 import java.io.OutputStream
 
 /**
@@ -26,6 +27,12 @@ import java.io.OutputStream
  *   du corps et ce flux, qui reçoit le numéro suivant : son entrée est déclarée là, à la position où il va être écrit.
  *   Seulement quand PdfBox n'écrit que la table en flux (`/XRefStm` absent : sinon il écrit aussi une table classique,
  *   qui reçoit déjà l'entrée du flux).
+ *
+ * Et une sortie qui n'a pas reçu la révision est un défaut (D-060, décision 2). Dès qu'un dictionnaire écrit porte
+ * `/Type /Sig` ou `/DocTimeStamp`, `COSWriter` note où tombent `/Contents` et `/ByteRange` ; s'il a noté les deux,
+ * `visitFromDocument` appelle `doWriteSignature` au lieu de `doWriteIncrement`, et `doWriteSignature`, sans
+ * `SignatureInterface`, n'écrit rien. Cela n'arrive qu'à une révision qui récrit en ligne un dictionnaire de
+ * signature, ce qu'aucun signataire ne produit.
  */
 internal object IncrementalWriter {
 
@@ -33,9 +40,31 @@ internal object IncrementalWriter {
      * Écrit dans [output] les octets de [original], d'où [document] a été chargé, puis la révision de [objects].
      * [original] est la source même que l'analyse a lue (la copie jugée, D-057) : jamais un fichier rouvert par son
      * chemin, qu'un autre aurait pu remplacer entre-temps. Elle reste à l'appelant, qui la ferme.
+     *
+     * @throws IllegalStateException PdfBox n'a pas écrit l'entrée suivie d'une révision : la sortie est incomplète.
      */
     fun write(document: PDDocument, original: RandomAccessRead, objects: Set<COSDictionary>, output: OutputStream) {
-        CorrectedWriter(output, original, objects, document.document).use { it.write(document) }
+        val counted = CountedOutput(output)
+        CorrectedWriter(counted, original, objects, document.document).use { it.write(document) }
+        check(counted.count > original.length()) {
+            "PdfBox n'a écrit que ${counted.count} octets pour une entrée de ${original.length()} : pas de révision"
+        }
+    }
+
+    /** [output], dont on compte les octets écrits. */
+    private class CountedOutput(output: OutputStream) : FilterOutputStream(output) {
+        var count = 0L
+            private set
+
+        override fun write(byte: Int) {
+            out.write(byte)
+            count++
+        }
+
+        override fun write(bytes: ByteArray, offset: Int, length: Int) {
+            out.write(bytes, offset, length)
+            count += length
+        }
     }
 
     private class CorrectedWriter(

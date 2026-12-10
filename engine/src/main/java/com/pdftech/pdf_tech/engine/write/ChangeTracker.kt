@@ -1,5 +1,6 @@
 package com.pdftech.pdf_tech.engine.write
 
+import com.pdftech.pdf_tech.engine.document.identitySet
 import com.tom_roush.pdfbox.cos.COSArray
 import com.tom_roush.pdfbox.cos.COSBase
 import com.tom_roush.pdfbox.cos.COSBoolean
@@ -15,7 +16,6 @@ import com.tom_roush.pdfbox.cos.COSString
 import com.tom_roush.pdfbox.cos.COSUpdateInfo
 import java.nio.ByteBuffer
 import java.security.MessageDigest
-import java.util.Collections
 import java.util.IdentityHashMap
 
 /** Ce qu'une modification a changé : les objets numérotés, et les dictionnaires à passer à `saveIncremental`. */
@@ -48,7 +48,7 @@ internal class ChangeTracker private constructor(private val before: Map<COSObje
         val form = CanonicalForm(objects, checkpoint)
         val after = form.digests()
         val changed = after.filter { (key, digest) -> !digest.contentEquals(before[key]) }.keys
-        val dictionaries = Collections.newSetFromMap(IdentityHashMap<COSDictionary, Boolean>())
+        val dictionaries = identitySet<COSDictionary>()
         val flagged = HashSet<COSObjectKey>()
         for (key in changed) {
             val dictionary = form.dictionary(key)

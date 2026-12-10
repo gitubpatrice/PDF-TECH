@@ -36,6 +36,8 @@ android {
     // tests instrumentés : une seule copie, celle du dépôt. Il n'entre dans aucun APK livré.
     sourceSets {
         getByName("androidTest").assets.directories.add(rootProject.layout.projectDirectory.dir("corpus").asFile.path)
+        // Ce que les tests JVM et instrumentés partagent : des PDF écrits octet par octet, sans PdfBox.
+        for (tests in listOf("test", "androidTest")) getByName(tests).kotlin.directories.add("src/sharedTest/java")
     }
 
     // L'APK de test du moteur embarque BouncyCastle : même règle que l'APK de l'appli (app/build.gradle.kts).

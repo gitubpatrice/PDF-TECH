@@ -10,6 +10,7 @@ import java.io.IOException
  * garde en tire ses refus (D-049).
  */
 internal class DocumentFacts(
+    /** Les places de page de [PageTree] : ce que PdfRenderer affiche, jamais le `/Count` de l'arbre (D-060). */
     val pages: Int,
     /** Nul : le document n'est pas chiffré. */
     val encryption: EncryptionFacts?,
@@ -19,12 +20,12 @@ internal class DocumentFacts(
 ) {
     companion object {
         /**
-         * Les faits de [document], ouvert avec [password], dont les octets sont [bytes].
+         * Les faits de [document], ouvert avec [password], dont les octets sont [bytes] ; [checkpoint] à chaque page.
          *
          * @throws IOException une partie du document ne se lit pas, ou il a été réparé et ses octets nomment un
          *   chiffrement que l'ouverture n'a pas appliqué.
          */
-        fun read(document: PDDocument, password: Password?, bytes: ByteSource): DocumentFacts {
+        fun read(document: PDDocument, password: Password?, bytes: ByteSource, checkpoint: () -> Unit): DocumentFacts {
             val structureSound = StructureCheck.isSound(bytes)
             val encryption = EncryptionFacts.read(document, password)
             // Mesuré (corpus `limites/chiffre-xref-flux-tronque`, API 34) : la réparation de PdfBox ne reprend pas le
@@ -34,7 +35,7 @@ internal class DocumentFacts(
                 throw IOException("réparé, il nomme un chiffrement que l'ouverture n'a pas appliqué")
             }
             return DocumentFacts(
-                pages = document.numberOfPages,
+                pages = PageTree.of(document.documentCatalog.cosObject, checkpoint).slots.size,
                 encryption = encryption,
                 signatures = SignatureFacts.read(document),
                 structureSound = structureSound,

@@ -1,11 +1,15 @@
 package com.pdftech.pdf_tech.engine.write
 
 import com.google.common.truth.Truth.assertThat
+import com.tom_roush.pdfbox.cos.COSArray
 import com.tom_roush.pdfbox.cos.COSDictionary
+import com.tom_roush.pdfbox.cos.COSInteger
 import com.tom_roush.pdfbox.cos.COSName
+import com.tom_roush.pdfbox.cos.COSString
 import com.tom_roush.pdfbox.io.RandomAccessBufferedFileInputStream
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.api.io.TempDir
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -60,6 +64,38 @@ class IncrementalWriterTest {
         assertThat(XrefFiles.lastSize(output)).isEqualTo(XrefFiles.highestObject(output) + 1)
     }
 
+    /**
+     * Une page dont l'annotation, écrite en ligne, porte en ligne un dictionnaire de signature : la révision le récrit,
+     * et `COSWriter` prend sa branche de signature, qui sans signataire n'écrit rien (D-060, décision 2). La sortie
+     * serait vide ; l'écriture lève.
+     */
+    @Test
+    fun `an addition that would rewrite a signature dictionary in line is refused rather than left empty`() {
+        val input = original(streamTable = false)
+
+        PDDocument.load(input).use { document ->
+            val page = document.getPage(0).cosObject
+            page.setItem(COSName.ANNOTS, COSArray().apply { add(widgetWithSignatureInLine()) })
+            page.setInt(COSName.ROTATE, QUARTER_TURN)
+
+            assertThrows<IllegalStateException> { added(document, input, setOf(page)) }
+        }
+    }
+
+    private fun widgetWithSignatureInLine(): COSDictionary {
+        val signature = COSDictionary().apply {
+            setItem(COSName.TYPE, COSName.SIG)
+            setItem(COSName.CONTENTS, COSString(ByteArray(SIGNATURE_BYTES)))
+            // Des nombres longs : la plage récrite par PdfBox tient dans leur place, et il n'y lève pas.
+            setItem(COSName.BYTERANGE, COSArray().apply { repeat(BYTE_RANGE_ITEMS) { add(COSInteger.get(WIDE_NUMBER)) } })
+        }
+        return COSDictionary().apply {
+            setItem(COSName.TYPE, COSName.ANNOT)
+            setItem(COSName.SUBTYPE, COSName.WIDGET)
+            setItem(COSName.V, signature)
+        }
+    }
+
     private fun original(streamTable: Boolean): File =
         XrefFiles.pages(File(folder, "entree.pdf"), PAGES, streamTable)
 
@@ -77,5 +113,9 @@ class IncrementalWriterTest {
 
     private companion object {
         const val PAGES = 4
+        const val QUARTER_TURN = 90
+        const val SIGNATURE_BYTES = 64
+        const val BYTE_RANGE_ITEMS = 4
+        const val WIDE_NUMBER = 1_000_000_000L
     }
 }

@@ -2,6 +2,8 @@ package com.pdftech.pdf_tech.engine.document
 
 import com.pdftech.pdf_tech.engine.contract.Password
 import com.pdftech.pdf_tech.engine.contract.Refusal
+import com.tom_roush.pdfbox.cos.COSDictionary
+import com.tom_roush.pdfbox.cos.COSName
 import com.tom_roush.pdfbox.io.RandomAccessRead
 import com.tom_roush.pdfbox.pdfparser.PDFParser
 import com.tom_roush.pdfbox.pdmodel.PDDocument
@@ -65,8 +67,9 @@ internal class OpenedDocument(
  * une ouverture par mot de passe, sans toucher à BouncyCastle ni aux fournisseurs de cryptographie.
  *
  * Tout fichier donne un document ou un refus (R-11) : un document dont les faits ne se lisent pas est refusé comme
- * illisible, car sans eux aucune garde ne peut juger ce qu'un outil lui ferait. Une erreur du descripteur n'est pas un
- * refus (§7) : elle sort d'ici en [InputReadException].
+ * illisible, car sans eux aucune garde ne peut juger ce qu'un outil lui ferait. Un document dont PdfBox a perdu une
+ * partie que PdfRenderer lirait l'est aussi (D-060, décision 1) : l'écrire la perdrait en silence. Une erreur du
+ * descripteur n'est pas un refus (§7) : elle sort d'ici en [InputReadException].
  */
 internal object DocumentOpener {
     private const val STANDARD = "Standard"
@@ -95,11 +98,11 @@ internal object DocumentOpener {
         try {
             val source = ChannelRandomAccess(channel, reads, checkpoint)
             val streams = WatchedScratch(memory).also { scratch = it }
-            val parser = FilterRecordingParser(source, password?.text.orEmpty(), streams)
+            val parser = FilterRecordingParser(source, password?.text.orEmpty(), streams, checkpoint)
             val result = when (val refusal = parse(parser, password)) {
                 null -> {
                     val parsed = parser.pdDocument.also { document = it }
-                    when (val facts = factsOf(parsed, password, ChannelBytes(channel, reads, checkpoint))) {
+                    when (val facts = factsOf(parsed, password, ChannelBytes(channel, reads, checkpoint), checkpoint)) {
                         null -> Opening.Refused(Refusal.Unreadable)
                         else -> Opening.Opened(OpenedDocument(parsed, facts, source, reads, channel, streams))
                     }
@@ -158,10 +161,15 @@ internal object DocumentOpener {
      * Les faits de [document], dont les octets sont [bytes] ; nul si une partie ne s'en lit pas. PdfBox charge encore
      * des objets à la demande, et en déborde : [open] ne rend ce refus qu'après la place vérifiée.
      */
-    private fun factsOf(document: PDDocument, password: Password?, bytes: ByteSource): DocumentFacts? =
+    private fun factsOf(
+        document: PDDocument,
+        password: Password?,
+        bytes: ByteSource,
+        checkpoint: () -> Unit,
+    ): DocumentFacts? =
         orIfMalformed(null) {
             try {
-                DocumentFacts.read(document, password, bytes)
+                DocumentFacts.read(document, password, bytes, checkpoint)
             } catch (expected: IOException) {
                 null
             }
@@ -206,13 +214,40 @@ internal fun closeTogether(vararg resources: Closeable?) {
  * Le parseur de PdfBox, qui garde le gestionnaire de chiffrement que demande le fichier (son nom et sa révision) quand
  * l'ouverture échoue : `PDFParser.parse` ferme et oublie son document sur toute exception, et avec lui le dictionnaire
  * de chiffrement que lit `getEncryption`, lu ici avant, dans la même analyse. Read Files Tech, même fichier (D-016).
+ *
+ * Il fait aussi échouer l'analyse qui a perdu une partie du document que PdfRenderer lirait (D-060, décision 1) :
+ * l'écrire la perdrait en silence. [checkpoint] à chaque objet et à chaque page parcourus.
  */
-private class FilterRecordingParser(source: RandomAccessRead, password: String, scratch: WatchedScratch) :
-    PDFParser(source, password, scratch) {
+private class FilterRecordingParser(
+    source: RandomAccessRead,
+    password: String,
+    scratch: WatchedScratch,
+    private val checkpoint: () -> Unit,
+) : PDFParser(source, password, scratch) {
     var filter: String? = null
         private set
     var revision: Int = 0
         private set
+
+    /**
+     * Appelé par `PDFParser.initialParse` une fois chargé tout ce que `/Root` et `/Info` atteignent (`parseDictObjects`)
+     * et `/Encrypt` lu : le parcours voit le document tel que PdfBox l'a lu, avant que sa réparation n'y touche. Quand
+     * PdfBox a reconstruit le trailer, `super` retire des `/Kids` les enfants nuls, les pages écrites en ligne et des
+     * doublons, puis récrit `/Count` (bytecode de `checkPagesDictionary`) : la réécriture complète, seul mode d'un
+     * fichier réparé, perdrait ces pages. Un enfant nul n'est pas une page de [PageTree] : le retirer ne perd rien.
+     *
+     * @throws IOException un membre de flux d'objets que PdfBox n'a pas lu ([UnreadObjects]), ou des pages que sa
+     *   réparation a retirées : `PDFParser.parse` ferme alors son document, et l'ouverture le refuse, illisible.
+     */
+    override fun checkPages(root: COSDictionary?) {
+        val trailer = document.trailer
+        val loaded = listOf(COSName.ROOT, COSName.INFO, COSName.ENCRYPT).map(trailer::getItem)
+        val unread = UnreadObjects.anyUnder(loaded, document.xrefTable, checkpoint)
+        val before = root?.let { PageTree.of(it, checkpoint).slots.size }
+        super.checkPages(root)
+        val dropped = root != null && PageTree.of(root, checkpoint).slots.size != before
+        if (unread || dropped) throw IOException("partie du document perdue (non lue : $unread, pages retirées : $dropped)")
+    }
 
     override fun initialParse() {
         try {

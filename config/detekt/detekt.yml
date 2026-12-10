@@ -72,6 +72,7 @@ style:
       - '**/ui/theme/**'
       - '**/test/**'
       - '**/androidTest/**'
+      - '**/sharedTest/**'
     ignoreEnums: true
   # Plusieurs `throw` dans une fonction signalent un contrat contourné : un moteur rend ses refus en valeurs (R-11).
   ThrowsCount:

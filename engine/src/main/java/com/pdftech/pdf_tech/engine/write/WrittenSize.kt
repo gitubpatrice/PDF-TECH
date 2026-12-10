@@ -1,5 +1,6 @@
 package com.pdftech.pdf_tech.engine.write
 
+import com.pdftech.pdf_tech.engine.document.identitySet
 import com.tom_roush.pdfbox.cos.COSArray
 import com.tom_roush.pdfbox.cos.COSBase
 import com.tom_roush.pdfbox.cos.COSBoolean
@@ -14,7 +15,6 @@ import com.tom_roush.pdfbox.cos.COSStream
 import com.tom_roush.pdfbox.cos.COSString
 import com.tom_roush.pdfbox.pdfwriter.COSWriter
 import java.io.OutputStream
-import java.util.Collections
 import java.util.IdentityHashMap
 
 /**
@@ -53,11 +53,11 @@ internal class WrittenSize private constructor(
 ) {
     /** Les objets à écrire, chacun une fois, par identité, comme la file de `COSWriter`. */
     private val pending = ArrayDeque<COSBase>()
-    private val queued = identitySet()
+    private val queued = identitySet<COSBase>()
 
     /** La taille en ligne de chaque objet désigné déjà mesuré, et ceux en cours de mesure. */
     private val inlined = IdentityHashMap<COSBase, Long>()
-    private val inlining = identitySet()
+    private val inlining = identitySet<COSBase>()
 
     /** [roots], puis ce qu'ils font écrire, jusqu'au dernier objet : leurs octets. */
     private fun objects(roots: List<COSBase>): Long {
@@ -176,8 +176,6 @@ internal class WrittenSize private constructor(
         /** Ce que `COSWriter` écrit pour [base] mis en file : ce que désigne une référence (`COSObject.accept`), nul
          * pour une référence vide ; [base] lui-même sinon. */
         private fun resolved(base: COSBase): COSBase? = if (base is COSObject) base.`object` else base
-
-        private fun identitySet(): MutableSet<COSBase> = Collections.newSetFromMap(IdentityHashMap())
 
         /** `N G obj` et sa fin de ligne (35 octets au plus), `endobj` et ses deux fins de ligne (8) ; son entrée dans
          * la table (20), et l'en-tête de la section qui la porte (40 au plus : une révision désigne des objets épars). */

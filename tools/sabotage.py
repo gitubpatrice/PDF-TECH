@@ -18,7 +18,11 @@ Suites :
     sortie, la borne de la sortie (`WrittenSize`) et sa limite à l'écriture, le débordement de PdfBox plafonné et
     surveillé, `StorageFull` reconnu à l'`errno` ou constaté par le moteur ; `SpaceTest`, `DiskFullTest`,
     `WrittenSizeTest`, `WatchedScratchTest`, `InputCopyTest`, `AndroidDiskSpaceTest`). Ses tests instrumentés
-    lestent ou remplissent le disque : l'émulateur seulement, comme tout le banc.
+    lestent ou remplissent le disque : l'émulateur seulement, comme tout le banc ;
+  - `pivoter` : la partie D de l'étape 2.4 (D-060) : ce que PdfBox perd à l'ouverture, refusé (`UnreadObjects`,
+    le contrôle de `checkPages` ; `PdfBoxLossTest`, `UnreadObjectsTest`), le parcours des pages de PdfRenderer
+    (`PageTree`, les pages des faits ; `PageTreeTest`, `DocumentFactsTest`), et l'ajout incrémental qui ne rend
+    jamais une sortie vide (`IncrementalWriterTest`).
 
 Une garde contre une course que l'émulateur ne montre pas (le système y traite une mort avant que le client la
 voie) porte où elle a été vue échouer : le banc la nomme sans la jouer, son témoin passe ici comme les autres, et
@@ -96,6 +100,10 @@ TESTS = {
     "WatchedScratchTest": ("document.WatchedScratchTest", JVM),
     "InputCopyTest": ("job.InputCopyTest", INSTRUMENTED),
     "AndroidDiskSpaceTest": ("write.AndroidDiskSpaceTest", INSTRUMENTED),
+    "PdfBoxLossTest": ("document.PdfBoxLossTest", INSTRUMENTED),
+    "UnreadObjectsTest": ("document.UnreadObjectsTest", JVM),
+    "PageTreeTest": ("document.PageTreeTest", JVM),
+    "DocumentFactsTest": ("document.DocumentFactsTest", JVM),
 }
 
 
@@ -1103,12 +1111,104 @@ PLACE = [Sabotage(*entry) for entry in [
      "DiskFullTest#aChainOfCausesThatLoopsIsReadOnce"),
 ]]
 
+PIVOTER = [Sabotage(*entry) for entry in [
+    # Décision 1 : ce que PdfBox n'a pas lu, ou ce que sa réparation retire, fait échouer l'analyse.
+    ("objet non lu jamais cherché", "document/DocumentOpener.kt",
+     "        val unread = UnreadObjects.anyUnder(loaded, document.xrefTable, checkpoint)",
+     "        val unread = false",
+     "aPageWhoseResourcesPdfBoxCouldNotDecodeIsUnreadable"),
+    ("pages retirées par la réparation non comptées", "document/DocumentOpener.kt",
+     "        val dropped = root != null && PageTree.of(root, checkpoint).slots.size != before",
+     "        val dropped = root == null && before != null",
+     "aRepairThatDropsAPageWrittenInLineIsUnreadable"),
+    ("perte vue sans refus", "document/DocumentOpener.kt",
+     "        if (unread || dropped) throw IOException(",
+     "        if ((unread || dropped) && root == null) throw IOException(",
+     "aPageWhoseResourcesPdfBoxCouldNotDecodeIsUnreadable"),
+    ("tout le dépôt d'objets parcouru", "document/DocumentOpener.kt",
+     "        val loaded = listOf(COSName.ROOT, COSName.INFO, COSName.ENCRYPT).map(trailer::getItem)",
+     "        val loaded = listOf(COSName.ROOT, COSName.INFO, COSName.ENCRYPT).map(trailer::getItem) + document.objects",
+     "anUnreadObjectThatOnlyAnOrphanDesignatesLosesNothing"),
+    ("objet vide pris pour un objet non lu", "document/UnreadObjects.kt",
+     "                    item.`object` == null && inObjectStream(item, xref) -> return true",
+     "                    item.`object` == null -> return true",
+     "anEmptyObjectIsNullForEveryReaderAndOpens"),
+    ("objet vide pris pour un objet non lu, en JVM", "document/UnreadObjects.kt",
+     "                    item.`object` == null && inObjectStream(item, xref) -> return true",
+     "                    item.`object` == null -> return true",
+     "UnreadObjectsTest"),
+    ("référence reparcourue", "document/UnreadObjects.kt",
+     "                    !seen.add(item) -> Unit",
+     "                    seen.add(item) && seen.isEmpty() -> Unit",
+     "UnreadObjectsTest"),
+    ("dictionnaire d'un flux non parcouru", "document/UnreadObjects.kt",
+     "                is COSDictionary -> item.values.forEach { pending.addContainer(it) }",
+     "                is COSDictionary -> if (item !is com.tom_roush.pdfbox.cos.COSStream) "
+     "item.values.forEach { pending.addContainer(it) }",
+     "UnreadObjectsTest"),
+    ("tableau non parcouru", "document/UnreadObjects.kt",
+     "                is COSArray -> item.forEach { pending.addContainer(it) }",
+     "                is COSArray -> Unit",
+     "UnreadObjectsTest"),
+    ("racines suivantes oubliées", "document/UnreadObjects.kt",
+     "        roots.forEach { pending.addContainer(it) }",
+     "        pending.addContainer(roots.first())",
+     "UnreadObjectsTest"),
+    ("parcours des objets sans point d'annulation", "document/UnreadObjects.kt",
+     "            checkpoint()" + NL + "            when (val item = pending.removeLast()) {",
+     "            when (val item = pending.removeLast()) {",
+     "UnreadObjectsTest"),
+    # Décision 5 : les pages comme PdfRenderer les lit.
+    ("nœud reparcouru", "document/PageTree.kt",
+     "                    visited.add(child) -> pending.pushAll(kids)",
+     "                    else -> pending.pushAll(kids)",
+     "PageTreeTest"),
+    ("racine laissée hors des nœuds vus", "document/PageTree.kt",
+     "val visited = identitySet<COSDictionary>().apply { add(root) }",
+     "val visited = identitySet<COSDictionary>()",
+     "PageTreeTest"),
+    ("page exigée de type /Page", "document/PageTree.kt",
+     "                    kids == null -> slots += child",
+     "                    kids == null && child.getCOSName(COSName.TYPE) == COSName.PAGE -> slots += child",
+     "PageTreeTest"),
+    ("page désignée deux fois comptée une fois", "document/PageTree.kt",
+     "                    kids == null -> slots += child",
+     "                    kids == null -> if (slots.none { it === child }) slots += child",
+     "PageTreeTest"),
+    ("pages distinctes non tirées des places", "document/PageTree.kt",
+     "    val pages: List<COSDictionary> = identitySet<COSDictionary>().let { seen -> slots.filter(seen::add) }",
+     "    val pages: List<COSDictionary> = slots",
+     "PageTreeTest"),
+    ("enfants lus à rebours", "document/PageTree.kt",
+     "for (index in kids.size() - 1 downTo 0)",
+     "for (index in 0 until kids.size())",
+     "PageTreeTest"),
+    ("parcours des pages sans point d'annulation", "document/PageTree.kt",
+     "                checkpoint()" + NL + "                val child",
+     "                val child",
+     "PageTreeTest"),
+    ("pages des faits lues au /Count", "document/DocumentFacts.kt",
+     "                pages = PageTree.of(document.documentCatalog.cosObject, checkpoint).slots.size,",
+     "                pages = document.numberOfPages,",
+     "DocumentFactsTest"),
+    # Décision 2 : l'ajout incrémental ne rend jamais une sortie vide.
+    ("révision absente laissée passer", "write/IncrementalWriter.kt",
+     "        check(counted.count > original.length()) {",
+     "        check(counted.count >= 0L) {",
+     "IncrementalWriterTest"),
+    ("octets écrits d'un coup non comptés", "write/IncrementalWriter.kt",
+     "            count += length",
+     "            count += 0",
+     "IncrementalWriterTest"),
+]]
+
 SUITES = {
     "frontiere": ("FrontierTest", FRONTIER),
     "document": ("DocumentOpenerTest", DOCUMENT),
     "garde": ("GuardOracleTest", GARDE),
     "ecriture": ("ChangeTrackerTest", ECRITURE),
     "place": ("SpaceTest", PLACE),
+    "pivoter": ("PdfBoxLossTest", PIVOTER),
 }
 
 

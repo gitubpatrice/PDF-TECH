@@ -2,8 +2,6 @@ package com.pdftech.pdf_tech.engine.document
 
 import android.system.ErrnoException
 import android.system.OsConstants
-import java.util.Collections
-import java.util.IdentityHashMap
 
 /**
  * [this] dit que le disque est plein : une `ErrnoException` `ENOSPC` ou `EDQUOT`, ou une [DiskFullException], dans la
@@ -18,6 +16,6 @@ internal fun Throwable.meansDiskFull(): Boolean = causes().any { cause ->
 
 /** [this] et ses causes, chacune une fois : une chaîne qui boucle ne fait pas tourner la lecture. */
 internal fun Throwable.causes(): Sequence<Throwable> {
-    val seen = Collections.newSetFromMap(IdentityHashMap<Throwable, Boolean>())
+    val seen = identitySet<Throwable>()
     return generateSequence(this) { it.cause }.takeWhile(seen::add)
 }
