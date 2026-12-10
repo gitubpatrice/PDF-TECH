@@ -55,23 +55,25 @@ class ObjectCountTest {
     }
 
     /**
-     * Un flux de références, sans filtre, en Flate, avec un prédicteur PNG (un filtre différent par ligne) ou TIFF :
-     * décodé, il désigne le flux d'objets 2, dont le `/N` fait le compte. Mal décodé, il ne le désignerait pas.
+     * Un flux de références, sans filtre, en Flate, avec un prédicteur PNG ou TIFF : décodé, il désigne le flux d'objets
+     * 2, dont le `/N` fait le compte. Deux de ses lignes le portent, la position du flux 2 et l'entrée qui le désigne :
+     * mal décodée, l'une ou l'autre ne le désignerait pas. En PNG, chaque ligne a un autre filtre, et chaque filtre passe
+     * tour à tour sur chacune.
      */
     @Test
     fun `reads a cross-reference stream whatever the encoding producers write`() {
-        val encodings = mapOf(
+        val predicted = "/Filter /FlateDecode /DecodeParms << /Predictor 12 /Columns 4 >>"
+        val encodings = listOf(
             "" to { rows: ByteArray -> rows },
             "/Filter /FlateDecode" to { rows: ByteArray -> deflate(rows) },
-            "/Filter /FlateDecode /DecodeParms << /Predictor 12 /Columns 4 >>" to { rows: ByteArray -> deflate(png(rows)) },
             "/Filter [/FlateDecode] /DecodeParms [<< /Predictor 2 /Columns 4 >>]" to { rows: ByteArray -> deflate(tiff(rows)) },
-        )
+        ) + (0 until PNG_FILTERS).map { first -> predicted to { rows: ByteArray -> deflate(png(rows, first)) } }
 
         for ((filter, encode) in encodings) {
             val pdf = Pdf().obj(1, CATALOG).stream(2, "/Type /ObjStm /N 40 /First 0", ByteArray(0))
             val rows = row(0, 0, FREE_GENERATION) + row(1, pdf.offsetOf(1)) + row(1, pdf.offsetOf(2)) +
-                row(1, pdf.position) + row(2, 2, 0) + row(2, 2, 1)
-            pdf.stream(3, "/Type /XRef /Size 6 /W [1 2 1] /Root 1 0 R $filter", encode(rows))
+                row(1, pdf.position) + row(2, 2, 0)
+            pdf.stream(3, "/Type /XRef /Size 5 /W [1 2 1] /Root 1 0 R $filter", encode(rows))
 
             assertThat(count(pdf.bytes(pdf.offsetOf(3))).objects).isEqualTo(40L)
         }
@@ -273,6 +275,7 @@ class ObjectCountTest {
         const val FREE = "0000000000 65535 f \n"
         const val FREE_GENERATION = 0xFF
         const val COLUMNS = 4
+        const val PNG_FILTERS = 5
         const val ROW_BYTES = 4
         const val ROWS = 30
         const val KEPT_ROWS = 12
@@ -293,13 +296,16 @@ class ObjectCountTest {
             DeflaterOutputStream(out, Deflater(level)).use { it.write(bytes) }
         }.toByteArray()
 
-        /** [rows] codées par le prédicteur PNG (ISO 32000-1 §7.4.4.4), chaque ligne par un autre filtre, de 0 à 4. */
-        fun png(rows: ByteArray): ByteArray {
+        /**
+         * [rows] codées par le prédicteur PNG (ISO 32000-1 §7.4.4.4), chaque ligne par un autre filtre, de 0 à 4 : la
+         * première par [first], la suivante par celui d'après.
+         */
+        fun png(rows: ByteArray, first: Int): ByteArray {
             val encoded = ByteArrayOutputStream()
             var above = ByteArray(COLUMNS)
             for ((index, start) in (rows.indices step COLUMNS).withIndex()) {
                 val row = rows.copyOfRange(start, start + COLUMNS)
-                val tag = index % 5
+                val tag = (first + index) % PNG_FILTERS
                 encoded.write(tag)
                 for (at in row.indices) {
                     val left = if (at > 0) row[at - 1].toInt() and BYTE else 0
