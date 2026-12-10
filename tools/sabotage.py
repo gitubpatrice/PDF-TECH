@@ -1657,9 +1657,10 @@ PLAFONDS = [Sabotage(*entry) for entry in [
     ("mémoire principale hors du plafond", "document/PdfMemory.kt",
      "        val main = minOf(mainMemoryBytes, ceiling.ceiling)",
      "        val main = mainMemoryBytes",
-     # La bombe de `CeilingsTest` reste refusée sous ce sabotage (à mesurer : PdfBox y prendrait plus de 32 Mio) ;
-     # le test du réglage, lui, le voit.
-     "WorkspaceTest#the memory of an opened document is bounded by the smaller of its ceiling and the room"),
+     # Les sondes tournent sans mémoire principale, où ce sabotage ne change rien : la bombe de `CeilingsTest` y reste
+     # refusée. Ce test l'ouvre sous la mémoire principale de la production, où `MemoryUsageSetting` relèverait le
+     # stockage à elle.
+     "DocumentOpenerTest#aBombIsRefusedForItsCeilingUnderTheMainMemoryOfProduction"),
     ("plafond relatif qui ne borne jamais", "document/PdfMemory.kt",
      "        ceilingBinds = ceiling.ceiling <= room",
      "        ceilingBinds = false",

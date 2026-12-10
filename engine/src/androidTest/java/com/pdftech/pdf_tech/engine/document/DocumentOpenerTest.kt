@@ -364,6 +364,26 @@ class DocumentOpenerTest {
         assertThat(scratch.list()).isEmpty()
     }
 
+    /**
+     * Une bombe de décompression sous la mémoire principale de la production (R-14), que le plafond relatif du document
+     * borne bien avant elle : refusée pour ce plafond ([TooLargeException]), jamais ouverte ; tout est fermé. La bombe
+     * tiendrait dans la mémoire principale : c'est parce que celle-ci est prise dans le plafond (D-060, décision 4) que
+     * `MemoryUsageSetting` ne relève pas le stockage à elle. Les autres tests tournent sans mémoire principale, où rien
+     * de cela ne se voit.
+     */
+    @Test
+    fun aBombIsRefusedForItsCeilingUnderTheMainMemoryOfProduction() {
+        assertThat(BOMB_BYTES.toLong()).isLessThan(PdfMemory.MAIN_MEMORY_BYTES)
+        val channel = RandomAccessFile(decompressionBomb(BOMB_BYTES).write(File(owned, "bombe.pdf")), "r").channel
+        val memory = PdfMemory(scratch, UNBOUNDED, Limit(LimitKind.WORKING_BYTES, BOMB_CEILING))
+
+        val thrown = assertThrows(TooLargeException::class.java) { DocumentOpener.open(channel, null, memory) {} }
+
+        assertThat(thrown.exceeded).isEqualTo(Refusal.TooLarge(LimitKind.WORKING_BYTES, BOMB_CEILING))
+        assertThat(channel.isOpen).isFalse()
+        assertThat(scratch.list()).isEmpty()
+    }
+
     /** Sur un disque plein, un descripteur qui échoue reste une entrée qui ne se lit pas. */
     @Test
     fun onAFullDiskADescriptorThatFailsIsStillAnInputFailure() {
@@ -476,5 +496,11 @@ class DocumentOpenerTest {
 
         /** Un plafond du document qui borne avant la place, et que l'analyse n'atteint pas : seul le disque l'arrête. */
         const val GIB = 1L shl 30
+
+        /** Ce que la bombe déroule : quatre fois son plafond, huit fois moins que la mémoire principale. */
+        const val BOMB_BYTES = 4 * 1024 * 1024
+
+        /** Le plafond relatif de la bombe, sous ce qu'elle déroule. */
+        const val BOMB_CEILING = 1L shl 20
     }
 }

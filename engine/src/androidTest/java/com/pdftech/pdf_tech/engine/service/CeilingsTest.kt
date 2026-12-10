@@ -12,6 +12,7 @@ import com.pdftech.pdf_tech.engine.document.ChannelReads
 import com.pdftech.pdf_tech.engine.document.Corpus
 import com.pdftech.pdf_tech.engine.document.HandWrittenPdf
 import com.pdftech.pdf_tech.engine.document.HandWrittenPdf.Table
+import com.pdftech.pdf_tech.engine.document.decompressionBomb
 import com.pdftech.pdf_tech.engine.write.Workspace
 import org.junit.Test
 import java.io.File
@@ -205,21 +206,9 @@ internal class CeilingsTest : FrontierHarness() {
             (admission as Admission.Admitted).working.exceeded
         }
 
-    /**
-     * [test] sur une bombe de décompression : un catalogue, et ses pages dans un flux d'objets compressé, l'objet des
-     * pages suivi de [BOMB_BYTES] espaces, que PdfBox décode à l'ouverture.
-     */
+    /** [test] sur une bombe de décompression qui déroule [BOMB_BYTES] octets à l'ouverture. */
     private fun withBomb(test: (File) -> Unit) {
-        val bomb = HandWrittenPdf()
-            .put(1, "<< /Type /Catalog /Pages 2 0 R >>")
-            .putStream(
-                4,
-                mapOf(
-                    2 to "<< /Type /Pages /Kids [3 0 R] /Count 1 >>" + " ".repeat(BOMB_BYTES),
-                    3 to "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>",
-                ),
-            )
-        withWritten(bomb, Table.STREAM) { file ->
+        withWritten(decompressionBomb(BOMB_BYTES), Table.STREAM) { file ->
             assertThat(file.length()).isLessThan(BOMB_BYTES / BOMB_RATIO)
             test(file)
         }
