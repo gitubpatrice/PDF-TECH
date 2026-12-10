@@ -23,8 +23,10 @@ import java.util.IdentityHashMap
  * `visitFromStream`, `COSObject.accept`), objet par objet :
  * - un dictionnaire désigné par une référence, un flux compris, s'écrit une fois, en objet ;
  * - un objet désigné qui n'est pas un dictionnaire s'écrit **en ligne, à chaque endroit qui le désigne**, sauf quand
- *   PdfBox chiffre : un tableau désigné cent fois s'écrit cent fois. Au bout d'une chaîne de références, le
- *   dictionnaire même s'écrit en ligne ;
+ *   PdfBox chiffre : un tableau désigné cent fois s'écrit cent fois ;
+ * - une référence ne désigne jamais une référence : le parseur ne lit de référence que dans un dictionnaire ou un
+ *   tableau (`BaseParser.parseCOSDictionaryValue`, `parseCOSArray`) ; `parseDirObject`, qui lit un objet entier comme
+ *   un membre d'un flux d'objets, lit `5 0 R` comme l'entier 5. Une référence se suit donc d'un pas ;
  * - un dictionnaire que le parseur n'a pas marqué direct, celui d'un tableau (seules les valeurs d'un dictionnaire le
  *   sont, `BaseParser.parseCOSDictionaryNameValuePair`), s'écrit à part, en objet neuf : les `/K` d'un PDF balisé en
  *   portent des milliers ;
@@ -118,7 +120,7 @@ internal class WrittenSize private constructor(
 
     private fun inline(target: COSBase): Long {
         if (!inlining.add(target)) return REFERENCE_BYTES
-        val size = bytes(resolved(target))
+        val size = bytes(target)
         inlining.remove(target)
         inlined[target] = size
         return size
@@ -171,18 +173,9 @@ internal class WrittenSize private constructor(
         /** Les entrées du trailer d'où `COSWriter.doWriteBody` part. */
         private val ROOTS = listOf(COSName.ROOT, COSName.INFO, COSName.ENCRYPT)
 
-        /**
-         * Ce que `COSWriter` écrit pour [base] mis en file : le bout de sa chaîne de références (`COSObject.accept`),
-         * `null` au bout d'une chaîne vide ou qui boucle.
-         */
-        private fun resolved(base: COSBase?): COSBase? {
-            if (base !is COSObject) return base
-            val seen = identitySet()
-            var current: COSBase? = base
-            while (current is COSObject && seen.add(current)) current = current.`object`
-            // Arrêtée sur une référence déjà vue : la chaîne boucle.
-            return current.takeUnless { it is COSObject }
-        }
+        /** Ce que `COSWriter` écrit pour [base] mis en file : ce que désigne une référence (`COSObject.accept`), nul
+         * pour une référence vide ; [base] lui-même sinon. */
+        private fun resolved(base: COSBase): COSBase? = if (base is COSObject) base.`object` else base
 
         private fun identitySet(): MutableSet<COSBase> = Collections.newSetFromMap(IdentityHashMap())
 

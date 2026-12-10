@@ -71,16 +71,6 @@ class WrittenSizeTest {
         assertBounds(ObjectStreamFiles.write(File(folder, "partage.pdf"), listOf(numbers()) + referrers))
     }
 
-    /** Au bout d'une chaîne de références, PdfBox écrit le dictionnaire même, en ligne, à chaque endroit. */
-    @Test
-    fun `a dictionary reached through a chain of references is written wherever the chain starts`() {
-        val first = ObjectStreamFiles.FIRST_MEMBER
-        val chain = listOf("${first + 1} 0 R", "<< /Gros ${numbers()} >>")
-        val referrers = List(LARGE_MEMBERS) { "<< /Chaine $first 0 R >>" }
-
-        assertBounds(ObjectStreamFiles.write(File(folder, "chaine.pdf"), chain + referrers))
-    }
-
     /**
      * Rechiffré : PdfBox garde chaque référence (le tableau partagé s'écrit une fois), et chaque chaîne s'écrit
      * chiffrée, en hexadécimal, plus du double de ses octets ; chaque flux prend le vecteur et le bourrage d'AES.
@@ -136,18 +126,6 @@ class WrittenSizeTest {
                 if (++checkpoints > LINEAR_CHECKPOINTS) throw JobCancelledException()
             }
         }
-    }
-
-    /** Deux références qui se désignent l'une l'autre : la chaîne se suit une fois, et compte pour un objet nul. */
-    @Test
-    @Timeout(value = LINEAR_SECONDS, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
-    fun `a chain of references that loops is followed once`() {
-        val first = ObjectStreamFiles.FIRST_MEMBER
-        val input = ObjectStreamFiles.write(File(folder, "chaine-boucle.pdf"), listOf("${first + 1} 0 R", "$first 0 R"))
-
-        val counted = TestOpenings.opened(input, folder).use { fullSaveBytes(it) }
-
-        assertThat(counted).isLessThan(SMALL_DOCUMENT_BYTES)
     }
 
     /**
