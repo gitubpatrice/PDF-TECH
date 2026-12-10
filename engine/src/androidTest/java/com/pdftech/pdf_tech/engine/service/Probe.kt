@@ -197,13 +197,14 @@ internal enum class Probe {
     },
 
     /**
-     * Une mémoire de travail d'un octet par octet du document, plus 1 Mio ([SMALL_WORKING]) : un document du corpus y
-     * tient, une bombe de décompression non (D-060, décision 4).
+     * Une mémoire de travail d'un octet par octet du document, plus 1 Mio ([SMALL_WORKING]), et une page de 4 Kio par
+     * flux (D-060, décision 4) : un document du corpus y tient, des milliers de petits flux aussi, une bombe de
+     * décompression non. La sonde ne fait rien.
      */
-    TOO_MUCH_WORKING_MEMORY {
+    SMALL_WORKING_MEMORY {
         override val limits = tightened(working = SMALL_WORKING)
 
-        override fun act(scope: ModifyScope, workspace: File): Unit = error("une bombe ne fait pas tourner l'outil")
+        override fun act(scope: ModifyScope, workspace: File) = Unit
     },
 
     /**
@@ -374,7 +375,7 @@ private const val LONGEST_NAME = 128
 private const val KIB = 1024L
 private const val MIB = 1024 * KIB
 
-/** La mémoire de travail de [Probe.TOO_MUCH_WORKING_MEMORY] : un octet par octet du document, plus 1 Mio. */
+/** La mémoire de travail de [Probe.SMALL_WORKING_MEMORY] : un octet par octet du document, plus 1 Mio. */
 internal val SMALL_WORKING = WorkingLimit(perInputByte = 1, baseBytes = MIB)
 
 /** Ce que crée [outgrowSilently] : plusieurs fois [SMALL_WORKING] d'un document du corpus. */

@@ -1475,7 +1475,9 @@ PLAFONDS = [Sabotage(*entry) for entry in [
      + "            val missing = reserve(workspace)",
      "            val missing = reserve(workspace)" + NL
      + "            if (missing <= 0) sizeRefusal(limits.inputBytes)?.let { return Copying.TooLarge(listOf(it)) }",
-     "SpaceTest#aDocumentOverItsCeilingIsRefusedForItRatherThanForRoom"),
+     # Depuis la décision 4, le chemin de la structure rejuge la taille (`admission`) : l'issue ne change pas, seule
+     # la réservation faite pour rien la trahit.
+     "InputCopyTest#aFileOverItsCeilingIsRefusedBeforeItIsCopied"),
     ("plafond atteint refusé", "document/Limits.kt",
      "    fun refusal(value: Long): Refusal.TooLarge? = exceeded.takeIf { value > ceiling }",
      "    fun refusal(value: Long): Refusal.TooLarge? = exceeded.takeIf { value >= ceiling }",
@@ -1655,7 +1657,9 @@ PLAFONDS = [Sabotage(*entry) for entry in [
     ("mémoire principale hors du plafond", "document/PdfMemory.kt",
      "        val main = minOf(mainMemoryBytes, ceiling.ceiling)",
      "        val main = mainMemoryBytes",
-     "CeilingsTest#aDecompressionBombIsRefusedByThePlanForItsWorkingMemory"),
+     # La bombe de `CeilingsTest` reste refusée sous ce sabotage (à mesurer : PdfBox y prendrait plus de 32 Mio) ;
+     # le test du réglage, lui, le voit.
+     "WorkspaceTest#the memory of an opened document is bounded by the smaller of its ceiling and the room"),
     ("plafond relatif qui ne borne jamais", "document/PdfMemory.kt",
      "        ceilingBinds = ceiling.ceiling <= room",
      "        ceilingBinds = false",
@@ -1696,6 +1700,10 @@ PLAFONDS = [Sabotage(*entry) for entry in [
      "plusSaturated (streams timesSaturated PAGE_BYTES))",
      "plusSaturated streams)",
      "LimitsTest#the working ceiling grows with the size and the streams of a document"),
+    ("flux comptés un octet chacun, de bout en bout", "document/Limits.kt",
+     "plusSaturated (streams timesSaturated PAGE_BYTES))",
+     "plusSaturated streams)",
+     "CeilingsTest#thousandsOfSmallStreamsFitTheWorkingMemoryThatCountsThem"),
     ("produit qui déborde", "document/Saturating.kt",
      "    return if (other != 0L && this > Long.MAX_VALUE / other) Long.MAX_VALUE else this * other",
      "    return this * other",

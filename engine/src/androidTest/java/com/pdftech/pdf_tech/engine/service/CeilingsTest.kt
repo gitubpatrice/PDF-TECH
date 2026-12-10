@@ -11,6 +11,7 @@ import com.pdftech.pdf_tech.engine.document.ChannelBytes
 import com.pdftech.pdf_tech.engine.document.ChannelReads
 import com.pdftech.pdf_tech.engine.document.Corpus
 import com.pdftech.pdf_tech.engine.document.HandWrittenPdf
+import com.pdftech.pdf_tech.engine.document.HandWrittenPdf.Table
 import com.pdftech.pdf_tech.engine.write.Workspace
 import org.junit.Test
 import java.io.File
@@ -20,9 +21,9 @@ import java.util.UUID
 /**
  * Les plafonds de l'outil (R-13, D-060, décisions 3 et 4), de bout en bout : la vraie tâche refuse sur la taille de
  * l'entrée avant de la copier, sur la structure de la copie avant PdfBox, à `check` comme à `run`, sur les pages avec
- * les refus de la garde, sur la révision, seule, avant la place, et sur la mémoire de travail, à l'ouverture comme
- * pendant l'enregistrement. La sonde ([Probe]) resserre un plafond de Pivoter ; elle ne tourne jamais sur un document
- * refusé.
+ * les refus de la garde, sur la révision, seule, avant la place, et sur la mémoire de travail, à l'ouverture, au plan
+ * comme pendant l'enregistrement, sans refuser des milliers de petits flux. La sonde ([Probe]) resserre un plafond de
+ * Pivoter ; elle ne tourne jamais sur un document refusé.
  */
 internal class CeilingsTest : FrontierHarness() {
 
@@ -128,10 +129,10 @@ internal class CeilingsTest : FrontierHarness() {
      */
     @Test
     fun aDecompressionBombIsRefusedByThePlanForItsWorkingMemory() = withBomb { bomb ->
-        val workspace = workspaceOf(Probe.TOO_MUCH_WORKING_MEMORY)
+        val workspace = workspaceOf(Probe.SMALL_WORKING_MEMORY)
 
-        assertThat(plan(Probe.TOO_MUCH_WORKING_MEMORY.request(workspace), opener(bomb)))
-            .isEqualTo(Outcome.Refused(listOf(workingCeilingOf(bomb, Probe.TOO_MUCH_WORKING_MEMORY))))
+        assertThat(plan(Probe.SMALL_WORKING_MEMORY.request(workspace), opener(bomb)))
+            .isEqualTo(Outcome.Refused(listOf(workingCeilingOf(bomb, Probe.SMALL_WORKING_MEMORY))))
         assertThat(ranIn(workspace)).isFalse()
     }
 
@@ -141,11 +142,26 @@ internal class CeilingsTest : FrontierHarness() {
         val workspace = workspaceOf(Probe.DONE)
         val inputs = opener(bomb)
         val plan = (plan(Probe.DONE.request(workspace), inputs) as Outcome.Done).value
-        becomes(workspace, Probe.TOO_MUCH_WORKING_MEMORY)
+        becomes(workspace, Probe.SMALL_WORKING_MEMORY)
 
         assertThat(finished(events(plan.acceptingAll(), inputs)))
-            .isEqualTo(Outcome.Refused(listOf(workingCeilingOf(bomb, Probe.TOO_MUCH_WORKING_MEMORY))))
+            .isEqualTo(Outcome.Refused(listOf(workingCeilingOf(bomb, Probe.SMALL_WORKING_MEMORY))))
         assertThat(ranIn(workspace)).isFalse()
+    }
+
+    /**
+     * Des milliers de petits flux, comme les apparences d'un formulaire : chacun tient dans la mémoire de travail de
+     * PdfBox une page de 4 Kio, bien plus que ses octets. Le plafond les compte (D-060, décision 4) : le document tourne
+     * sous la petite mémoire de [SMALL_WORKING], que ses pages dépasseraient sans ce compte.
+     */
+    @Test
+    fun thousandsOfSmallStreamsFitTheWorkingMemoryThatCountsThem() = withWritten(smallStreams(), Table.CLASSIC) { file ->
+        val probe = Probe.SMALL_WORKING_MEMORY
+        val workspace = workspaceOf(probe)
+
+        assertThat(SMALL_STREAMS * PAGE_BYTES).isGreaterThan(SMALL_WORKING.of(file.length(), filed = 0).ceiling)
+        assertThat(outcome(probe.request(workspace), opener(file))).isInstanceOf(Outcome.Done::class.java)
+        assertThat(ranIn(workspace)).isTrue()
     }
 
     /**
@@ -190,26 +206,44 @@ internal class CeilingsTest : FrontierHarness() {
         }
 
     /**
-     * [test] sur une bombe de décompression, hors du cache, effacée à la fin : un catalogue, et ses pages dans un flux
-     * d'objets compressé, l'objet des pages suivi de [BOMB_BYTES] espaces, que PdfBox décode à l'ouverture.
+     * [test] sur une bombe de décompression : un catalogue, et ses pages dans un flux d'objets compressé, l'objet des
+     * pages suivi de [BOMB_BYTES] espaces, que PdfBox décode à l'ouverture.
      */
     private fun withBomb(test: (File) -> Unit) {
-        val bomb = File(context.noBackupFilesDir, "bombe-${UUID.randomUUID()}.pdf")
+        val bomb = HandWrittenPdf()
+            .put(1, "<< /Type /Catalog /Pages 2 0 R >>")
+            .putStream(
+                4,
+                mapOf(
+                    2 to "<< /Type /Pages /Kids [3 0 R] /Count 1 >>" + " ".repeat(BOMB_BYTES),
+                    3 to "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>",
+                ),
+            )
+        withWritten(bomb, Table.STREAM) { file ->
+            assertThat(file.length()).isLessThan(BOMB_BYTES / BOMB_RATIO)
+            test(file)
+        }
+    }
+
+    /** Un catalogue qui désigne [SMALL_STREAMS] petits flux sans filtre, une page, et ses pages. */
+    private fun smallStreams(): HandWrittenPdf {
+        val numbers = FIRST_STREAM until FIRST_STREAM + SMALL_STREAMS
+        val pdf = HandWrittenPdf()
+            .put(1, "<< /Type /Catalog /Pages 2 0 R /Apparences [${numbers.joinToString(" ") { "$it 0 R" }}] >>")
+            .put(2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>")
+            .put(3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>")
+        numbers.forEach { pdf.put(it, "<< /Length ${APPEARANCE.length} >>\nstream\n$APPEARANCE\nendstream") }
+        return pdf
+    }
+
+    /** [test] sur [pdf], écrit avec [table] hors du cache, et effacé à la fin. */
+    private fun withWritten(pdf: HandWrittenPdf, table: Table, test: (File) -> Unit) {
+        val file = File(context.noBackupFilesDir, "plafond-${UUID.randomUUID()}.pdf")
         try {
-            HandWrittenPdf()
-                .put(1, "<< /Type /Catalog /Pages 2 0 R >>")
-                .putStream(
-                    4,
-                    mapOf(
-                        2 to "<< /Type /Pages /Kids [3 0 R] /Count 1 >>" + " ".repeat(BOMB_BYTES),
-                        3 to "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>",
-                    ),
-                )
-                .write(bomb)
-            assertThat(bomb.length()).isLessThan(BOMB_BYTES / BOMB_RATIO)
-            test(bomb)
+            pdf.write(file, table)
+            test(file)
         } finally {
-            bomb.delete()
+            file.delete()
         }
     }
 
@@ -224,5 +258,15 @@ internal class CeilingsTest : FrontierHarness() {
 
         /** La bombe pèse moins d'un centième de ce qu'elle déroule. */
         const val BOMB_RATIO = 100L
+
+        /** Une page de `ScratchFile` : ce que chaque flux tient au moins dans la mémoire de travail. */
+        const val PAGE_BYTES = 4_096L
+
+        /** Des petits flux : leurs pages font près de dix fois la mémoire de [SMALL_WORKING] sans leur compte. */
+        const val SMALL_STREAMS = 3_000
+        const val FIRST_STREAM = 4
+
+        /** Une apparence minuscule, celle d'une case vide. */
+        const val APPEARANCE = "q 1 0 0 1 0 0 cm Q"
     }
 }

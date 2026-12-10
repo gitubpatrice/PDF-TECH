@@ -14,6 +14,7 @@ import com.pdftech.pdf_tech.engine.document.Limits
 import com.pdftech.pdf_tech.engine.document.ToolLimits
 import com.pdftech.pdf_tech.engine.write.AndroidDiskSpace
 import com.pdftech.pdf_tech.engine.write.Ballast
+import com.pdftech.pdf_tech.engine.write.DiskSpace
 import com.pdftech.pdf_tech.engine.write.Workspace
 import com.pdftech.pdf_tech.engine.write.Workspaces
 import com.pdftech.pdf_tech.engine.write.onEmulator
@@ -21,9 +22,11 @@ import org.junit.After
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import java.io.File
+import java.io.FileDescriptor
 import java.io.IOException
 import java.io.InterruptedIOException
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.concurrent.thread
 import kotlin.random.Random
@@ -61,25 +64,32 @@ class InputCopyTest {
         }
     }
 
-    /** Un fichier plus grand que son plafond est refusé sur sa taille, avant d'être lu : rien n'est copié. */
+    /**
+     * Un fichier plus grand que son plafond est refusé sur sa taille, avant d'être lu, et avant que sa place soit
+     * réservée : rien n'est copié, et Android n'a rien alloué pour un fichier refusé de toute façon.
+     */
     @Test
     fun aFileOverItsCeilingIsRefusedBeforeItIsCopied() {
         document.writeBytes(Random(SEED).nextBytes(SMALL_BYTES))
-        val workspace = workspace()
+        val space = CountingSpace(androidSpace())
+        val workspace = workspace(space)
 
         val copying = copyOf(document, workspace, tightened(inputBytes = SMALL_BYTES - 1L))
 
         assertThat(copying).isEqualTo(tooLarge(Refusal.TooLarge(LimitKind.INPUT_BYTES, SMALL_BYTES - 1L)))
         assertThat(inputOf(workspace)).isEmpty()
+        assertThat(space.reservations).isEqualTo(0)
     }
 
-    /** Un fichier de la taille même de son plafond passe. */
+    /** Un fichier de la taille même de son plafond passe : sa place est réservée, une fois. */
     @Test
     fun aFileAtItsCeilingIsCopied() {
         document.writeBytes(Random(SEED).nextBytes(SMALL_BYTES))
+        val space = CountingSpace(androidSpace())
 
-        assertThat(copyOf(document, workspace(), tightened(inputBytes = SMALL_BYTES.toLong())))
+        assertThat(copyOf(document, workspace(space), tightened(inputBytes = SMALL_BYTES.toLong())))
             .isInstanceOf(Copying.Copied::class.java)
+        assertThat(space.reservations).isEqualTo(1)
     }
 
     /**
@@ -123,9 +133,22 @@ class InputCopyTest {
         }
     }
 
-    private fun workspace(): Workspace {
+    private fun workspace(space: DiskSpace = androidSpace()): Workspace {
         File(root, ref.name).mkdirs()
-        return Workspaces(root, AndroidDiskSpace(context.getSystemService(StorageManager::class.java))).resolve(ref)
+        return Workspaces(root, space).resolve(ref)
+    }
+
+    private fun androidSpace() = AndroidDiskSpace(context.getSystemService(StorageManager::class.java))
+
+    /** La place d'Android, qui compte les réservations qu'on lui demande. */
+    private class CountingSpace(private val space: DiskSpace) : DiskSpace by space {
+        private val reserved = AtomicInteger()
+        val reservations: Int get() = reserved.get()
+
+        override fun reserve(file: FileDescriptor, bytes: Long) {
+            reserved.incrementAndGet()
+            space.reserve(file, bytes)
+        }
     }
 
     /** Vrai si [document] a été copié dans [workspace] ; faux s'il n'a pas eu la place. */
