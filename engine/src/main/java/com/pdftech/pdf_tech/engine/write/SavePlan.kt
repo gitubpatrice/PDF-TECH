@@ -5,13 +5,9 @@ import com.pdftech.pdf_tech.engine.contract.PlanTerms
 import com.pdftech.pdf_tech.engine.document.OpenedDocument
 import com.pdftech.pdf_tech.engine.document.SaveMode
 import com.pdftech.pdf_tech.engine.document.Verdict
-import com.pdftech.pdf_tech.engine.document.meansDiskFull
 import com.tom_roush.pdfbox.cos.COSName
-import com.tom_roush.pdfbox.cos.COSStream
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.encryption.PDEncryption
-import java.io.IOException
-import java.io.InputStream
 import java.io.OutputStream
 
 /**
@@ -36,6 +32,8 @@ internal object SavePlan {
      *
      * @throws com.pdftech.pdf_tech.engine.document.InputReadException une lecture de l'entrée a échoué, même si PdfBox
      *   l'a rattrapée : ce qu'il en a fait ne doit pas devenir une sortie.
+     * @throws com.pdftech.pdf_tech.engine.document.DiskFullException la mémoire de travail a manqué de place, même si
+     *   PdfBox l'a avalé (D-059) : de même.
      */
     fun save(
         opened: OpenedDocument,
@@ -49,6 +47,7 @@ internal object SavePlan {
             SaveMode.INCREMENTAL -> incremental(opened, modify, output, checkpoint)
         }
         opened.checkReads()
+        opened.checkRoom()
     }
 
     private fun full(opened: OpenedDocument, terms: PlanTerms, modify: (PDDocument) -> Unit, output: OutputStream) {
@@ -78,13 +77,13 @@ internal object SavePlan {
     }
 
     /**
-     * Ce que l'enregistrement de [opened] selon [mode] écrira au plus, en octets (R-20, D-057) : une anticipation, pas
-     * une garantie, d'où l'échec `StorageFull` en filet.
+     * Ce que l'enregistrement de [opened] selon [mode] écrira au plus, en octets (R-20, D-059), mesuré avant que l'outil
+     * ne le modifie. La sortie n'en dépasse pas ([PendingOutput]) ; un disque qui se remplit malgré tout est l'échec
+     * `StorageFull`.
      * - incrémental : les [inputBytes] octets de l'entrée, recopiés en tête, puis la révision de l'outil, au plus
      *   [revisionBytes] ;
-     * - complet : les octets de l'entrée, ce qu'ajoute l'outil, puis le contenu décodé des flux d'objets, que PdfBox 2.0
-     *   réécrit hors flux, et une marge par objet ([PER_OBJECT_BYTES]). Les flux d'objets se décodent en entier :
-     *   [checkpoint] à chaque morceau.
+     * - complet : ce que `COSWriter` écrira du document ([WrittenSize]), rechiffré si l'entrée l'était, plus ce que
+     *   l'outil y ajoute, au plus [revisionBytes]. [checkpoint] à chaque valeur.
      */
     fun outputBytes(
         opened: OpenedDocument,
@@ -92,36 +91,10 @@ internal object SavePlan {
         inputBytes: Long,
         revisionBytes: Long,
         checkpoint: () -> Unit,
-    ): Long = inputBytes + revisionBytes + when (mode) {
-        SaveMode.INCREMENTAL -> 0
-        SaveMode.FULL -> {
-            val document = opened.document.document
-            val objectStreams = document.getObjectsByType(COSName.OBJ_STM).mapNotNull { it.`object` as? COSStream }
-            objectStreams.sumOf { decodedBytes(it, checkpoint) } + document.xrefTable.size * PER_OBJECT_BYTES
-        }
-    }
-
-    /**
-     * Les octets décodés de [stream] ; ses octets tels quels s'il ne se décode pas : PdfBox n'en a tiré aucun objet, et
-     * ne peut au plus que le recopier. Le décodage passe par la mémoire de travail : un disque plein en sort.
-     */
-    private fun decodedBytes(stream: COSStream, checkpoint: () -> Unit): Long = try {
-        stream.createInputStream().use { input -> lengthOf(input, checkpoint) }
-    } catch (failure: IOException) {
-        if (failure.meansDiskFull()) throw failure
-        stream.length
-    }
-
-    /** Les octets que rend [input] jusqu'à sa fin, lus par morceaux, [checkpoint] à chacun. */
-    private fun lengthOf(input: InputStream, checkpoint: () -> Unit): Long {
-        val buffer = ByteArray(DECODING_CHUNK_BYTES)
-        var total = 0L
-        while (true) {
-            checkpoint()
-            val read = input.read(buffer)
-            if (read < 0) return total
-            total += read
-        }
+    ): Long = revisionBytes plusSaturated when (mode) {
+        SaveMode.INCREMENTAL -> inputBytes
+        SaveMode.FULL ->
+            WrittenSize.ofFullSave(opened.document.document, opened.facts.encryption != null, checkpoint)
     }
 
     /** `/UR3` et `/UR` retirés de `/Perms`, et `/Perms` s'il n'y reste rien (D-019, pratique recommandée par PdfBox). */
@@ -133,14 +106,4 @@ internal object SavePlan {
     }
 
     private val USAGE_RIGHTS = listOf(COSName.getPDFName("UR3"), COSName.getPDFName("UR"))
-
-    /**
-     * Ce qu'une réécriture complète ajoute au plus à un objet : son entrée de table classique (20 octets), ses mots
-     * `N G obj` et `endobj`, et, rechiffré en AES, le vecteur d'initialisation et le bourrage de chacun de ses flux et
-     * chaînes. Une chaîne binaire, que PdfBox écrit en hexadécimal, peut doubler : la marge ne le couvre pas pour de
-     * longues chaînes, rares.
-     */
-    private const val PER_OBJECT_BYTES = 100L
-
-    private const val DECODING_CHUNK_BYTES = 64 * 1024
 }

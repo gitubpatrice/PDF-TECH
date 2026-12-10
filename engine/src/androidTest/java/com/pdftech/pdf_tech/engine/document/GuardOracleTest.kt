@@ -39,7 +39,7 @@ class GuardOracleTest {
         assertCovers(cases)
         for (case in cases) {
             val opening = RandomAccessFile(Corpus.file(case.input), "r").channel.let { channel ->
-                DocumentOpener.open(channel, case.password?.let(::Password), PdfMemory(scratch)) {}
+                DocumentOpener.open(channel, case.password?.let(::Password), PdfMemory(scratch, UNBOUNDED)) {}
             }
             assertWithMessage(case.id).that(opening).isInstanceOf(Opening.Opened::class.java)
             (opening as Opening.Opened).document.use { document ->
@@ -113,6 +113,9 @@ class GuardOracleTest {
     }
 
     private companion object {
+        /** Une mémoire de travail sans plafond qui compte : ce test juge les verdicts, pas la place. */
+        const val UNBOUNDED = Long.MAX_VALUE
+
         val CONSEQUENCES = mapOf(
             "signature_lost" to Consequence.SignatureLost,
             "usage_rights_lost" to Consequence.UsageRightsLost,

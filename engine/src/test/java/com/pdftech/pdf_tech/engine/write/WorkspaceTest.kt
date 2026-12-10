@@ -91,7 +91,7 @@ class WorkspaceTest {
         directory.mkdirs()
         val workspace = workspaces.resolve(ref)
 
-        val committed = workspace.newOutput(OUTPUT).use { pending ->
+        val committed = workspace.newOutput(OUTPUT, LIMIT).use { pending ->
             pending.stream.write(CONTENT)
             assertThat(outputs.list()).asList().containsExactly(".${OUTPUT.name}${Workspace.PART}")
             pending.commit()
@@ -107,9 +107,38 @@ class WorkspaceTest {
         directory.mkdirs()
         val workspace = workspaces.resolve(ref)
 
-        workspace.newOutput(OUTPUT).use { pending -> pending.stream.write(CONTENT) }
+        workspace.newOutput(OUTPUT, LIMIT).use { pending -> pending.stream.write(CONTENT) }
 
         assertThat(outputs.list()).isEmpty()
+    }
+
+    /**
+     * Une sortie ne dépasse pas ce que la tâche a compté pour elle (R-20, D-059) : au-delà, c'est une erreur de
+     * compte, refusée dès l'écriture qui le fait, et qui ne laisse rien.
+     */
+    @Test
+    fun `an output that outgrows its count is an error and leaves nothing`() {
+        directory.mkdirs()
+        val workspace = workspaces.resolve(ref)
+
+        workspace.newOutput(OUTPUT, CONTENT.size - 1L).use { pending ->
+            assertThrows<OutputOverrunException> { pending.stream.write(CONTENT) }
+        }
+
+        assertThat(outputs.list()).isEmpty()
+    }
+
+    @Test
+    fun `an output of exactly its count is committed`() {
+        directory.mkdirs()
+        val workspace = workspaces.resolve(ref)
+
+        workspace.newOutput(OUTPUT, CONTENT.size.toLong()).use { pending ->
+            pending.stream.write(CONTENT)
+            pending.commit()
+        }
+
+        assertThat(File(outputs, OUTPUT.name).readBytes()).isEqualTo(CONTENT)
     }
 
     @Test
@@ -118,7 +147,7 @@ class WorkspaceTest {
         File(outputs, ".${OUTPUT.name}${Workspace.PART}").writeText("le début d'une sortie bien plus longue")
         val workspace = workspaces.resolve(ref)
 
-        workspace.newOutput(OUTPUT).use { pending ->
+        workspace.newOutput(OUTPUT, LIMIT).use { pending ->
             pending.stream.write(CONTENT)
             pending.commit()
         }
@@ -132,11 +161,11 @@ class WorkspaceTest {
         File(outputs, OUTPUT.name).writeText("sortie d'un essai précédent")
         val workspace = workspaces.resolve(ref)
 
-        assertThrows<IllegalStateException> { workspace.newOutput(OUTPUT) }
+        assertThrows<IllegalStateException> { workspace.newOutput(OUTPUT, LIMIT) }
         workspace.clearOutputs()
 
         assertThat(outputs.list()).isEmpty()
-        workspace.newOutput(OUTPUT).use { it.commit() }
+        workspace.newOutput(OUTPUT, LIMIT).use { it.commit() }
         assertThat(outputs.list()).asList().containsExactly(OUTPUT.name)
     }
 
@@ -147,7 +176,7 @@ class WorkspaceTest {
         assertThat(kept.exists()).isTrue()
         val workspace = workspaces.resolve(ref)
 
-        assertThrows<IOException> { workspace.newOutput(OUTPUT) }
+        assertThrows<IOException> { workspace.newOutput(OUTPUT, LIMIT) }
         workspace.clearOutputs()
 
         assertThat(outside.list()).asList().containsExactly(kept.name)
@@ -168,6 +197,26 @@ class WorkspaceTest {
         assertThat(kept.exists()).isTrue()
 
         assertThrows<IOException> { workspace.inputDirectory() }
+    }
+
+    /**
+     * Ce qu'un document ouvert déborde dans `scratch/` est plafonné à la place que le disque peut accorder, mesurée à
+     * chaque ouverture (D-059) : au-delà, c'est un disque plein, plus jamais un fichier qui le remplit.
+     */
+    @Test
+    fun `the memory of an opened document overflows at most the room measured when it opens`() {
+        directory.mkdirs()
+        val workspace = Workspaces(root, disk, MAIN_MEMORY_BYTES).resolve(ref)
+
+        disk.allocatable = 1_000
+        val small = workspace.memory()
+        disk.allocatable = 5_000
+        val larger = workspace.memory()
+
+        assertThat(small.setting.maxStorageBytes).isEqualTo(MAIN_MEMORY_BYTES + 1_000)
+        assertThat(larger.setting.maxStorageBytes).isEqualTo(MAIN_MEMORY_BYTES + 5_000)
+        assertThat(small.setting.tempDir).isEqualTo(scratch)
+        assertThat(disk.granted).isEmpty()
     }
 
     @Test
@@ -253,5 +302,9 @@ class WorkspaceTest {
     private companion object {
         val OUTPUT = OutputFile("sortie.pdf", OutputKind.PDF)
         val CONTENT = "%PDF-1.7 neuf".toByteArray()
+
+        /** Une limite que les sorties de ces tests ne touchent pas. */
+        const val LIMIT = 1_024L
+        const val MAIN_MEMORY_BYTES = 4_096L
     }
 }

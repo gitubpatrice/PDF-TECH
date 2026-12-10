@@ -25,7 +25,7 @@ internal class Workspace(
     /** Le dossier de l'espace : l'appli y dépose les gros paramètres d'une demande (§3). */
     val directory: File,
     private val space: DiskSpace,
-    mainMemoryBytes: Long,
+    private val mainMemoryBytes: Long,
 ) {
     private val scratch = File(directory, SCRATCH)
     private val input = File(directory, INPUT)
@@ -38,8 +38,14 @@ internal class Workspace(
         clearScratch()
     }
 
-    /** La mémoire de travail de PdfBox pour un document de cette étape, qui déborde dans `scratch/`. */
-    val memory: PdfMemory = PdfMemory(scratch, mainMemoryBytes)
+    /**
+     * La mémoire de travail de PdfBox pour un document ouvert maintenant, qui déborde dans `scratch/` d'au plus la place
+     * allouable à cet instant (D-059) : à prendre la copie faite, juste avant l'ouverture. Le débordement ne prend alors
+     * jamais plus que ce qu'Android permet, et la place mesurée document ouvert ([missingBytes]) reste juste.
+     *
+     * @throws IOException le disque ne se lit pas.
+     */
+    fun memory(): PdfMemory = PdfMemory(scratch, space.allocatableBytes(directory), mainMemoryBytes)
 
     /**
      * Vide `scratch/` : la fin d'une étape. Un lien y est effacé, jamais ce qu'il désigne. Ce qui ne s'efface pas,
@@ -61,7 +67,9 @@ internal class Workspace(
      * Rend libres [bytes] octets pour une écriture à venir dans l'espace ([DiskSpace.free]) : ce qui manque, zéro si
      * c'est fait.
      *
-     * @throws IOException le disque ne se lit pas, ou Android refuse alors que la place y est.
+     * @throws com.pdftech.pdf_tech.engine.document.DiskFullException Android ne libère pas la place qu'il annonce
+     *   (D-059) : l'utilisateur peut la libérer lui-même.
+     * @throws IOException le disque ne se lit pas.
      */
     fun makeRoom(bytes: Long): Long = granted(bytes) { space.free(directory, bytes) }
 
@@ -69,13 +77,15 @@ internal class Workspace(
      * Réserve [bytes] octets au fichier [file] de l'espace, dont c'est désormais la taille ([DiskSpace.reserve]) : ce
      * qui manque, zéro si c'est fait.
      *
+     * @throws com.pdftech.pdf_tech.engine.document.DiskFullException Android ne donne pas la place qu'il annonce
+     *   (D-059) : l'utilisateur peut la libérer lui-même.
      * @throws IOException le disque ne se lit pas, ou le fichier ne se réserve pas alors que la place y est.
      */
     fun reserve(file: FileDescriptor, bytes: Long): Long = granted(bytes) { space.reserve(file, bytes) }
 
     /**
      * [grant] si [bytes] octets tiennent ; ce qui manque sinon, ou si Android en a jugé autrement depuis la mesure.
-     * Un refus alors que la place y est n'est pas un manque de place : son erreur sort.
+     * Un refus alors que la place y est n'est pas un manque de place chiffré : son erreur sort, et dit ce qu'elle est.
      */
     private inline fun granted(bytes: Long, grant: () -> Unit): Long {
         val missing = missingBytes(bytes)
@@ -108,17 +118,18 @@ internal class Workspace(
     }
 
     /**
-     * La sortie [file], à écrire dans `out/` : en `.nom.part`, nommée seulement par [PendingOutput.commit].
+     * La sortie [file], à écrire dans `out/` : en `.nom.part`, nommée seulement par [PendingOutput.commit], et qui ne
+     * dépasse pas [limitBytes] octets, la place faite pour elle (D-059).
      *
      * @throws IllegalStateException [file] est déjà écrite : dans un `out/` vidé au début de `run`, c'est une erreur
      *   de programmation.
      * @throws IOException `out/` ne se crée pas, ou c'est un lien.
      */
-    fun newOutput(file: OutputFile): PendingOutput {
+    fun newOutput(file: OutputFile, limitBytes: Long): PendingOutput {
         if (!outputs.isRealDirectory() && !outputs.mkdir()) throw IOException("dossier des sorties impossible à créer")
         val target = File(outputs, file.name)
         check(!target.exists()) { "sortie déjà écrite" }
-        return PendingOutput(File(outputs, ".${file.name}$PART"), target, file)
+        return PendingOutput(File(outputs, ".${file.name}$PART"), target, file, limitBytes)
     }
 
     companion object {

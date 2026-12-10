@@ -34,6 +34,7 @@ import com.pdftech.pdf_tech.engine.write.Workspace
 import com.pdftech.pdf_tech.engine.write.Workspaces
 import com.pdftech.pdf_tech.engine.write.fillDisk
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
+import com.tom_roush.pdfbox.cos.COSName
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -45,6 +46,7 @@ import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.random.Random
 
 /**
  * Ce que fait la sonde, l'outil de Pivoter : il se lit dans un fichier que le test dépose dans l'espace de travail de la
@@ -167,6 +169,20 @@ internal enum class Probe {
     FILLS_DISK {
         override fun act(scope: ModifyScope, workspace: File) = fillDisk(File(workspace, "${Workspace.SCRATCH}/$FILLER"))
     },
+
+    /**
+     * Ajoute au document un flux de données aléatoires, que rien ne compresse, bien plus grand que la révision qu'elle
+     * annonce : la sortie dépasse ce que la tâche a compté pour elle (R-20, D-059).
+     */
+    OUTGROWS_ITS_COUNT {
+        override fun act(scope: ModifyScope, workspace: File) = Unit
+
+        override fun change(document: PDDocument) {
+            val stream = document.document.createCOSStream()
+            stream.createRawOutputStream().use { it.write(Random.nextBytes(UNCOUNTED_BYTES)) }
+            document.documentCatalog.cosObject.setItem(COSName.getPDFName("NonCompte"), stream)
+        }
+    },
     ;
 
     /** Ce que la garde juge de la demande : Pivoter, comme le vrai répartiteur le dit. */
@@ -176,6 +192,9 @@ internal enum class Probe {
     open val revisionBytes: Long = REVISION_BYTES
 
     abstract fun act(scope: ModifyScope, workspace: File)
+
+    /** Ce que la sonde change au document, après [act] : rien, sauf pour celle qui le dit. */
+    open fun change(document: PDDocument) = Unit
 
     /**
      * Un espace de travail neuf, créé sous le cache de [context] comme l'appli le crée (R-21), où la sonde lira ce
@@ -212,7 +231,7 @@ internal class ProbeTools(private val root: File) : ToolDispatcher {
             val behaviour = File(workspace, BEHAVIOUR).takeIf(File::isFile)?.readText()?.let(Probe::valueOf)
             val probe = behaviour ?: Probe.DONE
             val tool = object : DocumentTool {
-                override fun modify(document: PDDocument, scope: ModifyScope) = act(probe, scope, workspace)
+                override fun modify(document: PDDocument, scope: ModifyScope) = act(probe, document, scope, workspace)
 
                 override fun revisionBytes(document: PDDocument) = probe.revisionBytes
             }
@@ -220,12 +239,13 @@ internal class ProbeTools(private val root: File) : ToolDispatcher {
         }
     }
 
-    private fun act(probe: Probe, scope: ModifyScope, workspace: File) {
+    private fun act(probe: Probe, document: PDDocument, scope: ModifyScope, workspace: File) {
         check(busy.compareAndSet(false, true)) { "deux outils à la fois" }
         try {
             File(workspace, RAN).createNewFile()
             File(workspace, "${Workspace.SCRATCH}/$LEFTOVER").writeBytes(ByteArray(LEFTOVER_BYTES))
             probe.act(scope, workspace)
+            probe.change(document)
         } finally {
             busy.set(false)
         }
@@ -254,6 +274,9 @@ private const val LEFTOVER = "reste"
 /** Le fichier dont [Probe.FILLS_DISK] remplit le disque, dans `scratch/`. */
 internal const val FILLER = "remplissage"
 private const val REVISION_BYTES = 64L * 1024
+
+/** Ce que [Probe.OUTGROWS_ITS_COUNT] ajoute au document : soixante-quatre fois la révision qu'elle annonce. */
+private const val UNCOUNTED_BYTES = 4 * 1024 * 1024
 private const val LEFTOVER_BYTES = 4_096
 private const val LONG_MILLIS = 60_000L
 private const val HUGE_FIELDS = 8_000

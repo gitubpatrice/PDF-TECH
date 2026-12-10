@@ -2,16 +2,14 @@ package com.pdftech.pdf_tech.engine.write
 
 import com.google.common.truth.Truth.assertThat
 import com.pdftech.pdf_tech.engine.contract.Consequence
-import com.pdftech.pdf_tech.engine.contract.Password
 import com.pdftech.pdf_tech.engine.contract.PlanTerms
-import com.pdftech.pdf_tech.engine.document.DocumentOpener
-import com.pdftech.pdf_tech.engine.document.OpenedDocument
+import com.pdftech.pdf_tech.engine.document.DiskFullException
 import com.pdftech.pdf_tech.engine.document.Opening
 import com.pdftech.pdf_tech.engine.document.PdfMemory
 import com.pdftech.pdf_tech.engine.document.SaveMode
+import com.pdftech.pdf_tech.engine.document.TestOpenings
 import com.pdftech.pdf_tech.engine.document.Verdict
 import com.pdftech.pdf_tech.engine.document.openedWithOwnerPassword
-import com.pdftech.pdf_tech.engine.job.JobCancelledException
 import com.tom_roush.pdfbox.cos.COSDictionary
 import com.tom_roush.pdfbox.cos.COSName
 import com.tom_roush.pdfbox.pdmodel.PDDocument
@@ -24,7 +22,7 @@ import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.api.io.TempDir
 import java.io.ByteArrayOutputStream
 import java.io.File
-import java.io.RandomAccessFile
+import java.io.IOException
 
 /**
  * [SavePlan] exécute le mode que la garde a choisi (D-049, D-057) : une réécriture complète, droits d'usage retirés si
@@ -137,74 +135,74 @@ class SavePlanTest {
     /** Ce que compte R-20 pour un ajout : l'entrée, recopiée en tête, et la révision que l'outil annonce. */
     @Test
     fun `an incremental save counts its input and the revision the tool announces`() {
-        val input = ObjectStreamFiles.write(File(folder, "gros-objets.pdf"), largeMembers())
+        val input = plain()
 
-        val counted = opened(input, null).use { document ->
+        val counted = TestOpenings.opened(input, folder).use { document ->
             SavePlan.outputBytes(document, SaveMode.INCREMENTAL, input.length(), REVISION_BYTES, checkpoint = {})
         }
 
         assertThat(counted).isEqualTo(input.length() + REVISION_BYTES)
     }
 
-    /** De gros objets très compressibles, dans un flux d'objets : la réécriture complète les écrit en clair. */
+    /**
+     * Ce que compte R-20 pour une réécriture : ce que `COSWriter` écrira du document ([WrittenSize], prouvé dans
+     * `WrittenSizeTest`), puis la révision que l'outil annonce.
+     */
     @Test
-    fun `a full save counts the object streams it writes out in the clear`() {
-        assertAFullSaveFitsItsCount(ObjectStreamFiles.write(File(folder, "gros-objets.pdf"), largeMembers()))
+    fun `a full save counts what the writer writes and the revision the tool announces`() {
+        val input = plain()
+
+        TestOpenings.opened(input, folder).use { document ->
+            val written = WrittenSize.ofFullSave(document.document.document, encrypts = false) {}
+            val counted = SavePlan.outputBytes(document, SaveMode.FULL, input.length(), REVISION_BYTES, checkpoint = {})
+
+            assertThat(counted).isEqualTo(written + REVISION_BYTES)
+        }
     }
 
     /**
-     * Des milliers de petits dictionnaires : ce qui pèse, c'est ce que la réécriture ajoute à chacun (un objet qui
-     * n'est pas un dictionnaire, PdfBox 2.0 l'écrit en ligne, là où il est désigné, et ne lui ajoute rien).
+     * Un document chiffré se réécrit rechiffré : le compte est celui d'une écriture chiffrée, qui diffère de l'autre
+     * (sans quoi ce test n'aurait pas de sujet).
      */
     @Test
-    fun `a full save counts what it adds to each object`() {
-        val members = List(TINY_MEMBERS) { "<< /N $it >>" }
+    fun `a full save of an encrypted document counts an encrypted rewrite`() {
+        val input = encrypted()
 
-        assertAFullSaveFitsItsCount(ObjectStreamFiles.write(File(folder, "petits-objets.pdf"), members))
-    }
+        TestOpenings.opened(input, folder, OWNER).use { document ->
+            val encrypted = WrittenSize.ofFullSave(document.document.document, encrypts = true) {}
+            val clear = WrittenSize.ofFullSave(document.document.document, encrypts = false) {}
+            val counted = SavePlan.outputBytes(document, SaveMode.FULL, input.length(), REVISION_BYTES, checkpoint = {})
 
-    /** Un flux d'objets qui ne se décode pas n'arrête pas le compte : PdfBox, tolérant, en a ouvert le document. */
-    @Test
-    fun `an object stream that does not decode does not stop the count`() {
-        val input = ObjectStreamFiles.write(File(folder, "illisible.pdf"), largeMembers(), decodes = false)
-
-        val counted = opened(input, null).use { document ->
-            SavePlan.outputBytes(document, SaveMode.FULL, input.length(), REVISION_BYTES, checkpoint = {})
+            assertThat(encrypted).isNotEqualTo(clear)
+            assertThat(counted).isEqualTo(encrypted + REVISION_BYTES)
         }
-
-        assertThat(counted).isAtLeast(input.length() + REVISION_BYTES)
     }
 
-    /** Les flux d'objets se décodent en entier pour être comptés : l'annulation se lit pendant ce temps. */
+    /**
+     * Un manque de place de la mémoire de travail, avalé pendant la modification, comme PdfBox avale parfois une erreur
+     * pour réparer : l'enregistrement le relève, disque plein (D-059). Ce qu'un tampon qui n'a pas tenu a fait du
+     * document ne doit pas devenir une sortie.
+     */
     @Test
-    fun `counting the object streams reads the cancellation`() {
-        val input = ObjectStreamFiles.write(File(folder, "gros-objets.pdf"), largeMembers())
+    fun `a lack of room swallowed during the modification is a full disk`() {
+        val memory = PdfMemory(TestOpenings.scratchIn(folder), CEILING_BYTES, mainMemoryBytes = 0)
+        val opening = TestOpenings.opening(plain(), memory)
 
-        opened(input, null).use { document ->
-            assertThrows<JobCancelledException> {
-                SavePlan.outputBytes(document, SaveMode.FULL, input.length(), REVISION_BYTES) {
-                    throw JobCancelledException()
-                }
+        (opening as Opening.Opened).document.use { document ->
+            assertThrows<DiskFullException> {
+                SavePlan.save(document, Verdict.Allowed(SaveMode.FULL, PlanTerms()), ::swallowALackOfRoom, ByteArrayOutputStream()) {}
             }
         }
     }
 
-    /**
-     * La réécriture complète de [input] tient dans ce que [SavePlan.outputBytes] en compte, l'estimation faite avant la
-     * modification, comme la tâche la fait ; et elle dépasse l'entrée et la révision, sans quoi le test n'aurait pas de
-     * sujet.
-     */
-    private fun assertAFullSaveFitsItsCount(input: File) = opened(input, null).use { document ->
-        val counted = SavePlan.outputBytes(document, SaveMode.FULL, input.length(), REVISION_BYTES, checkpoint = {})
-        val output = ByteArrayOutputStream().also { out ->
-            SavePlan.save(document, Verdict.Allowed(SaveMode.FULL, PlanTerms()), ::rotateFirstPage, out, checkpoint = {})
+    /** Un flux bien plus grand que [CEILING_BYTES], dont l'échec est avalé. */
+    private fun swallowALackOfRoom(document: PDDocument) {
+        try {
+            document.document.createCOSStream().createRawOutputStream().use { it.write(ByteArray(BEYOND_CEILING_BYTES)) }
+        } catch (expected: IOException) {
+            // Avalé, comme PdfBox le ferait : c'est ce que l'enregistrement doit relever.
         }
-
-        assertThat(output.size().toLong()).isGreaterThan(input.length() + REVISION_BYTES)
-        assertThat(output.size().toLong()).isAtMost(counted)
     }
-
-    private fun largeMembers() = List(LARGE_MEMBERS) { (1..LARGE_ARRAY).joinToString(" ", "[", "]") }
 
     /** Ouvre [input] par la vraie ouverture, l'enregistre selon [mode] et [terms], et rend la sortie. */
     private fun saved(
@@ -212,17 +210,10 @@ class SavePlanTest {
         mode: SaveMode,
         terms: PlanTerms = PlanTerms(),
         password: String? = null,
-    ): ByteArray = opened(input, password).use { document ->
+    ): ByteArray = TestOpenings.opened(input, folder, password).use { document ->
         ByteArrayOutputStream().also { output ->
             SavePlan.save(document, Verdict.Allowed(mode, terms), ::rotateFirstPage, output, checkpoint = {})
         }.toByteArray()
-    }
-
-    private fun opened(input: File, password: String?): OpenedDocument {
-        val channel = RandomAccessFile(input, "r").channel
-        val memory = PdfMemory(File(folder, "scratch").apply { mkdirs() })
-        val opening = DocumentOpener.open(channel, password?.let(::Password), memory, checkpoint = {})
-        return (opening as Opening.Opened).document
     }
 
     private fun rotateFirstPage(document: PDDocument) {
@@ -278,9 +269,10 @@ class SavePlanTest {
 
         /** Ce que l'outil annonce écrire dans sa révision (`DocumentTool.revisionBytes`). */
         const val REVISION_BYTES = 4_096L
-        const val LARGE_MEMBERS = 200
-        const val LARGE_ARRAY = 300
-        const val TINY_MEMBERS = 2_000
+
+        /** Seize pages de PdfBox : un document de deux pages vides n'en demande aucune. */
+        const val CEILING_BYTES = 64L * 1024
+        const val BEYOND_CEILING_BYTES = 1024 * 1024
         val LEFTOVER: COSName = COSName.getPDFName("Reste")
         val UR3: COSName = COSName.getPDFName("UR3")
         val UR: COSName = COSName.getPDFName("UR")

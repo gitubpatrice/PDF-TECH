@@ -116,8 +116,11 @@ internal class DocumentTask(private val work: DocumentWork, private val scope: J
                         copy.fingerprint != fingerprint || allowed.terms != seen ->
                             Outcome.Refused(listOf(Refusal.PlanChanged))
                         missing.isNotEmpty() -> Outcome.Refused(listOf(Refusal.NeedsConsent(missing)))
-                        else -> notEnoughSpace(scope.workspace.makeRoom(outputBytes(document, allowed, copy)))
-                            ?: Outcome.Done(save(document, allowed))
+                        else -> {
+                            val bytes = outputBytes(document, allowed, copy)
+                            val lacking = scope.workspace.makeRoom(bytes)
+                            notEnoughSpace(lacking) ?: Outcome.Done(save(document, allowed, bytes))
+                        }
                     }
                 }
             }
@@ -140,7 +143,8 @@ internal class DocumentTask(private val work: DocumentWork, private val scope: J
 
     /**
      * Ce qu'écrira au plus l'enregistrement de [opened] (R-20). Il se mesure document ouvert : la copie et le débordement
-     * de PdfBox occupent déjà leur place, à `check` comme à `run`, qui refait la même ouverture.
+     * de PdfBox occupent déjà leur place, à `check` comme à `run`, qui refait la même ouverture ; le débordement,
+     * plafonné à la place allouable (D-059), n'a pas entamé la réserve d'Android, que la mesure ne voit pas.
      */
     private fun outputBytes(opened: OpenedDocument, allowed: Verdict.Allowed, copy: CopiedInput): Long {
         val revision = work.tool.revisionBytes(opened.document)
@@ -156,7 +160,8 @@ internal class DocumentTask(private val work: DocumentWork, private val scope: J
      * il est fermé au retour.
      */
     private fun <T> judged(copy: CopiedInput, then: (OpenedDocument, Verdict.Allowed) -> Outcome<T>): Outcome<T> {
-        val opening = DocumentOpener.open(copy.channel, work.request.password, scope.workspace.memory, scope::checkpoint)
+        val memory = scope.workspace.memory()
+        val opening = DocumentOpener.open(copy.channel, work.request.password, memory, scope::checkpoint)
         return when (opening) {
             is Opening.Refused -> Outcome.Refused(listOf(opening.reason))
             is Opening.Opened -> opening.document.use { document ->
@@ -168,9 +173,9 @@ internal class DocumentTask(private val work: DocumentWork, private val scope: J
         }
     }
 
-    /** La modification de l'outil, enregistrée selon la garde dans la sortie de l'étape. */
-    private fun save(document: OpenedDocument, allowed: Verdict.Allowed): Outputs =
-        scope.workspace.newOutput(OUTPUT).use { output ->
+    /** La modification de l'outil, enregistrée selon la garde dans la sortie de l'étape, en au plus [bytes] octets. */
+    private fun save(document: OpenedDocument, allowed: Verdict.Allowed, bytes: Long): Outputs =
+        scope.workspace.newOutput(OUTPUT, bytes).use { output ->
             val modify = { pdf: PDDocument -> work.tool.modify(pdf, modifyScope) }
             SavePlan.save(document, allowed, modify, output.stream, scope::checkpoint)
             Outputs(listOf(output.commit()))

@@ -3,12 +3,10 @@ package com.pdftech.pdf_tech.engine.document
 import com.pdftech.pdf_tech.engine.contract.Password
 import com.pdftech.pdf_tech.engine.contract.Refusal
 import com.tom_roush.pdfbox.io.RandomAccessRead
-import com.tom_roush.pdfbox.io.ScratchFile
 import com.tom_roush.pdfbox.pdfparser.PDFParser
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.encryption.InvalidPasswordException
 import java.io.Closeable
-import java.io.File
 import java.io.IOException
 import java.nio.channels.FileChannel
 
@@ -32,7 +30,7 @@ internal class OpenedDocument(
     val source: RandomAccessRead,
     private val reads: ChannelReads,
     private val channel: FileChannel,
-    private val scratch: ScratchFile,
+    private val scratch: WatchedScratch,
 ) : AutoCloseable {
     /**
      * Relève la première erreur du descripteur depuis l'ouverture : PdfBox lit encore [source] après elle (objets
@@ -44,6 +42,14 @@ internal class OpenedDocument(
     fun checkReads() {
         reads.failure?.let { throw it }
     }
+
+    /**
+     * Relève le premier manque de place de la mémoire de travail depuis l'ouverture (D-059) : PdfBox peut l'avaler, et
+     * ce qu'il a fait d'un tampon qui n'a pas tenu ne s'écrit pas.
+     *
+     * @throws DiskFullException un tampon a manqué de place.
+     */
+    fun checkRoom() = scratch.checkRoom()
 
     override fun close() = closeTogether(document, channel, scratch)
 }
@@ -77,23 +83,23 @@ internal object DocumentOpener {
      * avaler sa première exception. Ce qu'il lève sort d'ici, tout étant fermé.
      *
      * @throws InputReadException le descripteur ne s'est pas lu, quoi que PdfBox en ait fait.
-     * @throws IOException le descripteur ne donne pas sa taille, le dossier de [memory] ne s'emploie pas, ou le disque
-     *   s'est rempli pendant l'analyse : jamais un refus ([rethrowIfDiskFull]).
+     * @throws DiskFullException la mémoire de travail a manqué de place (son plafond, ou le disque plein) : jamais un
+     *   refus ni un document ouvert, même si PdfBox l'a avalé (D-059).
+     * @throws IOException le descripteur ne donne pas sa taille, ou le dossier de [memory] ne s'emploie pas.
      */
     fun open(channel: FileChannel, password: Password?, memory: PdfMemory, checkpoint: () -> Unit): Opening {
         val reads = ChannelReads()
-        var scratch: ScratchFile? = null
+        var scratch: WatchedScratch? = null
         var document: PDDocument? = null
         var opening: Opening? = null
         try {
             val source = ChannelRandomAccess(channel, reads, checkpoint)
-            val streams = ScratchFile(memory.setting).also { scratch = it }
+            val streams = WatchedScratch(memory).also { scratch = it }
             val parser = FilterRecordingParser(source, password?.text.orEmpty(), streams)
-            val diskFull = { failure: IOException -> rethrowIfDiskFull(failure, memory.scratchDir, reads) }
-            val result = when (val refusal = parse(parser, password, diskFull)) {
+            val result = when (val refusal = parse(parser, password)) {
                 null -> {
                     val parsed = parser.pdDocument.also { document = it }
-                    when (val facts = factsOf(parsed, password, ChannelBytes(channel, reads, checkpoint), diskFull)) {
+                    when (val facts = factsOf(parsed, password, ChannelBytes(channel, reads, checkpoint))) {
                         null -> Opening.Refused(Refusal.Unreadable)
                         else -> Opening.Opened(OpenedDocument(parsed, facts, source, reads, channel, streams))
                     }
@@ -102,6 +108,9 @@ internal object DocumentOpener {
             }
             checkpoint()
             reads.failure?.let { throw it }
+            // Le disque n'est écrit que par la mémoire de travail : tout manque de place y est noté, qu'il ait fait
+            // échouer l'analyse, qu'il l'ait fait mentir (un objet à `null`), ou rien.
+            streams.checkRoom()
             opening = result
             return result
         } finally {
@@ -109,8 +118,8 @@ internal object DocumentOpener {
         }
     }
 
-    /** Analyse le fichier ; nul s'il s'ouvre, sinon le motif du refus. [diskFull] lève sur un disque plein. */
-    private fun parse(parser: FilterRecordingParser, password: Password?, diskFull: (IOException) -> Unit): Refusal? =
+    /** Analyse le fichier ; nul s'il s'ouvre, sinon le motif du refus, que [open] ne rend qu'après la place vérifiée. */
+    private fun parse(parser: FilterRecordingParser, password: Password?): Refusal? =
         orIfMalformed(Refusal.Unreadable) {
             try {
                 parser.parse()
@@ -118,21 +127,9 @@ internal object DocumentOpener {
             } catch (expected: InvalidPasswordException) {
                 if (password == null) Refusal.PasswordRequired else Refusal.WrongPassword
             } catch (failure: IOException) {
-                diskFull(failure)
                 refusalOf(parser.filter, parser.revision, passwordGiven = password != null, failure.cause)
             }
         }
-
-    /**
-     * Un disque plein n'est jamais un fichier illisible (D-057, §7) : l'erreur d'analyse [failure] sort telle quelle si
-     * elle le dit ([meansDiskFull]), et en [DiskFullException] si le disque de [scratchDir], où PdfBox déborde, n'a
-     * presque plus de place ([diskNearlyFull]). Mesuré ici, avant que la fermeture n'efface le débordement ; et pas
-     * quand le descripteur a échoué ([reads]) : c'est alors l'entrée qui ne se lit pas.
-     */
-    private fun rethrowIfDiskFull(failure: IOException, scratchDir: File, reads: ChannelReads) {
-        if (failure.meansDiskFull()) throw failure
-        if (reads.failure == null && diskNearlyFull(scratchDir)) throw DiskFullException(failure)
-    }
 
     /**
      * Le motif d'une analyse qui a levé une `IOException` de cause [cause] : le gestionnaire de chiffrement que demande
@@ -158,22 +155,17 @@ internal object DocumentOpener {
         }
 
     /**
-     * Les faits de [document], dont les octets sont [bytes] ; nul si une partie ne s'en lit pas. [diskFull] lève sur un
-     * disque plein : PdfBox charge encore des objets à la demande, et en déborde.
+     * Les faits de [document], dont les octets sont [bytes] ; nul si une partie ne s'en lit pas. PdfBox charge encore
+     * des objets à la demande, et en déborde : [open] ne rend ce refus qu'après la place vérifiée.
      */
-    private fun factsOf(
-        document: PDDocument,
-        password: Password?,
-        bytes: ByteSource,
-        diskFull: (IOException) -> Unit,
-    ): DocumentFacts? = orIfMalformed(null) {
-        try {
-            DocumentFacts.read(document, password, bytes)
-        } catch (failure: IOException) {
-            diskFull(failure)
-            null
+    private fun factsOf(document: PDDocument, password: Password?, bytes: ByteSource): DocumentFacts? =
+        orIfMalformed(null) {
+            try {
+                DocumentFacts.read(document, password, bytes)
+            } catch (expected: IOException) {
+                null
+            }
         }
-    }
 
     /**
      * [read], ou [malformed] si PdfBox s'est arrêté sur un fichier mal formé sans le dire par une `IOException`.
@@ -215,7 +207,7 @@ internal fun closeTogether(vararg resources: Closeable?) {
  * l'ouverture échoue : `PDFParser.parse` ferme et oublie son document sur toute exception, et avec lui le dictionnaire
  * de chiffrement que lit `getEncryption`, lu ici avant, dans la même analyse. Read Files Tech, même fichier (D-016).
  */
-private class FilterRecordingParser(source: RandomAccessRead, password: String, scratch: ScratchFile) :
+private class FilterRecordingParser(source: RandomAccessRead, password: String, scratch: WatchedScratch) :
     PDFParser(source, password, scratch) {
     var filter: String? = null
         private set

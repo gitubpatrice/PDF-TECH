@@ -6,24 +6,19 @@ import java.util.zip.DeflaterOutputStream
 
 /**
  * Des PDF 1.5 dont les objets tiennent dans un flux d'objets compressé, écrits à la main : PdfBox 2.0 n'en écrit pas,
- * et sa réécriture complète les remet en clair, hors flux, ce que compte [SavePlan.outputBytes]. Une page, et des
- * objets que le catalogue désigne (`/Membres`), donc que PdfBox analyse à l'ouverture ; la table des références est un
- * flux sans filtre.
+ * et sa réécriture complète les remet en clair, hors flux, ce que borne [WrittenSize]. Une page, et des objets que le
+ * catalogue désigne (`/Membres`), donc que PdfBox analyse à l'ouverture ; la table des références est un flux sans
+ * filtre.
  */
 internal object ObjectStreamFiles {
-    /**
-     * Écrit dans [file] un PDF dont le flux d'objets porte [members], un objet chacun. Si [decodes] est faux, le flux a
-     * sa taille mais ne se décode pas (un filtre inconnu) : le catalogue désigne alors le flux lui-même,
-     * que PdfBox lit sans le décoder ; ses membres, illisibles, feraient refuser le document à l'ouverture.
-     */
-    fun write(file: File, members: List<String>, decodes: Boolean = true): File {
-        val references =
-            if (decodes) members.indices.joinToString(" ") { "${FIRST_MEMBER + it} 0 R" } else "$STREAM_NUMBER 0 R"
+    /** Écrit dans [file] un PDF dont le flux d'objets porte [members], un objet chacun. */
+    fun write(file: File, members: List<String>): File {
+        val references = members.indices.joinToString(" ") { "${FIRST_MEMBER + it} 0 R" }
         val objects = listOf(
             ascii("<< /Type /Catalog /Pages 2 0 R /Membres [$references] >>"),
             ascii("<< /Type /Pages /Kids [3 0 R] /Count 1 >>"),
             ascii("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>"),
-            objectStream(members, decodes),
+            objectStream(members),
         )
         val pdf = ByteArrayOutputStream()
         pdf.write(ascii("%PDF-1.7\n"))
@@ -46,7 +41,7 @@ internal object ObjectStreamFiles {
     }
 
     /** Le flux d'objets : la liste « numéro position », puis les objets, un par ligne ; compressé. */
-    private fun objectStream(members: List<String>, decodes: Boolean): ByteArray {
+    private fun objectStream(members: List<String>): ByteArray {
         val header = StringBuilder()
         val body = StringBuilder()
         members.forEachIndexed { index, member ->
@@ -54,9 +49,8 @@ internal object ObjectStreamFiles {
             body.append(member).append('\n')
         }
         val encoded = deflate(ascii("$header$body"))
-        val filter = if (decodes) "FlateDecode" else UNKNOWN_FILTER
         val dictionary =
-            "<< /Type /ObjStm /N ${members.size} /First ${header.length} /Filter /$filter /Length ${encoded.size} >>"
+            "<< /Type /ObjStm /N ${members.size} /First ${header.length} /Filter /FlateDecode /Length ${encoded.size} >>"
         return stream(dictionary, encoded)
     }
 
@@ -80,13 +74,7 @@ internal object ObjectStreamFiles {
 
     /** Le flux d'objets est l'objet 4 ; ses membres suivent. */
     private const val STREAM_NUMBER = 4
-    private const val FIRST_MEMBER = 5
+    const val FIRST_MEMBER = 5
     private const val FREE_GENERATION = 0xFFFF
     private const val BYTE = 0xFF
-
-    /**
-     * Un filtre que PdfBox ne connaît pas : le flux ne se décode pas, par une `IOException`. Un Deflate abîmé ferait de
-     * même sous Android, mais PdfBox-Android le journalise d'abord par `android.util.Log`, absent de la JVM.
-     */
-    private const val UNKNOWN_FILTER = "PdfTechInconnu"
 }

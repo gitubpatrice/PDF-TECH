@@ -2,13 +2,8 @@ package com.pdftech.pdf_tech.engine.document
 
 import android.system.ErrnoException
 import android.system.OsConstants
-import androidx.test.platform.app.InstrumentationRegistry
 import com.google.common.truth.Truth.assertThat
-import com.pdftech.pdf_tech.engine.write.Ballast
-import com.pdftech.pdf_tech.engine.write.onEmulator
-import org.junit.Assume.assumeTrue
 import org.junit.Test
-import java.io.File
 import java.io.IOException
 
 /**
@@ -16,9 +11,10 @@ import java.io.IOException
  * constantes d'`OsConstants` valent toutes zéro, et ce test n'y prouverait rien.
  */
 class DiskFullTest {
-    private val context = InstrumentationRegistry.getInstrumentation().targetContext
-
-    /** `ENOSPC` ou `EDQUOT`, où que ce soit dans la chaîne des causes, ou le filet ([DiskFullException]). */
+    /**
+     * `ENOSPC` ou `EDQUOT`, où que ce soit dans la chaîne des causes, ou un manque que le moteur a constaté lui-même
+     * ([DiskFullException]).
+     */
     @Test
     fun theErrnoOfAFullDiskAnywhereInTheChainMeansTheDiskIsFull() {
         for (errno in listOf(OsConstants.ENOSPC, OsConstants.EDQUOT)) {
@@ -47,24 +43,6 @@ class DiskFullTest {
         first.initCause(second)
 
         assertThat(first.meansDiskFull()).isFalse()
-    }
-
-    /** Le filet ne dit plein ni un disque qui a de la place, ni un dossier qui ne se lit pas. */
-    @Test
-    fun aDiskWithRoomOrThatDoesNotReadIsNotNearlyFull() {
-        assertThat(diskNearlyFull(context.noBackupFilesDir)).isFalse()
-        assertThat(diskNearlyFull(File(context.noBackupFilesDir, "absent/encore"))).isFalse()
-    }
-
-    @Test
-    fun aDiskFilledToItsLastBlockIsNearlyFull() {
-        assumeTrue("disque rempli sur un émulateur seulement", onEmulator())
-
-        Ballast(context).use { ballast ->
-            ballast.fill()
-
-            assertThat(diskNearlyFull(context.noBackupFilesDir)).isTrue()
-        }
     }
 
     private companion object {

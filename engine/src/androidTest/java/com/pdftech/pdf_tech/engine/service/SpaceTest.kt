@@ -95,6 +95,44 @@ internal class SpaceTest : FrontierHarness() {
     }
 
     /**
+     * La copie tient, pas le débordement de l'ouverture : plafonné à la place que le disque peut encore accorder (D-059),
+     * il s'arrête là, et c'est l'échec `StorageFull`. Sans plafond, il entamerait la réserve de stockage bas d'Android,
+     * puis la sortie serait refusée faute de place. L'outil ne tourne pas, rien ne sort, et `scratch/` est vidé.
+     */
+    @Test
+    fun anOpeningThatOverflowsBeyondTheRoomStopsAtItsCeiling() {
+        assumeTrue("lest sur un émulateur seulement", onEmulator())
+        withLargeDocument { large ->
+            Ballast(context).use { ballast ->
+                val workspace = workspaceOf(Probe.DONE)
+                ballast.leave(LARGE_BYTES * 3 / 2)
+
+                val outcome = plan(Probe.DONE.request(workspace), opener(large))
+
+                assertThat(outcome).isEqualTo(Outcome.Failed(Failure.StorageFull))
+                assertThat(ranIn(workspace)).isFalse()
+                assertThat(outputsIn(workspace)).isEmpty()
+                assertThat(scratchOf(workspace)).isEmpty()
+            }
+        }
+    }
+
+    /**
+     * La sortie dépasse ce que la tâche a compté pour elle (la sonde ajoute 4 Mio au document, et en annonce 64 Kio) :
+     * un défaut du moteur, l'échec `Internal`, jamais `StorageFull`, que libérer de la place ne corrigerait pas. La
+     * sortie s'arrête à sa limite, et rien ne sort.
+     */
+    @Test
+    fun anOutputBeyondItsCountIsAnInternalFailureThatLeavesNoOutput() {
+        val workspace = workspaceOf(Probe.OUTGROWS_ITS_COUNT)
+
+        assertThat(outcome(Probe.OUTGROWS_ITS_COUNT.request(workspace))).isEqualTo(Outcome.Failed(Failure.Internal))
+        assertThat(ranIn(workspace)).isTrue()
+        assertThat(outputsIn(workspace)).isEmpty()
+        assertThat(scratchOf(workspace)).isEmpty()
+    }
+
+    /**
      * La copie tient, et le débordement de l'ouverture aussi, mais pas la sortie : le plan est refusé avec ce qui manque
      * pour elle, l'outil ne tourne pas, et rien ne sort. Seule la copie est écrite.
      */
