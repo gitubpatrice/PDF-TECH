@@ -165,7 +165,7 @@ class WrittenSizeTest {
 
     /** La réécriture complète de [document] par [SavePlan], rechiffrée s'il était chiffré : ses octets. */
     private fun rewrite(document: OpenedDocument): Int = ByteArrayOutputStream().also { output ->
-        SavePlan.save(document, Verdict.Allowed(SaveMode.FULL, PlanTerms()), modify = {}, output, checkpoint = {})
+        SavePlan.save(document, Verdict.Allowed(SaveMode.FULL, PlanTerms()), NOTHING, output, checkpoint = {})
     }.size()
 
     /** Un tableau de [LARGE_ARRAY] entiers. */
@@ -200,6 +200,8 @@ class WrittenSizeTest {
     }
 
     private companion object {
+        /** Une modification qui ne change rien, et ne l'annonce pas. */
+        val NOTHING = Edit(Revision(emptyList(), addedBytes = 0)) {}
         const val LARGE_MEMBERS = 200
         const val LARGE_ARRAY = 300
         const val SHARED_ARRAY = 2_000

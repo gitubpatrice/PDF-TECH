@@ -30,6 +30,7 @@ import com.pdftech.pdf_tech.engine.job.DocumentWork
 import com.pdftech.pdf_tech.engine.job.JobCancelledException
 import com.pdftech.pdf_tech.engine.job.ModifyScope
 import com.pdftech.pdf_tech.engine.write.AndroidDiskSpace
+import com.pdftech.pdf_tech.engine.write.Revision
 import com.pdftech.pdf_tech.engine.write.Workspace
 import com.pdftech.pdf_tech.engine.write.Workspaces
 import com.pdftech.pdf_tech.engine.write.fillDisk
@@ -148,7 +149,7 @@ internal enum class Probe {
 
     /** Annonce une révision plus grande que tout disque : `check` dit la place qui manque. La sonde ne tourne jamais. */
     HUGE_REVISION {
-        override val revisionBytes = 1L shl 50
+        override val addedBytes = 1L shl 50
 
         override fun act(scope: ModifyScope, workspace: File): Unit = error("une sortie qui ne tient pas ne fait pas tourner l'outil")
     },
@@ -188,8 +189,11 @@ internal enum class Probe {
     /** Ce que la garde juge de la demande : Pivoter, comme le vrai répartiteur le dit. */
     open val modification: Modification = Modification(setOf(ModificationKind.ROTATE))
 
-    /** Ce que la sonde annonce écrire au plus dans la révision (R-20) : ce qu'écrirait Pivoter sur un petit document. */
-    open val revisionBytes: Long = REVISION_BYTES
+    /**
+     * Ce que la sonde annonce ajouter au plus au document (R-20) : ce qu'écrirait Pivoter sur un petit document. Elle
+     * n'annonce aucun objet changé, et n'en change aucun, sauf celle qui le dit.
+     */
+    open val addedBytes: Long = REVISION_BYTES
 
     abstract fun act(scope: ModifyScope, workspace: File)
 
@@ -233,7 +237,7 @@ internal class ProbeTools(private val root: File) : ToolDispatcher {
             val tool = object : DocumentTool {
                 override fun modify(document: PDDocument, scope: ModifyScope) = act(probe, document, scope, workspace)
 
-                override fun revisionBytes(document: PDDocument) = probe.revisionBytes
+                override fun revision(document: PDDocument, checkpoint: () -> Unit) = Revision(emptyList(), probe.addedBytes)
             }
             DocumentWork(request, probe.modification, tool)
         }

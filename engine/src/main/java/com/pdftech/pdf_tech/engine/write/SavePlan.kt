@@ -12,39 +12,37 @@ import java.io.OutputStream
 
 /**
  * Enregistre un document modifié selon le mode que la garde a choisi (D-049, D-057, docs/03-ARCHITECTURE.md §6) : il
- * l'exécute, il ne le redécide pas. Seul chemin par lequel un outil sur un document écrit : l'outil ne donne que sa
- * modification ([modify]), et ne voit ni le mode, ni la sortie.
+ * l'exécute, il ne le redécide pas. Seul chemin par lequel un outil sur un document écrit : l'outil ne donne que ce
+ * qu'il en fait ([Edit]), et ne voit ni le mode, ni la sortie.
  *
  * - **Complet** : la modification ; puis `/UR3` et `/UR` retirés si les termes disent les droits d'usage perdus ; puis,
  *   si l'entrée était chiffrée, un rechiffrement en AES-256, dictionnaire neuf, avec ses deux mots de passe et les
  *   droits de l'utilisateur réécrits un à un ; enfin [FullWriter], qui écrit une table classique.
- * - **Incrémental** : l'empreinte des objets avant ([ChangeTracker]), la modification, les objets changés, puis
- *   [IncrementalWriter], qui recopie en tête les octets mêmes que l'analyse a lus et jugés. Le chiffrement reste celui
- *   de l'entrée.
+ * - **Incrémental** : ce que l'outil annonce changer ([Revision]) et ce que cela fera écrire, l'empreinte des objets
+ *   avant ([ChangeTracker]), la modification, les objets changés, qui ne doivent rien faire écrire d'autre (D-060,
+ *   décision 7), puis [IncrementalWriter], qui recopie en tête les octets mêmes que l'analyse a lus et jugés. Le
+ *   chiffrement reste celui de l'entrée.
  *
  * Repris du prototype (`save/DocumentSaver.kt`, P6), sans ce que fait désormais la garde.
  */
 internal object SavePlan {
 
     /**
-     * Applique [modify] à [opened], puis l'écrit dans [output] selon le mode et les termes que la garde lui a donnés
-     * ([verdict]). [checkpoint] est appelé pendant l'empreinte des objets, pour qu'un gros document s'annule.
+     * Applique la modification de [edit] à [opened], puis l'écrit dans [output] selon le mode et les termes que la garde
+     * lui a donnés ([verdict]). [checkpoint] est appelé pendant l'empreinte des objets, pour qu'un gros document
+     * s'annule.
      *
+     * @throws IllegalStateException en incrémental, la modification a fait écrire plus que l'outil ne l'annonçait :
+     *   un défaut de l'outil, rien n'est écrit.
      * @throws com.pdftech.pdf_tech.engine.document.InputReadException une lecture de l'entrée a échoué, même si PdfBox
      *   l'a rattrapée : ce qu'il en a fait ne doit pas devenir une sortie.
      * @throws com.pdftech.pdf_tech.engine.document.DiskFullException la mémoire de travail a manqué de place, même si
      *   PdfBox l'a avalé (D-059) : de même.
      */
-    fun save(
-        opened: OpenedDocument,
-        verdict: Verdict.Allowed,
-        modify: (PDDocument) -> Unit,
-        output: OutputStream,
-        checkpoint: () -> Unit,
-    ) {
+    fun save(opened: OpenedDocument, verdict: Verdict.Allowed, edit: Edit, output: OutputStream, checkpoint: () -> Unit) {
         when (verdict.mode) {
-            SaveMode.FULL -> full(opened, verdict.terms, modify, output)
-            SaveMode.INCREMENTAL -> incremental(opened, modify, output, checkpoint)
+            SaveMode.FULL -> full(opened, verdict.terms, edit.apply, output)
+            SaveMode.INCREMENTAL -> incremental(opened, edit, output, checkpoint)
         }
         opened.checkReads()
         opened.checkRoom()
@@ -63,38 +61,46 @@ internal object SavePlan {
         FullWriter.write(document, output)
     }
 
-    private fun incremental(
-        opened: OpenedDocument,
-        modify: (PDDocument) -> Unit,
-        output: OutputStream,
-        checkpoint: () -> Unit,
-    ) {
+    private fun incremental(opened: OpenedDocument, edit: Edit, output: OutputStream, checkpoint: () -> Unit) {
         val document = opened.document
-        val tracker = ChangeTracker.snapshot(document.document.objects, checkpoint)
-        modify(document)
-        val changes = tracker.changes(document.document.objects, checkpoint)
+        val before = ObjectGraph.of(document.document, edit.revision.touched, checkpoint)
+        val predicted = ChangeTracker.predicted(before)
+        val tracker = ChangeTracker.snapshot(before, checkpoint)
+        edit.apply(document)
+        val changes = tracker.changes(ObjectGraph.of(document.document, emptyList(), checkpoint), checkpoint)
+        check(predicted.covers(changes)) { "la modification fait écrire des objets que l'outil n'a pas annoncés" }
         IncrementalWriter.write(document, opened.source, changes.dictionaries, output)
     }
 
     /**
-     * Ce que l'enregistrement de [opened] selon [mode] écrira au plus, en octets (R-20, D-059), mesuré avant que l'outil
-     * ne le modifie. La sortie n'en dépasse pas ([PendingOutput]) ; un disque qui se remplit malgré tout est l'échec
-     * `StorageFull`.
-     * - incrémental : les [inputBytes] octets de l'entrée, recopiés en tête, puis la révision de l'outil, au plus
-     *   [revisionBytes] ;
-     * - complet : ce que `COSWriter` écrira du document ([WrittenSize]), rechiffré si l'entrée l'était, plus ce que
-     *   l'outil y ajoute, au plus [revisionBytes]. [checkpoint] à chaque valeur.
+     * Ce que l'enregistrement de [opened] selon [mode] écrira au plus, en octets (R-20, D-059, D-060), mesuré avant que
+     * l'outil ne le modifie, sans rien écrire. La sortie n'en dépasse pas ([PendingOutput]) ; un disque qui se remplit
+     * malgré tout est l'échec `StorageFull`. Chiffré si l'entrée l'était, et plus ce que l'outil ajoute
+     * ([Revision.addedBytes]) :
+     * - incrémental : les [inputBytes] octets de l'entrée, recopiés en tête, puis la révision que fait écrire ce que
+     *   l'outil annonce changer ([WrittenSize.ofRevision]) ;
+     * - complet : ce que `COSWriter` écrira du document ([WrittenSize.ofFullSave]).
+     *
+     * [checkpoint] à chaque valeur.
      */
     fun outputBytes(
         opened: OpenedDocument,
         mode: SaveMode,
         inputBytes: Long,
-        revisionBytes: Long,
+        revision: Revision,
         checkpoint: () -> Unit,
-    ): Long = revisionBytes plusSaturated when (mode) {
-        SaveMode.INCREMENTAL -> inputBytes
-        SaveMode.FULL ->
-            WrittenSize.ofFullSave(opened.document.document, opened.facts.encryption != null, checkpoint)
+    ): Long {
+        val document = opened.document.document
+        val encrypts = opened.facts.encryption != null
+        val existing = when (mode) {
+            SaveMode.INCREMENTAL -> {
+                val graph = ObjectGraph.of(document, revision.touched, checkpoint)
+                val predicted = ChangeTracker.predicted(graph)
+                inputBytes plusSaturated WrittenSize.ofRevision(document, graph, predicted, encrypts, checkpoint)
+            }
+            SaveMode.FULL -> WrittenSize.ofFullSave(document, encrypts, checkpoint)
+        }
+        return existing plusSaturated revision.addedBytes
     }
 
     /** `/UR3` et `/UR` retirés de `/Perms`, et `/Perms` s'il n'y reste rien (D-019, pratique recommandée par PdfBox). */

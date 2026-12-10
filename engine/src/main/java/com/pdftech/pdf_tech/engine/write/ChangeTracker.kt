@@ -18,60 +18,92 @@ import java.nio.ByteBuffer
 import java.security.MessageDigest
 import java.util.IdentityHashMap
 
-/** Ce qu'une modification a changé : les objets numérotés, et les dictionnaires à passer à `saveIncremental`. */
-internal class Changes(val keys: Set<COSObjectKey>, val dictionaries: Set<COSDictionary>)
+/**
+ * Ce qu'un changement fait écrire à un ajout incrémental, par la règle de [ChangeTracker] : les objets numérotés
+ * changés ([keys]), les dictionnaires à passer à `saveIncremental` ([dictionaries], un ensemble par identité, comme
+ * PdfBox les retrouve) et les objets à marquer `needToBeUpdated` ([flagged]).
+ */
+internal class Changes(
+    val keys: Set<COSObjectKey>,
+    val dictionaries: Set<COSDictionary>,
+    val flagged: Set<COSObjectKey>,
+) {
+    /** Si [other] ne fait rien écrire que celle-ci ne fasse écrire : ses dictionnaires passés, ses objets marqués. */
+    fun covers(other: Changes): Boolean =
+        dictionaries.containsAll(other.dictionaries) && flagged.containsAll(other.flagged)
+}
 
 /**
- * Les objets numérotés qu'une modification a changés, pour un ajout incrémental.
+ * Les objets numérotés qu'une modification a changés, pour un ajout incrémental, et ce qu'ils font écrire.
  *
  * Ce que PdfBox écrit en incrémental (`COSWriter`, PdfBox-Android 2.0.27, relu par `javap`) : chaque dictionnaire
  * qu'on lui passe, d'office ; puis, parmi les objets existants que désigne un objet écrit, ceux qui sont marqués
  * `needToBeUpdated` (sur l'objet ou sur sa référence). Un objet existant changé, ni passé ni marqué, disparaît sans
  * erreur. Un dictionnaire passé ET marqué est écrit deux fois, dès qu'un objet écrit le désigne : le constructeur met
  * l'ensemble dans sa file sans le noter comme prévu (vu sur l'appareil : un objet deux fois dans la même table, que
- * pyHanko refuse de lire). D'où la règle : un dictionnaire changé est passé, sans drapeau ; un autre objet changé (un
- * tableau, qu'on ne peut pas passer) est marqué, avec les objets qui mènent à lui, et les dictionnaires qui le
- * désignent sont passés ; tout autre drapeau est levé, y compris ceux que PdfBox aurait posés.
+ * pyHanko refuse de lire). D'où **la règle**, appliquée à des objets numérotés à écrire ([carried]) : un dictionnaire
+ * est passé, sans drapeau ; un autre objet (un tableau, qu'on ne peut pas passer) est marqué, avec les objets qui
+ * mènent à lui, et les dictionnaires qui le désignent sont passés ; tout autre drapeau est levé, y compris ceux que
+ * PdfBox aurait posés.
  *
- * Plutôt que de compter sur chaque modification pour nommer ce qu'elle touche, une empreinte de chaque objet
- * numéroté est prise avant ([snapshot]) et comparée après ([changes]). L'empreinte est un SHA-256 du contenu sous une
- * forme canonique ([CanonicalForm]) : un objet neuf rattaché à un objet numéroté change l'empreinte de celui-ci, qui
- * sera donc écrit, et PdfBox écrit l'objet neuf avec lui.
+ * La règle sert deux fois (D-060, décision 7) :
+ * - à l'enregistrement, sur les objets changés ([changes]). Plutôt que de compter sur chaque modification pour nommer
+ *   ce qu'elle touche, une empreinte de chaque objet numéroté est prise avant ([snapshot]) et comparée après.
+ *   L'empreinte est un SHA-256 du contenu sous une forme canonique ([CanonicalForm]) : un objet neuf rattaché à un
+ *   objet numéroté change l'empreinte de celui-ci, qui sera donc écrit, et PdfBox écrit l'objet neuf avec lui ;
+ * - au plan, sur les porteurs des objets qu'un outil annonce ([predicted]) : la borne de la révision en est tirée.
+ *   L'enregistrement vérifie que la prévision contient les changements.
  */
 internal class ChangeTracker private constructor(private val before: Map<COSObjectKey, ByteArray>) {
 
     /**
-     * Les objets numérotés de [objects] changés depuis l'empreinte ; pose les drapeaux de PdfBox pour que chacun soit
-     * écrit, et une seule fois. [checkpoint] est appelé à chaque objet empreint.
+     * Ce que font écrire les objets numérotés de [after], le graphe du document modifié, changés depuis l'empreinte ;
+     * pose les drapeaux de PdfBox pour que chacun soit écrit, et une seule fois. [checkpoint] à chaque objet empreint.
      */
-    fun changes(objects: Collection<COSObject>, checkpoint: () -> Unit): Changes {
-        val form = CanonicalForm(objects, checkpoint)
-        val after = form.digests()
-        val changed = after.filter { (key, digest) -> !digest.contentEquals(before[key]) }.keys
-        val dictionaries = identitySet<COSDictionary>()
-        val flagged = HashSet<COSObjectKey>()
-        for (key in changed) {
-            val dictionary = form.dictionary(key)
-            if (dictionary != null) {
-                dictionaries += dictionary
-            } else {
-                val path = form.pathFromDictionaries(key)
-                dictionaries += path.dictionaries
-                flagged += key
-                flagged += path.between
-            }
-        }
-        form.flagOnly(flagged)
-        return Changes(changed, dictionaries)
+    fun changes(after: ObjectGraph, checkpoint: () -> Unit): Changes {
+        val digests = CanonicalForm(after, checkpoint).digests()
+        val changed = digests.filter { (key, digest) -> !digest.contentEquals(before[key]) }.keys
+        return carried(after, changed).also { flagOnly(after, it.flagged) }
     }
 
     companion object {
         /**
-         * L'empreinte de chaque objet numéroté de [objects] (le dépôt d'objets du document chargé). [checkpoint] est
-         * appelé à chaque objet : un gros document en compte des centaines de milliers, et ses flux se lisent en entier.
+         * L'empreinte de chaque objet numéroté de [graph]. [checkpoint] est appelé à chaque objet : un gros document en
+         * compte des centaines de milliers, et ses flux se lisent en entier.
          */
-        fun snapshot(objects: Collection<COSObject>, checkpoint: () -> Unit): ChangeTracker =
-            ChangeTracker(CanonicalForm(objects, checkpoint).digests())
+        fun snapshot(graph: ObjectGraph, checkpoint: () -> Unit): ChangeTracker =
+            ChangeTracker(CanonicalForm(graph, checkpoint).digests())
+
+        /** Ce que feraient écrire les objets que l'outil annonce, par leurs porteurs dans [graph] (le document d'avant). */
+        fun predicted(graph: ObjectGraph): Changes = carried(graph, graph.carriers)
+
+        /** La règle : ce que [keys], des objets numérotés de [graph] à écrire, font passer et marquer. */
+        private fun carried(graph: ObjectGraph, keys: Set<COSObjectKey>): Changes {
+            val dictionaries = identitySet<COSDictionary>()
+            val flagged = HashSet<COSObjectKey>()
+            for (key in keys) {
+                val dictionary = graph.dictionary(key)
+                if (dictionary != null) {
+                    dictionaries += dictionary
+                } else {
+                    val path = graph.pathFromDictionaries(key)
+                    dictionaries += path.dictionaries
+                    flagged += key
+                    flagged += path.between
+                }
+            }
+            return Changes(keys, dictionaries, flagged)
+        }
+
+        /**
+         * Lève ou pose le drapeau `needToBeUpdated` de chaque objet numéroté de [graph], sur l'objet et sur son porteur
+         * `COSObject` (par lequel on l'atteint) : posé pour [keys] seulement.
+         */
+        private fun flagOnly(graph: ObjectGraph, keys: Set<COSObjectKey>) = graph.numbered.forEach { (key, holder) ->
+            val flag = key in keys
+            holder.isNeedToBeUpdated = flag
+            (holder.getObject() as? COSUpdateInfo)?.isNeedToBeUpdated = flag
+        }
     }
 }
 
@@ -81,73 +113,24 @@ internal class ChangeTracker private constructor(private val before: Map<COSObje
  * écrit l'un et l'autre en référence, `COSWriter.visitFromDictionary`) ; tout le reste écrit en entier, un flux par
  * son dictionnaire et ses octets bruts ; un cycle entre objets sans numéro, par sa profondeur.
  */
-private class CanonicalForm(objects: Collection<COSObject>, private val checkpoint: () -> Unit) {
+private class CanonicalForm(private val graph: ObjectGraph, private val checkpoint: () -> Unit) {
 
-    private val numbered: Map<COSObjectKey, COSObject> =
-        objects.filter { it.getObject() != null }.associateBy(::COSObjectKey)
-
-    /** Le numéro de chaque dictionnaire numéroté, par identité (c'est ainsi que PdfBox les retrouve). */
-    private val keyOf = IdentityHashMap<COSBase, COSObjectKey>().apply {
-        numbered.forEach { (key, holder) -> (holder.getObject() as? COSDictionary)?.let { put(it, key) } }
-    }
-
-    /** Pour chaque objet numéroté, ceux dont la forme canonique le désigne ; rempli par [digests]. */
-    private val referencedBy = HashMap<COSObjectKey, MutableSet<COSObjectKey>>()
-
-    fun digests(): Map<COSObjectKey, ByteArray> = numbered.mapValues { (key, holder) ->
+    fun digests(): Map<COSObjectKey, ByteArray> = graph.numbered.mapValues { (_, holder) ->
         checkpoint()
-        MessageDigest.getInstance(SHA_256).also { Encoder(it, key).inline(holder.getObject()) }.digest()
+        MessageDigest.getInstance(SHA_256).also { Encoder(it).inline(holder.getObject()) }.digest()
     }
 
-    fun dictionary(key: COSObjectKey): COSDictionary? = numbered[key]?.getObject() as? COSDictionary
-
-    /**
-     * Lève ou pose le drapeau `needToBeUpdated` de chaque objet numéroté, sur l'objet et sur son porteur `COSObject`
-     * (par lequel on l'atteint) : posé pour [keys] seulement.
-     */
-    fun flagOnly(keys: Set<COSObjectKey>) = numbered.forEach { (key, holder) ->
-        val flag = key in keys
-        holder.isNeedToBeUpdated = flag
-        (holder.getObject() as? COSUpdateInfo)?.isNeedToBeUpdated = flag
-    }
-
-    /**
-     * Ce qui mène PdfBox jusqu'à [key], qui n'est pas un dictionnaire : les dictionnaires numérotés qui le désignent,
-     * en remontant les objets numérotés qui n'en sont pas (un tableau `/Annots` numéroté, par exemple), et ces
-     * objets-là. PdfBox n'écrit un tel objet que s'il l'atteint depuis un objet écrit.
-     */
-    fun pathFromDictionaries(key: COSObjectKey): Path {
-        val dictionaries = mutableListOf<COSDictionary>()
-        val between = mutableListOf<COSObjectKey>()
-        val seen = mutableSetOf(key)
-        val pending = ArrayDeque(listOf(key))
-        while (pending.isNotEmpty()) {
-            for (parent in referencedBy[pending.removeFirst()].orEmpty()) {
-                if (!seen.add(parent)) continue
-                val dictionary = dictionary(parent)
-                if (dictionary != null) {
-                    dictionaries += dictionary
-                } else {
-                    between += parent
-                    pending += parent
-                }
-            }
-        }
-        return Path(dictionaries, between)
-    }
-
-    class Path(val dictionaries: List<COSDictionary>, val between: List<COSObjectKey>)
-
-    private inner class Encoder(private val digest: MessageDigest, private val owner: COSObjectKey) {
+    private inner class Encoder(private val digest: MessageDigest) {
 
         /** Les objets sans numéro en cours d'écriture, et leur profondeur : un cycle s'écrit par elle. */
         private val open = IdentityHashMap<COSBase, Int>()
 
         fun write(value: COSBase?) {
+            val numbered = (value as? COSDictionary)?.let(graph::keyOf)
             when {
                 value == null || value is COSNull -> tag(NULL)
                 value is COSObject -> reference(COSObjectKey(value))
-                keyOf.containsKey(value) -> reference(keyOf.getValue(value))
+                numbered != null -> reference(numbered)
                 else -> inline(value)
             }
         }
@@ -203,7 +186,6 @@ private class CanonicalForm(objects: Collection<COSObject>, private val checkpoi
         }
 
         private fun reference(key: COSObjectKey) {
-            referencedBy.getOrPut(key) { HashSet() }.add(owner)
             tag(REFERENCE)
             integer(key.number)
             integer(key.generation.toLong())

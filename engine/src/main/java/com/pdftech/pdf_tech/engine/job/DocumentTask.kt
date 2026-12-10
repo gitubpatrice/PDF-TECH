@@ -18,6 +18,8 @@ import com.pdftech.pdf_tech.engine.document.Modification
 import com.pdftech.pdf_tech.engine.document.OpenedDocument
 import com.pdftech.pdf_tech.engine.document.Opening
 import com.pdftech.pdf_tech.engine.document.Verdict
+import com.pdftech.pdf_tech.engine.write.Edit
+import com.pdftech.pdf_tech.engine.write.Revision
 import com.pdftech.pdf_tech.engine.write.SavePlan
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 
@@ -42,11 +44,12 @@ internal interface DocumentTool {
     fun modify(document: PDDocument, scope: ModifyScope)
 
     /**
-     * Ce qu'écrira au plus, en octets, la révision de cet outil sur [document], table des références comprise : l'outil
-     * sait ce qu'il change (Pivoter : un dictionnaire par page). La tâche en tire la place qu'il faut pour la sortie
-     * (R-20).
+     * Ce que [modify] changera de [document], et ce qu'il y ajoutera, annoncé avant de modifier (R-20, D-060, décision
+     * 7) : l'outil sait ce qu'il change (Pivoter : ses pages). La tâche en tire la place qu'il faut pour la sortie, et
+     * l'enregistrement incrémental vérifie que la modification n'a rien fait écrire d'autre. [checkpoint] à chaque
+     * objet lu.
      */
-    fun revisionBytes(document: PDDocument): Long
+    fun revision(document: PDDocument, checkpoint: () -> Unit): Revision
 }
 
 /**
@@ -93,7 +96,8 @@ internal class DocumentTask(private val work: DocumentWork, private val scope: J
     fun check(): Outcome<JudgedPlan> = readingInput {
         withCopy(freshCopy()) { copy ->
             judged(copy) { document, allowed ->
-                val missing = scope.workspace.missingBytes(outputBytes(document, allowed, copy))
+                val revision = work.tool.revision(document.document, scope::checkpoint)
+                val missing = scope.workspace.missingBytes(outputBytes(document, allowed, copy, revision))
                 notEnoughSpace(missing) ?: Outcome.Done(JudgedPlan(allowed.terms, copy.fingerprint))
             }
         }
@@ -117,9 +121,10 @@ internal class DocumentTask(private val work: DocumentWork, private val scope: J
                             Outcome.Refused(listOf(Refusal.PlanChanged))
                         missing.isNotEmpty() -> Outcome.Refused(listOf(Refusal.NeedsConsent(missing)))
                         else -> {
-                            val bytes = outputBytes(document, allowed, copy)
+                            val revision = work.tool.revision(document.document, scope::checkpoint)
+                            val bytes = outputBytes(document, allowed, copy, revision)
                             val lacking = scope.workspace.makeRoom(bytes)
-                            notEnoughSpace(lacking) ?: Outcome.Done(save(document, allowed, bytes))
+                            notEnoughSpace(lacking) ?: Outcome.Done(save(document, allowed, revision, bytes))
                         }
                     }
                 }
@@ -142,14 +147,13 @@ internal class DocumentTask(private val work: DocumentWork, private val scope: J
     }
 
     /**
-     * Ce qu'écrira au plus l'enregistrement de [opened] (R-20). Il se mesure document ouvert : la copie et le débordement
-     * de PdfBox occupent déjà leur place, à `check` comme à `run`, qui refait la même ouverture ; le débordement,
-     * plafonné à la place allouable (D-059), n'a pas entamé la réserve d'Android, que la mesure ne voit pas.
+     * Ce qu'écrira au plus l'enregistrement de [opened], qui fera [revision] (R-20). Il se mesure document ouvert : la
+     * copie et le débordement de PdfBox occupent déjà leur place, à `check` comme à `run`, qui refait la même
+     * ouverture ; le débordement, plafonné à la place allouable (D-059), n'a pas entamé la réserve d'Android, que la
+     * mesure ne voit pas.
      */
-    private fun outputBytes(opened: OpenedDocument, allowed: Verdict.Allowed, copy: CopiedInput): Long {
-        val revision = work.tool.revisionBytes(opened.document)
-        return SavePlan.outputBytes(opened, allowed.mode, copy.fingerprint.size, revision, scope::checkpoint)
-    }
+    private fun outputBytes(opened: OpenedDocument, allowed: Verdict.Allowed, copy: CopiedInput, revision: Revision) =
+        SavePlan.outputBytes(opened, allowed.mode, copy.fingerprint.size, revision, scope::checkpoint)
 
     /** `NotEnoughSpace` s'il manque [missingBytes] octets ; nul s'il n'en manque aucun. */
     private fun notEnoughSpace(missingBytes: Long): Outcome.Refused? =
@@ -173,11 +177,14 @@ internal class DocumentTask(private val work: DocumentWork, private val scope: J
         }
     }
 
-    /** La modification de l'outil, enregistrée selon la garde dans la sortie de l'étape, en au plus [bytes] octets. */
-    private fun save(document: OpenedDocument, allowed: Verdict.Allowed, bytes: Long): Outputs =
+    /**
+     * La modification de l'outil, qui a annoncé [revision], enregistrée selon la garde dans la sortie de l'étape, en au
+     * plus [bytes] octets.
+     */
+    private fun save(document: OpenedDocument, allowed: Verdict.Allowed, revision: Revision, bytes: Long): Outputs =
         scope.workspace.newOutput(OUTPUT, bytes).use { output ->
-            val modify = { pdf: PDDocument -> work.tool.modify(pdf, modifyScope) }
-            SavePlan.save(document, allowed, modify, output.stream, scope::checkpoint)
+            val edit = Edit(revision) { pdf -> work.tool.modify(pdf, modifyScope) }
+            SavePlan.save(document, allowed, edit, output.stream, scope::checkpoint)
             Outputs(listOf(output.commit()))
         }
 

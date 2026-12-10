@@ -7,8 +7,8 @@ import java.util.zip.DeflaterOutputStream
 /**
  * Un PDF écrit octet par octet, sans PdfBox, pour les tests JVM et instrumentés (`src/sharedTest`). Les objets sont
  * numérotés par l'appelant, l'objet 1 est le catalogue. Ils sont écrits en clair ou dans des flux d'objets compressés,
- * que PdfBox 2.0 n'écrit pas. La table des références est un flux ; sans elle, PdfBox reconstruit le trailer en
- * cherchant les objets dans le fichier (`trailerWasRebuild`).
+ * que PdfBox 2.0 n'écrit pas. La table des références ([Table]) est un flux par défaut ; sans table, PdfBox reconstruit
+ * le trailer en cherchant les objets dans le fichier (`trailerWasRebuild`).
  */
 internal class HandWrittenPdf {
     private val plain = sortedMapOf<Int, ByteArray>()
@@ -39,41 +39,76 @@ internal class HandWrittenPdf {
         plain[number] = stream(dictionary, encoded)
     }
 
-    /** Écrit le fichier dans [file] : les objets en clair, puis, si [table], la table des références en flux. */
-    fun write(file: File, table: Boolean = true): File {
+    /**
+     * Écrit le fichier dans [file] : les objets en clair, puis la [table] des références. [trailer] s'ajoute au
+     * dictionnaire de chaque table : un `/ID`, par exemple.
+     */
+    fun write(file: File, table: Table = Table.STREAM, trailer: String = ""): File {
         val pdf = ByteArrayOutputStream()
         pdf.write(ascii("%PDF-1.7\n"))
         val offsets = plain.mapValues { (number, body) -> pdf.size().also { pdf.write(indirect(number, body)) } }
-        if (table) {
-            val tableNumber = maxOf(offsets.keys.max(), members.keys.maxOrNull() ?: 0) + 1
-            val tableOffset = pdf.size()
-            val rows = ByteArrayOutputStream()
-            for (number in 0 until tableNumber) {
-                val member = members[number]
-                when {
-                    number in offsets -> rows.row(type = 1, field = offsets.getValue(number).toLong(), second = 0)
-                    member != null -> rows.row(type = 2, field = member.first.toLong(), second = member.second)
-                    else -> rows.row(type = 0, field = 0, second = FREE_GENERATION)
-                }
-            }
-            rows.row(type = 1, field = tableOffset.toLong(), second = 0)
-            val entries = rows.toByteArray()
-            val dictionary = "<< /Type /XRef /Size ${tableNumber + 1} /W [1 4 2] /Root 1 0 R /Length ${entries.size} >>"
-            pdf.write(indirect(tableNumber, stream(dictionary, entries)))
-            pdf.write(ascii("startxref\n$tableOffset\n"))
+            .toMutableMap()
+        // La table en flux prend le numéro qui suit tous les autres ; une table classique seule ne déclare qu'eux.
+        val streamNumber = maxOf(offsets.keys.max(), members.keys.maxOrNull() ?: 0) + 1
+        val streamOffset = pdf.size()
+        if (table.stream) {
+            offsets[streamNumber] = streamOffset
+            pdf.write(xrefStream(streamNumber, offsets, trailer))
         }
+        val start = when {
+            table.classic -> pdf.size().also {
+                val size = if (table.stream) streamNumber + 1 else streamNumber
+                val pointer = if (table.stream) "/XRefStm $streamOffset" else ""
+                pdf.write(classicTable(size, offsets, "$pointer $trailer"))
+            }
+            table.stream -> streamOffset
+            else -> null
+        }
+        start?.let { pdf.write(ascii("startxref\n$it\n")) }
         pdf.write(ascii("%%EOF\n"))
         file.writeBytes(pdf.toByteArray())
         return file
     }
 
-    private fun stream(dictionary: String, content: ByteArray) =
-        ascii("$dictionary\nstream\n") + content + ascii("\nendstream")
+    /**
+     * La table des références d'un fichier : aucune, en flux, classique, ou les deux (fichier hybride, ISO 32000-1,
+     * §7.5.8.4), où la table classique déclare les objets en clair et la table en flux, que son trailer désigne par
+     * `/XRefStm`, et qui déclare aussi les membres des flux d'objets.
+     */
+    enum class Table(val stream: Boolean, val classic: Boolean) {
+        NONE(stream = false, classic = false),
+        STREAM(stream = true, classic = false),
+        CLASSIC(stream = false, classic = true),
+        HYBRID(stream = true, classic = true),
+    }
 
-    private fun indirect(number: Int, body: ByteArray) = ascii("$number 0 obj\n") + body + ascii("\nendobj\n")
+    /** L'objet [number], table en flux : chaque objet jusqu'à elle, elle comprise, d'après [offsets]. */
+    private fun xrefStream(number: Int, offsets: Map<Int, Int>, trailer: String): ByteArray {
+        val rows = ByteArrayOutputStream()
+        for (each in 0..number) {
+            val offset = offsets[each]
+            val member = members[each]
+            when {
+                offset != null -> rows.row(type = 1, field = offset.toLong(), second = 0)
+                member != null -> rows.row(type = 2, field = member.first.toLong(), second = member.second)
+                else -> rows.row(type = 0, field = 0, second = FREE_GENERATION)
+            }
+        }
+        val entries = rows.toByteArray()
+        val dictionary = "<< /Type /XRef /Size ${number + 1} /W [1 4 2] /Root 1 0 R $trailer /Length ${entries.size} >>"
+        return indirect(number, stream(dictionary, entries))
+    }
 
-    private fun deflate(bytes: ByteArray): ByteArray =
-        ByteArrayOutputStream().also { out -> DeflaterOutputStream(out).use { it.write(bytes) } }.toByteArray()
+    /** La table classique des objets 0 à [size] exclu, puis son trailer, qui porte [trailer]. */
+    private fun classicTable(size: Int, offsets: Map<Int, Int>, trailer: String): ByteArray {
+        val table = StringBuilder("xref\n0 $size\n")
+        for (number in 0 until size) {
+            val offset = offsets[number]
+            table.append(if (offset == null) "0000000000 65535 f\r\n" else "%010d 00000 n\r\n".format(offset))
+        }
+        table.append("trailer\n<< /Size $size /Root 1 0 R $trailer >>\n")
+        return ascii(table.toString())
+    }
 
     /** Une entrée de la table en flux, `/W [1 4 2]`, en gros-boutiste. */
     private fun ByteArrayOutputStream.row(type: Int, field: Long, second: Int) {
@@ -83,10 +118,18 @@ internal class HandWrittenPdf {
         write(second and BYTE)
     }
 
-    private fun ascii(text: String) = text.toByteArray(Charsets.US_ASCII)
-
     private companion object {
         const val FREE_GENERATION = 0xFFFF
         const val BYTE = 0xFF
+
+        fun stream(dictionary: String, content: ByteArray) =
+            ascii("$dictionary\nstream\n") + content + ascii("\nendstream")
+
+        fun indirect(number: Int, body: ByteArray) = ascii("$number 0 obj\n") + body + ascii("\nendobj\n")
+
+        fun deflate(bytes: ByteArray): ByteArray =
+            ByteArrayOutputStream().also { out -> DeflaterOutputStream(out).use { it.write(bytes) } }.toByteArray()
+
+        fun ascii(text: String) = text.toByteArray(Charsets.US_ASCII)
     }
 }

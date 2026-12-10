@@ -4,6 +4,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.Truth.assertWithMessage
 import com.pdftech.pdf_tech.engine.contract.Refusal
+import com.pdftech.pdf_tech.engine.document.HandWrittenPdf.Table
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import org.junit.After
 import org.junit.Before
@@ -103,7 +104,7 @@ class PdfBoxLossTest {
         .put(2, "<< /Type /Pages /Kids $kids /Count 2 >>")
         .put(3, page(""))
         .put(4, page(""))
-        .write(file("deux-pages-${kids.hashCode()}-$table.pdf"), table)
+        .write(file("deux-pages-${kids.hashCode()}-$table.pdf"), if (table) Table.STREAM else Table.NONE)
 
     private fun page(entries: String) = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] $entries >>"
 

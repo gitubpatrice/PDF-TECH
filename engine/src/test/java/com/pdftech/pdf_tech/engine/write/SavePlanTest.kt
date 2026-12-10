@@ -4,6 +4,7 @@ import com.google.common.truth.Truth.assertThat
 import com.pdftech.pdf_tech.engine.contract.Consequence
 import com.pdftech.pdf_tech.engine.contract.PlanTerms
 import com.pdftech.pdf_tech.engine.document.DiskFullException
+import com.pdftech.pdf_tech.engine.document.OpenedDocument
 import com.pdftech.pdf_tech.engine.document.Opening
 import com.pdftech.pdf_tech.engine.document.PdfMemory
 import com.pdftech.pdf_tech.engine.document.SaveMode
@@ -27,8 +28,9 @@ import java.io.IOException
 /**
  * [SavePlan] exécute le mode que la garde a choisi (D-049, D-057) : une réécriture complète, droits d'usage retirés si
  * les termes les disent perdus, rechiffrée en AES-256 avec les deux mots de passe et les droits de l'utilisateur ; un
- * ajout qui commence par les octets mêmes de l'entrée, son chiffrement gardé. Les documents sont ouverts par la vraie
- * ouverture du moteur ; la modification tourne la première page d'un quart de tour.
+ * ajout qui commence par les octets mêmes de l'entrée, son chiffrement gardé, et qui ne fait écrire que ce que l'outil
+ * annonce (D-060). Les documents sont ouverts par la vraie ouverture du moteur ; la modification tourne la première page
+ * d'un quart de tour, et l'annonce.
  */
 class SavePlanTest {
 
@@ -132,16 +134,42 @@ class SavePlanTest {
         }
     }
 
-    /** Ce que compte R-20 pour un ajout : l'entrée, recopiée en tête, et la révision que l'outil annonce. */
+    /**
+     * Ce que compte R-20 pour un ajout : l'entrée, recopiée en tête, la révision que font écrire les objets que l'outil
+     * annonce ([WrittenSize.ofRevision], prouvé dans `RevisionSizeTest`), et ce qu'il dit ajouter.
+     */
     @Test
-    fun `an incremental save counts its input and the revision the tool announces`() {
+    fun `an incremental save counts its input, the revision of what the tool announces and what it adds`() {
         val input = plain()
 
-        val counted = TestOpenings.opened(input, folder).use { document ->
-            SavePlan.outputBytes(document, SaveMode.INCREMENTAL, input.length(), REVISION_BYTES, checkpoint = {})
-        }
+        TestOpenings.opened(input, folder).use { document ->
+            val revision = firstPageRotation(document)
+            val cos = document.document.document
+            val graph = ObjectGraph.of(cos, revision.touched) {}
+            val rewritten = WrittenSize.ofRevision(cos, graph, ChangeTracker.predicted(graph), encrypts = false) {}
+            val counted = SavePlan.outputBytes(document, SaveMode.INCREMENTAL, input.length(), revision, checkpoint = {})
 
-        assertThat(counted).isEqualTo(input.length() + REVISION_BYTES)
+            assertThat(counted).isEqualTo(input.length() + rewritten + ROTATE_BYTES)
+        }
+    }
+
+    /**
+     * Une modification qui fait écrire un objet que l'outil n'a pas annoncé : la borne de la sortie ne le comptait pas.
+     * C'est un défaut de l'outil, relevé avant d'écrire quoi que ce soit.
+     */
+    @Test
+    fun `an incremental save that changes what the tool did not announce is a programming error`() {
+        val input = plain()
+        val output = ByteArrayOutputStream()
+
+        TestOpenings.opened(input, folder).use { document ->
+            val revision = firstPageRotation(document)
+            val rotateBoth = Edit(revision) { pdf -> pdf.pages.forEach { it.rotation = QUARTER } }
+            assertThrows<IllegalStateException> {
+                SavePlan.save(document, Verdict.Allowed(SaveMode.INCREMENTAL, PlanTerms()), rotateBoth, output) {}
+            }
+        }
+        assertThat(output.size()).isEqualTo(0)
     }
 
     /**
@@ -154,7 +182,7 @@ class SavePlanTest {
 
         TestOpenings.opened(input, folder).use { document ->
             val written = WrittenSize.ofFullSave(document.document.document, encrypts = false) {}
-            val counted = SavePlan.outputBytes(document, SaveMode.FULL, input.length(), REVISION_BYTES, checkpoint = {})
+            val counted = SavePlan.outputBytes(document, SaveMode.FULL, input.length(), ADDING, checkpoint = {})
 
             assertThat(counted).isEqualTo(written + REVISION_BYTES)
         }
@@ -171,7 +199,7 @@ class SavePlanTest {
         TestOpenings.opened(input, folder, OWNER).use { document ->
             val encrypted = WrittenSize.ofFullSave(document.document.document, encrypts = true) {}
             val clear = WrittenSize.ofFullSave(document.document.document, encrypts = false) {}
-            val counted = SavePlan.outputBytes(document, SaveMode.FULL, input.length(), REVISION_BYTES, checkpoint = {})
+            val counted = SavePlan.outputBytes(document, SaveMode.FULL, input.length(), ADDING, checkpoint = {})
 
             assertThat(encrypted).isNotEqualTo(clear)
             assertThat(counted).isEqualTo(encrypted + REVISION_BYTES)
@@ -190,7 +218,8 @@ class SavePlanTest {
 
         (opening as Opening.Opened).document.use { document ->
             assertThrows<DiskFullException> {
-                SavePlan.save(document, Verdict.Allowed(SaveMode.FULL, PlanTerms()), ::swallowALackOfRoom, ByteArrayOutputStream()) {}
+                val allowed = Verdict.Allowed(SaveMode.FULL, PlanTerms())
+                SavePlan.save(document, allowed, Edit(ADDING, ::swallowALackOfRoom), ByteArrayOutputStream()) {}
             }
         }
     }
@@ -212,9 +241,14 @@ class SavePlanTest {
         password: String? = null,
     ): ByteArray = TestOpenings.opened(input, folder, password).use { document ->
         ByteArrayOutputStream().also { output ->
-            SavePlan.save(document, Verdict.Allowed(mode, terms), ::rotateFirstPage, output, checkpoint = {})
+            val revision = firstPageRotation(document)
+            SavePlan.save(document, Verdict.Allowed(mode, terms), Edit(revision, ::rotateFirstPage), output, checkpoint = {})
         }.toByteArray()
     }
+
+    /** Ce qu'annonce [rotateFirstPage] : la première page, et ce que `/Rotate` y ajoute. */
+    private fun firstPageRotation(document: OpenedDocument) =
+        Revision(listOf(document.document.getPage(0).cosObject), ROTATE_BYTES)
 
     private fun rotateFirstPage(document: PDDocument) {
         document.getPage(0).rotation = QUARTER
@@ -267,8 +301,14 @@ class SavePlanTest {
         const val RC4_128_BITS = 128
         const val AES_256_REVISION = 6
 
-        /** Ce que l'outil annonce écrire dans sa révision (`DocumentTool.revisionBytes`). */
+        /** Ce que l'outil annonce ajouter au document ([Revision.addedBytes]). */
         const val REVISION_BYTES = 4_096L
+
+        /** Une modification qui n'annonce aucun objet changé, et ajoute [REVISION_BYTES]. */
+        val ADDING = Revision(emptyList(), REVISION_BYTES)
+
+        /** Ce que `/Rotate 90` ajoute à une page, et sa marge. */
+        const val ROTATE_BYTES = 32L
 
         /** Seize pages de PdfBox : un document de deux pages vides n'en demande aucune. */
         const val CEILING_BYTES = 64L * 1024

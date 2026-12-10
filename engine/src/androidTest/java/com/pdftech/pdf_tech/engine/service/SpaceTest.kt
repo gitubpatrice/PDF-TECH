@@ -36,7 +36,7 @@ internal class SpaceTest : FrontierHarness() {
 
         val missing = missingBytes(plan(Probe.HUGE_REVISION.request(workspace)))
 
-        assertThat(missing).isAtLeast(Probe.HUGE_REVISION.revisionBytes - context.noBackupFilesDir.totalSpace)
+        assertThat(missing).isAtLeast(Probe.HUGE_REVISION.addedBytes - context.noBackupFilesDir.totalSpace)
         assertThat(ranIn(workspace)).isFalse()
         assertThat(outputsIn(workspace)).isEmpty()
     }
