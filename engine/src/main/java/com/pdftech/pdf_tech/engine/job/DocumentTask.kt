@@ -38,8 +38,15 @@ internal interface ModifyScope {
  * Un outil qui modifie un document : il reçoit le document ouvert et jugé, et le modifie (D-057). La tâche l'enregistre
  * ensuite selon le mode que la garde a choisi (D-049, D-056).
  */
-internal fun interface DocumentTool {
+internal interface DocumentTool {
     fun modify(document: PDDocument, scope: ModifyScope)
+
+    /**
+     * Ce qu'écrira au plus, en octets, la révision de cet outil sur [document], table des références comprise : l'outil
+     * sait ce qu'il change (Pivoter : un dictionnaire par page). La tâche en tire la place qu'il faut pour la sortie
+     * (R-20).
+     */
+    fun revisionBytes(document: PDDocument): Long
 }
 
 /**
@@ -69,6 +76,11 @@ internal data class JudgedPlan(val terms: PlanTerms, val fingerprint: InputFinge
  *
  * Les refus de l'ouverture (`PasswordRequired`…) sont des refus ; une entrée qui ne se lit pas, l'échec
  * `InputUnavailable(READ_FAILED)` (§7).
+ *
+ * La place se mesure deux fois (R-20) : avant la copie, qui ne se fait que si l'entrée tient, sa place réservée ; puis,
+ * document jugé, contre la sortie estimée, à `check` après les refus de la garde, à `run` juste avant d'écrire, où elle
+ * se libère (caches des autres applis). Les deux disent `NotEnoughSpace`. Un disque qui se remplit malgré tout en cours
+ * de route est l'échec `StorageFull` (§7).
  */
 internal class DocumentTask(private val work: DocumentWork, private val scope: JobScope) {
     private val modifyScope = object : ModifyScope {
@@ -79,8 +91,12 @@ internal class DocumentTask(private val work: DocumentWork, private val scope: J
 
     /** Les termes du plan et l'empreinte de l'entrée jugée ; aucune sortie. */
     fun check(): Outcome<JudgedPlan> = readingInput {
-        val copy = freshCopy()
-        judged(copy) { _, allowed -> Outcome.Done(JudgedPlan(allowed.terms, copy.fingerprint)) }
+        withCopy(freshCopy()) { copy ->
+            judged(copy) { document, allowed ->
+                val missing = scope.workspace.missingBytes(outputBytes(document, allowed, copy))
+                notEnoughSpace(missing) ?: Outcome.Done(JudgedPlan(allowed.terms, copy.fingerprint))
+            }
+        }
     }
 
     /**
@@ -92,14 +108,17 @@ internal class DocumentTask(private val work: DocumentWork, private val scope: J
         readingInput {
             // Une sortie restée d'un essai précédent du même plan ne fait pas échouer celui-ci.
             scope.workspace.clearOutputs()
-            val copy = InputCopy.reopen(scope.workspace, fingerprint, scope::checkpoint) ?: freshCopy()
-            judged(copy) { document, allowed ->
-                val missing = allowed.terms.consequences - consented
-                when {
-                    copy.fingerprint != fingerprint || allowed.terms != seen ->
-                        Outcome.Refused(listOf(Refusal.PlanChanged))
-                    missing.isNotEmpty() -> Outcome.Refused(listOf(Refusal.NeedsConsent(missing)))
-                    else -> Outcome.Done(save(document, allowed))
+            val kept = InputCopy.reopen(scope.workspace, fingerprint, scope::checkpoint)
+            withCopy(kept?.let(Copying::Copied) ?: freshCopy()) { copy ->
+                judged(copy) { document, allowed ->
+                    val missing = allowed.terms.consequences - consented
+                    when {
+                        copy.fingerprint != fingerprint || allowed.terms != seen ->
+                            Outcome.Refused(listOf(Refusal.PlanChanged))
+                        missing.isNotEmpty() -> Outcome.Refused(listOf(Refusal.NeedsConsent(missing)))
+                        else -> notEnoughSpace(scope.workspace.makeRoom(outputBytes(document, allowed, copy)))
+                            ?: Outcome.Done(save(document, allowed))
+                    }
                 }
             }
         }
@@ -108,10 +127,29 @@ internal class DocumentTask(private val work: DocumentWork, private val scope: J
      * La copie de l'entrée, faite à cet instant. L'espace de travail d'abord : sans lui, l'appli n'a pas à ouvrir le
      * fichier, peut-être à le télécharger. Le descripteur de l'entrée est fermé dès la copie faite.
      */
-    private fun freshCopy(): CopiedInput {
+    private fun freshCopy(): Copying {
         val workspace = scope.workspace
         return scope.openInput(work.request.input).use { input -> InputCopy.copy(input, workspace, scope::checkpoint) }
     }
+
+    /** [then] sur la copie ; si la place manque pour la faire, ce refus seul : rien n'a été lu (D-057). */
+    private inline fun <T> withCopy(copying: Copying, then: (CopiedInput) -> Outcome<T>): Outcome<T> = when (copying) {
+        is Copying.NoRoom -> Outcome.Refused(listOf(Refusal.NotEnoughSpace(copying.missingBytes)))
+        is Copying.Copied -> then(copying.input)
+    }
+
+    /**
+     * Ce qu'écrira au plus l'enregistrement de [opened] (R-20). Il se mesure document ouvert : la copie et le débordement
+     * de PdfBox occupent déjà leur place, à `check` comme à `run`, qui refait la même ouverture.
+     */
+    private fun outputBytes(opened: OpenedDocument, allowed: Verdict.Allowed, copy: CopiedInput): Long {
+        val revision = work.tool.revisionBytes(opened.document)
+        return SavePlan.outputBytes(opened, allowed.mode, copy.fingerprint.size, revision, scope::checkpoint)
+    }
+
+    /** `NotEnoughSpace` s'il manque [missingBytes] octets ; nul s'il n'en manque aucun. */
+    private fun notEnoughSpace(missingBytes: Long): Outcome.Refused? =
+        if (missingBytes > 0) Outcome.Refused(listOf(Refusal.NotEnoughSpace(missingBytes))) else null
 
     /**
      * Ouvre [copy] avec le mot de passe de la demande (R-14), le juge, et, s'il n'est pas refusé, le donne à [then] ;

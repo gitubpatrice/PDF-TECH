@@ -90,9 +90,9 @@ internal class DocumentStageTest : FrontierHarness() {
     }
 
     /**
-     * La copie perdue (Android élague les caches), `run` recopie le fichier tel qu'il est, et le rejuge. Refusé, il dit
-     * ses motifs ; autre que celui du plan, même jugé pareil, le plan a changé, avant tout accord manquant ; et l'outil
-     * ne tourne pas. Le fichier redevenu celui du plan s'exécute.
+     * La copie perdue (espace recréé, copie interrompue), `run` recopie le fichier tel qu'il est, et le rejuge. Refusé,
+     * il dit ses motifs ; autre que celui du plan, même jugé pareil, le plan a changé, avant tout accord manquant ; et
+     * l'outil ne tourne pas. Le fichier redevenu celui du plan s'exécute.
      */
     @Test
     fun aDocumentWhoseCopyIsLostIsCopiedAgainAndJudgedAgain() {
@@ -292,7 +292,7 @@ internal class DocumentStageTest : FrontierHarness() {
     /** Un fichier de l'appli, qui commence par [bytes], et que le test change entre les étapes. */
     private fun changing(bytes: ByteArray) = File(context.cacheDir, "changeant.pdf").apply { writeBytes(bytes) }
 
-    /** La copie de `check` perdue, comme Android peut élaguer un cache. */
+    /** La copie de `check` perdue, comme si l'appli avait recréé l'espace. */
     private fun loseTheCopyIn(workspace: WorkspaceRef) = check(copyIn(workspace).delete()) { "copie absente" }
 
     private companion object {

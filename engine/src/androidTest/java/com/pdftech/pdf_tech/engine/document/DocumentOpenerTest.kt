@@ -6,8 +6,12 @@ import com.google.common.truth.Truth.assertWithMessage
 import com.pdftech.pdf_tech.engine.contract.Password
 import com.pdftech.pdf_tech.engine.contract.Refusal
 import com.pdftech.pdf_tech.engine.job.JobCancelledException
+import com.pdftech.pdf_tech.engine.write.Ballast
+import com.pdftech.pdf_tech.engine.write.onEmulator
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
+import org.junit.After
 import org.junit.Assert.assertThrows
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 import java.io.File
@@ -30,11 +34,22 @@ class DocumentOpenerTest {
     /** Des fichiers de travail existent à cet instant : une vérification de leur ménage n'est pas vide. */
     private val scratchInUse: Boolean get() = scratch.list()!!.isNotEmpty()
 
+    /** Les fichiers que les tests changent ou remplissent, hors du cache. */
+    private val owned = File(context.noBackupFilesDir, "document-opener")
+
     @Before
     fun setUp() {
         PDFBoxResourceLoader.init(context)
         scratch.deleteRecursively()
         scratch.mkdirs()
+        owned.deleteRecursively()
+        owned.mkdirs()
+    }
+
+    /** Le disque rendu, quoi qu'il soit arrivé au test. */
+    @After
+    fun tearDown() {
+        owned.deleteRecursively()
     }
 
     @Test
@@ -277,7 +292,98 @@ class DocumentOpenerTest {
         assertThat(scratch.list()).isEmpty()
     }
 
+    /**
+     * Le disque se remplit pendant l'analyse, PdfBox débordant dans ses fichiers de travail : l'erreur de son écriture
+     * sort telle quelle, reconnue à son `errno` sans le filet, jamais un refus du document ; tout est fermé.
+     */
+    @Test
+    fun aDiskThatFillsDuringTheAnalysisLetsTheWriteErrorOutNeverARefusal() {
+        assumeTrue("disque rempli sur un émulateur seulement", onEmulator())
+        val channel = channel("long-250p.pdf")
+        var filled = false
+
+        val thrown = Ballast(context).use { ballast ->
+            assertThrows(IOException::class.java) {
+                DocumentOpener.open(channel, null, onDisk) {
+                    if (!filled && scratchInUse) {
+                        ballast.fill()
+                        filled = true
+                    }
+                }
+            }
+        }
+
+        assertThat(filled).isTrue()
+        assertThat(thrown.meansDiskFull()).isTrue()
+        assertThat(thrown).isNotInstanceOf(DiskFullException::class.java)
+        assertThat(channel.isOpen).isFalse()
+        assertThat(scratch.list()).isEmpty()
+    }
+
+    /**
+     * Le filet : sur un disque plein, un fichier que PdfBox ne lit pas sans qu'aucune écriture ait échoué (ce n'est pas
+     * un PDF) n'est pas refusé comme illisible. L'erreur sort, disque plein : un échec qui se relance, plutôt qu'un
+     * refus peut-être faux.
+     */
+    @Test
+    fun onAFullDiskAFileThatDoesNotParseIsNotRefusedAsUnreadable() {
+        assumeTrue("disque rempli sur un émulateur seulement", onEmulator())
+        val channel = channelOf(ascii("ceci n'est pas un PDF"))
+
+        Ballast(context).use { ballast ->
+            ballast.fill()
+            assertThrows(DiskFullException::class.java) { DocumentOpener.open(channel, null, onDisk) {} }
+        }
+
+        assertThat(channel.isOpen).isFalse()
+    }
+
+    /** Le filet, sur les faits : lus d'un fichier raccourci sur un disque plein, ils ne font pas refuser le document. */
+    @Test
+    fun onAFullDiskFactsThatDoNotReadDoNotRefuseTheDocument() {
+        assumeTrue("disque rempli sur un émulateur seulement", onEmulator())
+        val file = copyOf("texte-latin.pdf")
+        val channel = RandomAccessFile(file, "r").channel
+        var shortened = false
+
+        Ballast(context).use { ballast ->
+            val shortenAndFill = {
+                if (!shortened && Throwable().stackTrace.any { it.className == ChannelBytes::class.java.name }) {
+                    RandomAccessFile(file, "rw").use { it.setLength(SHORTENED_LENGTH) }
+                    ballast.fill()
+                    shortened = true
+                }
+            }
+            assertThrows(DiskFullException::class.java) { DocumentOpener.open(channel, null, onDisk, shortenAndFill) }
+        }
+
+        assertThat(shortened).isTrue()
+        assertThat(channel.isOpen).isFalse()
+        assertThat(scratch.list()).isEmpty()
+    }
+
+    /** Sur un disque plein, un descripteur qui échoue reste une entrée qui ne se lit pas : le filet ne la couvre pas. */
+    @Test
+    fun onAFullDiskADescriptorThatFailsIsStillAnInputFailure() {
+        assumeTrue("disque rempli sur un émulateur seulement", onEmulator())
+        val channel = channel("texte-latin.pdf")
+
+        Ballast(context).use { ballast ->
+            ballast.fill()
+            assertThrows(InputReadException::class.java) { DocumentOpener.open(channel, null, onDisk) { channel.close() } }
+        }
+    }
+
     private fun channel(name: String): FileChannel = RandomAccessFile(Corpus.file(name), "r").channel
+
+    /** Un fichier de [bytes], hors du cache, que [setUp] retire au test suivant. */
+    private fun channelOf(bytes: ByteArray): FileChannel =
+        RandomAccessFile(File(owned, "fichier").apply { writeBytes(bytes) }, "r").channel
+
+    /** Une copie de [name] que le test peut changer, hors du cache. */
+    private fun copyOf(name: String): File = File(owned, name).apply { writeBytes(Corpus.file(name).readBytes()) }
+
+    private fun ascii(text: String) = text.toByteArray(Charsets.US_ASCII)
 
     private fun open(
         name: String,

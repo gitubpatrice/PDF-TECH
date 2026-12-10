@@ -1,17 +1,20 @@
 package com.pdftech.pdf_tech.engine.write
 
+import android.content.Context
 import com.pdftech.pdf_tech.engine.contract.OutputFile
 import com.pdftech.pdf_tech.engine.contract.WorkspaceRef
 import com.pdftech.pdf_tech.engine.document.PdfMemory
 import java.io.File
+import java.io.FileDescriptor
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.LinkOption
 
 /**
- * L'espace de travail d'une demande (R-17, docs/03-ARCHITECTURE.md §5 et §6) : un dossier de `cache/work/`, le seul
- * endroit où le moteur écrit. `check` et `run` d'un même plan partagent celui de leur demande. L'appli le crée avant
- * la demande et le supprime après (R-21) : absent, c'est une erreur de programmation, et le moteur ne le crée jamais.
+ * L'espace de travail d'une demande (R-17, docs/03-ARCHITECTURE.md §5 et §6) : un dossier de `work/`
+ * ([Workspaces.rootIn]), le seul endroit où le moteur écrit. `check` et `run` d'un même plan partagent celui de leur
+ * demande. L'appli le crée avant la demande et le supprime après (R-21) : absent, c'est une erreur de programmation, et
+ * le moteur ne le crée jamais.
  * Il y crée `scratch/`, le dossier d'appoint de PdfBox, qu'il vide au début et à la fin de chaque étape, quelle qu'en
  * soit l'issue, `input/`, où `check` copie l'entrée jugée, et `out/`, où il écrit ses sorties (D-057).
  *
@@ -21,6 +24,7 @@ import java.nio.file.LinkOption
 internal class Workspace(
     /** Le dossier de l'espace : l'appli y dépose les gros paramètres d'une demande (§3). */
     val directory: File,
+    private val space: DiskSpace,
     mainMemoryBytes: Long,
 ) {
     private val scratch = File(directory, SCRATCH)
@@ -43,6 +47,45 @@ internal class Workspace(
      */
     fun clearScratch() {
         scratch.listFiles()?.forEach(::deleteTree)
+    }
+
+    /**
+     * Les octets qui manquent pour écrire [bytes] octets de plus dans l'espace, zéro s'ils tiennent (R-20) : une mesure,
+     * rien n'est libéré. Ce qu'occupent déjà la copie et le débordement de PdfBox est compté.
+     *
+     * @throws IOException le disque ne se lit pas.
+     */
+    fun missingBytes(bytes: Long): Long = (bytes - space.allocatableBytes(directory)).coerceAtLeast(0)
+
+    /**
+     * Rend libres [bytes] octets pour une écriture à venir dans l'espace ([DiskSpace.free]) : ce qui manque, zéro si
+     * c'est fait.
+     *
+     * @throws IOException le disque ne se lit pas, ou Android refuse alors que la place y est.
+     */
+    fun makeRoom(bytes: Long): Long = granted(bytes) { space.free(directory, bytes) }
+
+    /**
+     * Réserve [bytes] octets au fichier [file] de l'espace, dont c'est désormais la taille ([DiskSpace.reserve]) : ce
+     * qui manque, zéro si c'est fait.
+     *
+     * @throws IOException le disque ne se lit pas, ou le fichier ne se réserve pas alors que la place y est.
+     */
+    fun reserve(file: FileDescriptor, bytes: Long): Long = granted(bytes) { space.reserve(file, bytes) }
+
+    /**
+     * [grant] si [bytes] octets tiennent ; ce qui manque sinon, ou si Android en a jugé autrement depuis la mesure.
+     * Un refus alors que la place y est n'est pas un manque de place : son erreur sort.
+     */
+    private inline fun granted(bytes: Long, grant: () -> Unit): Long {
+        val missing = missingBytes(bytes)
+        if (missing > 0) return missing
+        return try {
+            grant()
+            0
+        } catch (refused: IOException) {
+            missingBytes(bytes).takeIf { it > 0 } ?: throw refused
+        }
     }
 
     /**
@@ -103,15 +146,25 @@ internal class Workspace(
 }
 
 /**
- * Les espaces de travail des demandes : sous [root], où l'appli les crée, avec, pour chaque document ouvert,
- * [mainMemoryBytes] en mémoire avant de déborder dans `scratch/` (R-14).
+ * Les espaces de travail des demandes : sous [root], où l'appli les crée, sur un disque dont [space] dit la place, avec,
+ * pour chaque document ouvert, [mainMemoryBytes] en mémoire avant de déborder dans `scratch/` (R-14).
  */
-internal class Workspaces(private val root: File, private val mainMemoryBytes: Long = PdfMemory.MAIN_MEMORY_BYTES) {
+internal class Workspaces(
+    private val root: File,
+    private val space: DiskSpace,
+    private val mainMemoryBytes: Long = PdfMemory.MAIN_MEMORY_BYTES,
+) {
     /** L'espace [ref] : voir [Workspace] pour ce qui le refuse. */
-    fun resolve(ref: WorkspaceRef): Workspace = Workspace(File(root, ref.name), mainMemoryBytes)
+    fun resolve(ref: WorkspaceRef): Workspace = Workspace(File(root, ref.name), space, mainMemoryBytes)
 
     companion object {
-        /** Le dossier des espaces de travail, dans le cache de l'appli, que partagent ses processus (§6). */
-        fun rootIn(cacheDir: File): File = File(cacheDir, "work")
+        /**
+         * Le dossier des espaces de travail de l'appli [context], que partagent ses processus (§6) : dans
+         * `noBackupFilesDir`, hors du cache (D-058). Android vide les caches quand la place manque, et à chaque
+         * demande de place d'une appli, la nôtre comprise, en commençant par celles qui dépassent leur quota : il
+         * effacerait la copie, les paramètres ou la sortie d'une tâche en cours, et compterait comme place à libérer
+         * ce qu'elle occupe (R-20). L'appli purge elle-même les espaces (R-21).
+         */
+        fun rootIn(context: Context): File = File(context.noBackupFilesDir, "work")
     }
 }

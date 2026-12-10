@@ -8,22 +8,26 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
+import java.io.FileDescriptor
 import java.io.IOException
 import java.nio.file.Files
 
 /** L'espace de travail d'une demande (R-17, R-21) : l'appli le crée, le moteur y tient son `scratch/`. */
 class WorkspaceTest {
+    /** Ce qu'est `noBackupFilesDir` sous Android. */
     @TempDir
-    lateinit var cache: File
+    lateinit var files: File
 
+    private val root by lazy { File(files, "work") }
     private val ref = WorkspaceRef("demande")
-    private val workspaces by lazy { Workspaces(Workspaces.rootIn(cache)) }
-    private val directory by lazy { File(Workspaces.rootIn(cache), ref.name) }
+    private val disk = FakeDisk()
+    private val workspaces by lazy { Workspaces(root, disk) }
+    private val directory by lazy { File(root, ref.name) }
     private val scratch by lazy { File(directory, Workspace.SCRATCH) }
     private val outputs by lazy { File(directory, Workspace.OUT) }
 
     /** Un dossier hors de l'espace, et un fichier à garder. */
-    private val outside by lazy { File(cache, "dehors").apply { mkdirs() } }
+    private val outside by lazy { File(files, "dehors").apply { mkdirs() } }
     private val kept by lazy { File(outside, "precieux").apply { writeText("à garder") } }
 
     @Test
@@ -164,6 +168,86 @@ class WorkspaceTest {
         assertThat(kept.exists()).isTrue()
 
         assertThrows<IOException> { workspace.inputDirectory() }
+    }
+
+    @Test
+    fun `the room missing is measured, and nothing is freed by the measure`() {
+        directory.mkdirs()
+        val workspace = workspaces.resolve(ref)
+        disk.allocatable = 1_000
+
+        assertThat(workspace.missingBytes(1_500)).isEqualTo(500)
+        assertThat(workspace.missingBytes(1_000)).isEqualTo(0)
+        assertThat(workspace.missingBytes(10)).isEqualTo(0)
+        assertThat(disk.granted).isEmpty()
+    }
+
+    @Test
+    fun `room is asked of Android only when it is there, and only a reserve keeps it`() {
+        directory.mkdirs()
+        val workspace = workspaces.resolve(ref)
+        disk.allocatable = 1_000
+
+        assertThat(workspace.makeRoom(1_200)).isEqualTo(200)
+        assertThat(workspace.reserve(FileDescriptor(), 1_200)).isEqualTo(200)
+        assertThat(disk.granted).isEmpty()
+
+        assertThat(workspace.makeRoom(800)).isEqualTo(0)
+        assertThat(workspace.reserve(FileDescriptor(), 800)).isEqualTo(0)
+        assertThat(disk.granted).containsExactly("free 800", "reserve 800").inOrder()
+        assertThat(disk.allocatable).isEqualTo(200)
+    }
+
+    @Test
+    fun `room taken by another between the measure and the grant is room missing`() {
+        directory.mkdirs()
+        val workspace = workspaces.resolve(ref)
+        disk.allocatable = 1_000
+
+        disk.takenBeforeGrant = 600
+        assertThat(workspace.makeRoom(800)).isEqualTo(400)
+        disk.takenBeforeGrant = 100
+        assertThat(workspace.reserve(FileDescriptor(), 400)).isEqualTo(100)
+        assertThat(disk.granted).isEmpty()
+    }
+
+    @Test
+    fun `a grant refused while the room is there is an error, not room missing`() {
+        directory.mkdirs()
+        val workspace = workspaces.resolve(ref)
+        disk.allocatable = 1_000
+        val refused = IOException("fallocate refusé")
+        disk.refusal = refused
+
+        assertThat(assertThrows<IOException> { workspace.makeRoom(800) }).isSameInstanceAs(refused)
+        assertThat(assertThrows<IOException> { workspace.reserve(FileDescriptor(), 800) }).isSameInstanceAs(refused)
+    }
+
+    /**
+     * Un disque d'essai, qui fait d'une demande ce qu'Android en fait : il accorde ce qui tient, sinon il lève ; ou il
+     * lève [refusal], quoi qu'il en soit. Une autre appli peut lui prendre [takenBeforeGrant] octets entre la mesure et
+     * la demande.
+     */
+    private class FakeDisk : DiskSpace {
+        var allocatable = Long.MAX_VALUE / 2
+        var takenBeforeGrant = 0L
+        var refusal: IOException? = null
+        val granted = mutableListOf<String>()
+
+        override fun allocatableBytes(directory: File): Long = allocatable
+
+        override fun free(directory: File, bytes: Long) = grant("free", bytes, keeps = false)
+
+        override fun reserve(file: FileDescriptor, bytes: Long) = grant("reserve", bytes, keeps = true)
+
+        private fun grant(what: String, bytes: Long, keeps: Boolean) {
+            allocatable -= takenBeforeGrant
+            takenBeforeGrant = 0
+            refusal?.let { throw it }
+            if (bytes > allocatable) throw IOException("place insuffisante")
+            if (keeps) allocatable -= bytes
+            granted += "$what $bytes"
+        }
     }
 
     private companion object {

@@ -25,6 +25,14 @@ import java.security.MessageDigest
  */
 internal class CopiedInput(val fingerprint: InputFingerprint, val channel: FileChannel)
 
+/** Ce que donne la copie de l'entrée : la copie, ou la place qui manque pour la faire. */
+internal sealed interface Copying {
+    class Copied(val input: CopiedInput) : Copying
+
+    /** Il manque [missingBytes] octets pour la copie (R-20) : rien n'a été lu, rien n'est écrit. */
+    data class NoRoom(val missingBytes: Long) : Copying
+}
+
 /**
  * La copie de l'entrée d'une demande sur un document, dans `input/` de son espace de travail (D-057,
  * docs/03-ARCHITECTURE.md §6). `check` la fait ([copy]), et n'ouvre, ne juge et n'écrit qu'à partir d'elle ; `run` la
@@ -38,11 +46,14 @@ internal class CopiedInput(val fingerprint: InputFingerprint, val channel: FileC
  *   (`IoBridge`).
  *
  * Un fichier ordinaire se lit par `pread` depuis l'octet 0, jamais à la position du descripteur, qu'un double
- * partage. Une copie qui n'a pas la taille du fichier (changé pendant la lecture) est une entrée qui ne se lit pas.
+ * partage. Sa place se réserve d'abord ([DiskSpace][com.pdftech.pdf_tech.engine.write.DiskSpace]) : s'il ne tient pas,
+ * rien ne s'écrit, et la tâche le refuse ([Copying.NoRoom]). Une copie qui n'a pas la taille du fichier (changé pendant
+ * la lecture) est une entrée qui ne se lit pas.
  * Un tube ou une socket (un fournisseur qui n'a pas de fichier à donner) se lit en séquence, par `poll` à délai
  * court : un `read` bloqué n'atteindrait aucun `checkpoint`, et l'annulation finirait par arrêter `:pdf`. À la fin, le
  * fournisseur dit s'il a échoué (`checkError`) : sans cela, la copie serait tronquée, et PdfBox la réparerait sans
- * avis. Un tube simple ne le dit pas : ce cas-là reste au mieux.
+ * avis. Un tube simple ne le dit pas : ce cas-là reste au mieux. Sa taille n'étant pas connue, sa place ne se réserve
+ * pas : un disque qui se remplit pendant sa copie est l'échec `StorageFull` (l'`errno` de l'écriture, §7).
  *
  * Un descripteur mandataire (`StorageManager.openProxyFileDescriptor`, API 26 : un fournisseur en ligne qui télécharge
  * pendant qu'on lit) se présente comme un fichier ordinaire, et rien ne l'en distingue : son `pread` attend le
@@ -60,13 +71,14 @@ internal object InputCopy {
     const val PART_NAME = ".$NAME${Workspace.PART}"
 
     /**
-     * Copie [source] dans `input/` de [workspace], en remplaçant une copie antérieure, et en calcule l'empreinte.
-     * [source] reste à l'appelant. [checkpoint] est appelé à chaque morceau, et pendant l'attente d'un tube.
+     * Copie [source] dans `input/` de [workspace], en remplaçant une copie antérieure, et en calcule l'empreinte ; ou
+     * dit la place qui manque pour la faire. [source] reste à l'appelant. [checkpoint] est appelé à chaque morceau, et
+     * pendant l'attente d'un tube.
      *
      * @throws InputReadException [source] ne s'est pas lu en entier.
      * @throws IOException la copie ne s'écrit pas.
      */
-    fun copy(source: ParcelFileDescriptor, workspace: Workspace, checkpoint: () -> Unit): CopiedInput {
+    fun copy(source: ParcelFileDescriptor, workspace: Workspace, checkpoint: () -> Unit): Copying {
         val directory = workspace.inputDirectory()
         val copy = File(directory, NAME)
         val part = File(directory, PART_NAME)
@@ -76,9 +88,12 @@ internal object InputCopy {
         var copied: CopiedInput? = null
         try {
             file.setLength(0)
-            val fingerprint = Transfer(source, file, checkpoint).copy()
+            val transfer = Transfer(source, file, checkpoint)
+            val missing = transfer.reserve(workspace)
+            if (missing > 0) return Copying.NoRoom(missing)
+            val fingerprint = transfer.copy()
             if (!part.renameTo(copy)) throw IOException("copie de l'entrée impossible à nommer")
-            return CopiedInput(fingerprint, file.channel).also { copied = it }
+            return Copying.Copied(CopiedInput(fingerprint, file.channel).also { copied = it })
         } finally {
             if (copied == null) {
                 file.close()
@@ -88,9 +103,9 @@ internal object InputCopy {
     }
 
     /**
-     * La copie de `input/` de [workspace], si elle a l'empreinte [expected] ; nul si elle manque (caches élagués par
-     * Android), ne se lit pas, ou en a une autre (un `check` plus récent l'a remplacée). L'appelant recopie alors
-     * l'entrée.
+     * La copie de `input/` de [workspace], si elle a l'empreinte [expected] ; nul si elle manque (l'appli a recréé
+     * l'espace, ou une mort de `:pdf` a interrompu la copie), ne se lit pas, ou en a une autre (un `check` plus récent
+     * l'a remplacée). L'appelant recopie alors l'entrée.
      */
     fun reopen(workspace: Workspace, expected: InputFingerprint, checkpoint: () -> Unit): CopiedInput? {
         val file = openRegular(File(workspace.inputDirectory(), NAME)) ?: return null
@@ -139,6 +154,8 @@ internal object InputCopy {
         private val checkpoint: () -> Unit,
     ) {
         private val descriptor: FileDescriptor = source.fileDescriptor
+        private val status = reading { Os.fstat(descriptor) }
+        private val regular = OsConstants.S_ISREG(status.st_mode)
         private val digest = MessageDigest.getInstance(SHA_256)
         private val buffer = ByteArray(CHUNK_BYTES)
         private var size = 0L
@@ -151,9 +168,16 @@ internal object InputCopy {
             },
         )
 
+        /**
+         * Réserve dans [workspace] la place d'un fichier ordinaire, sa taille étant connue : rend les octets qui
+         * manquent, zéro s'il tient. Un tube ne se réserve pas, ni un fichier vide (rien à réserver, et `fallocate`
+         * refuse une longueur nulle).
+         */
+        fun reserve(workspace: Workspace): Long =
+            if (regular && status.st_size > 0) workspace.reserve(target.fd, status.st_size) else 0
+
         fun copy(): InputFingerprint {
-            val status = reading { Os.fstat(descriptor) }
-            if (OsConstants.S_ISREG(status.st_mode)) {
+            if (regular) {
                 copyAll { reading { Os.pread(descriptor, buffer, 0, buffer.size, size) } }
                 if (size != status.st_size) throw InputReadException(IOException("taille changée pendant la copie"))
             } else {

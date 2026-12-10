@@ -13,7 +13,10 @@ Suites :
     qui a ouvert un document chiffré, et ce qui se rechiffre (D-057 ; `EncryptionFactsTest`, `ReencryptionTest`) ;
   - `garde` : la garde des outils qui modifient un document (D-049, D-056 ; `Guard`, `GuardOracleTest`, `GuardTest`) ;
   - `ecriture` : les écrivains recopiés du prototype, l'enregistrement selon la garde et les sorties de l'espace
-    (D-057 ; `ChangeTracker`, `FullWriter`, `IncrementalWriter`, `SavePlan`, `Workspace`, `PendingOutput`).
+    (D-057 ; `ChangeTracker`, `FullWriter`, `IncrementalWriter`, `SavePlan`, `Workspace`, `PendingOutput`) ;
+  - `place` : la place sur le téléphone (R-20, D-057 partie B ; `NotEnoughSpace` avant la copie et avant la sortie,
+    l'estimation de la sortie, `StorageFull` reconnu à l'`errno` et son filet ; `SpaceTest`, `DiskFullTest`). Ses
+    tests instrumentés lestent ou remplissent le disque : l'émulateur seulement, comme tout le banc.
 
 Une garde contre une course que l'émulateur ne montre pas (le système y traite une mort avant que le client la
 voie) porte où elle a été vue échouer : le banc la nomme sans la jouer, son témoin passe ici comme les autres, et
@@ -34,6 +37,9 @@ tests : pour rejouer un sabotage après une correction, sans refaire la suite.
 Un test instrumenté échoue quand l'un de ses cas finit en échec (`INSTRUMENTATION_STATUS_CODE: -2`), même si le
 résumé manque : une pile très profonde (un `StackOverflowError`) peut dépasser ce que l'instrumentation rapporte, et
 le « FAILURES!!! » final se perd.
+
+Avant toute compilation, le banc vérifie que chaque sabotage choisi se joue encore (son texte d'origine une seule fois
+dans le code, son test présent) ; sinon il s'arrête sans rien jouer.
 
 Code de sortie 0 quand chaque sabotage est vu et chaque témoin vert, 1 sinon, 2 sur un usage fautif.
 """
@@ -81,6 +87,9 @@ TESTS = {
     "SavePlanTest": ("write.SavePlanTest", JVM),
     "ReencryptionTest": ("document.ReencryptionTest", JVM),
     "EncryptionFactsTest": ("document.EncryptionFactsTest", JVM),
+    "SpaceTest": ("service.SpaceTest", INSTRUMENTED),
+    "DiskFullTest": ("document.DiskFullTest", INSTRUMENTED),
+    "RefusalTest": ("contract.RefusalTest", JVM),
 }
 
 
@@ -203,7 +212,8 @@ FRONTIER = [Sabotage(*entry) for entry in [
      "",
      "aJobLaunchedAfterCloseIsAProgrammingError"),
     ("attrape-tout retiré", "service/ToolLane.kt",
-     "    } catch (expected: Exception) {" + NL + "        JobEnd.Failed(Failure.Internal)" + NL + "    }",
+     "    } catch (failure: Exception) {" + NL
+     + "        JobEnd.Failed(if (failure.meansDiskFull()) Failure.StorageFull else Failure.Internal)" + NL + "    }",
      "    }",
      "aToolThatThrowsFailsTheJobAndTheEngineLivesOn"),
     ("refus d'exécution changé en échec", "client/Wire.kt",
@@ -235,9 +245,8 @@ FRONTIER = [Sabotage(*entry) for entry in [
      + "            }",
      "DocumentStageTest#aPlanCrossesWithItsTermsAndWritesOnlyTheCopyOfItsInput"),
     ("le plan exécute l'outil", "job/DocumentTask.kt",
-     "judged(copy) { _, allowed -> Outcome.Done(JudgedPlan(allowed.terms, copy.fingerprint)) }",
-     "judged(copy) { document, allowed ->"
-     " save(document, allowed).let { Outcome.Done(JudgedPlan(allowed.terms, copy.fingerprint)) } }",
+     "notEnoughSpace(missing) ?: Outcome.Done(JudgedPlan(allowed.terms, copy.fingerprint))",
+     "notEnoughSpace(missing) ?: save(document, allowed).let { Outcome.Done(JudgedPlan(allowed.terms, copy.fingerprint)) }",
      "DocumentStageTest#aPlanCrossesWithItsTermsAndWritesOnlyTheCopyOfItsInput"),
     ("refus de la garde ignoré", "job/DocumentTask.kt",
      "            is Verdict.Refused -> Outcome.Refused(verdict.reasons)",
@@ -266,11 +275,11 @@ FRONTIER = [Sabotage(*entry) for entry in [
      "DocumentStageTest#aPlanWhoseTermsAreNotTheEnginesIsRefused"),
     ("accord vérifié avant le plan", "job/DocumentTask.kt",
      "copy.fingerprint != fingerprint || allowed.terms != seen ->" + NL
-     + "                        Outcome.Refused(listOf(Refusal.PlanChanged))" + NL
-     + "                    missing.isNotEmpty() -> Outcome.Refused(listOf(Refusal.NeedsConsent(missing)))",
+     + "                            Outcome.Refused(listOf(Refusal.PlanChanged))" + NL
+     + "                        missing.isNotEmpty() -> Outcome.Refused(listOf(Refusal.NeedsConsent(missing)))",
      "missing.isNotEmpty() -> Outcome.Refused(listOf(Refusal.NeedsConsent(missing)))" + NL
-     + "                    copy.fingerprint != fingerprint || allowed.terms != seen ->" + NL
-     + "                        Outcome.Refused(listOf(Refusal.PlanChanged))",
+     + "                        copy.fingerprint != fingerprint || allowed.terms != seen ->" + NL
+     + "                            Outcome.Refused(listOf(Refusal.PlanChanged))",
      "DocumentStageTest#aPlanWhoseTermsAreNotTheEnginesIsRefused"),
     ("accord manquant ignoré", "job/DocumentTask.kt",
      "            missing.isNotEmpty() -> Outcome.Refused(listOf(Refusal.NeedsConsent(missing)))",
@@ -350,8 +359,8 @@ FRONTIER = [Sabotage(*entry) for entry in [
      "    val memory: PdfMemory = PdfMemory(directory, mainMemoryBytes)",
      "DocumentStageTest#anOpenDocumentSpillsIntoTheScratchOfItsRequest"),
     ("mémoire des espaces ignorée", "write/Workspace.kt",
-     "Workspace(File(root, ref.name), mainMemoryBytes)",
-     "Workspace(File(root, ref.name), PdfMemory.MAIN_MEMORY_BYTES)",
+     "Workspace(File(root, ref.name), space, mainMemoryBytes)",
+     "Workspace(File(root, ref.name), space, PdfMemory.MAIN_MEMORY_BYTES)",
      "DocumentStageTest#anOpenDocumentSpillsIntoTheScratchOfItsRequest"),
     # La relecture adverse de la partie D (§17) : les sens que les premiers tests ne départageaient pas.
     ("plan accepté s'il a rétréci", "job/DocumentTask.kt",
@@ -374,8 +383,8 @@ FRONTIER = [Sabotage(*entry) for entry in [
      "DocumentStageTest#eachDocumentIsWrittenInTheModeTheGuardChose"),
     # La copie de l'entrée (D-057) : `check` la fait et en prend l'empreinte ; `run` exécute cette copie-là.
     ("l'exécution relit l'entrée", "job/DocumentTask.kt",
-     "InputCopy.reopen(scope.workspace, fingerprint, scope::checkpoint) ?: freshCopy()",
-     "freshCopy()",
+     "val kept = InputCopy.reopen(scope.workspace, fingerprint, scope::checkpoint)",
+     "val kept: CopiedInput? = null",
      "DocumentStageTest#aDocumentThatChangedSinceItsPlanIsWrittenAsItWasJudged"),
     ("copie rouverte prise pour celle du plan", "job/InputCopy.kt",
      "fingerprintOf(file, checkpoint)?.takeIf { it == expected }?.let { CopiedInput(it, file.channel) }",
@@ -470,15 +479,13 @@ DOCUMENT = [Sabotage(*entry) for entry in [
      "ChannelReadsTest"),
     # Aucun fichier ne fait lever l'ouverture (R-11).
     ("fichier abîmé qui fait lever l'ouverture", "document/DocumentOpener.kt",
-     "            } catch (failure: IOException) {" + NL + "                refusalOf(",
-     "            } catch (failure: IOException) {" + NL + "                if (failure.cause == null) throw failure" + NL
+     "                diskFull(failure)" + NL + "                refusalOf(",
+     "                diskFull(failure)" + NL + "                if (failure.cause == null) throw failure" + NL
      + "                refusalOf(",
      "noDamagedFileLetsAnExceptionOut"),
     ("faits illisibles laissés sortir", "document/DocumentOpener.kt",
-     "            } catch (expected: IOException) {" + NL + "                null" + NL + "            }" + NL + "        }"
-     + NL + NL + "    /**",
-     "            } catch (expected: IOException) {" + NL + "                throw expected" + NL + "            }" + NL
-     + "        }" + NL + NL + "    /**",
+     "            diskFull(failure)" + NL + "            null" + NL,
+     "            throw failure" + NL,
      "aFileShortenedBeforeItsFactsAreReadIsRefusedAsUnreadable"),
     ("exception d'exécution d'un fichier mal formé laissée sortir", "document/DocumentOpener.kt",
      "    } catch (expected: RuntimeException) {" + NL + "        malformed" + NL + "    } catch (expected: StackOverflowError) {",
@@ -919,11 +926,119 @@ ECRITURE = [Sabotage(*entry) for entry in [
      "WorkspaceTest"),
 ]]
 
+PLACE = [Sabotage(*entry) for entry in [
+    # Ce qui ne tiendra pas est refusé d'avance (R-20) : la copie, puis la sortie, à `check` et à `run`.
+    ("copie faite sans sa place", "job/InputCopy.kt",
+     "            if (missing > 0) return Copying.NoRoom(missing)",
+     "            missing.hashCode()",
+     "aCopyThatDoesNotFitIsRefusedAloneAndNothingIsCopied"),
+    ("sortie non mesurée au plan", "job/DocumentTask.kt",
+     "                notEnoughSpace(missing) ?: Outcome.Done(JudgedPlan(allowed.terms, copy.fingerprint))",
+     "                notEnoughSpace(0 * missing) ?: Outcome.Done(JudgedPlan(allowed.terms, copy.fingerprint))",
+     "anOutputThatDoesNotFitIsRefusedByThePlanWhichWritesOnlyTheCopy"),
+    ("sortie non mesurée à l'exécution", "job/DocumentTask.kt",
+     "                        else -> notEnoughSpace(scope.workspace.makeRoom(outputBytes(document, allowed, copy)))",
+     "                        else -> notEnoughSpace(0 * scope.workspace.makeRoom(outputBytes(document, allowed, copy)))",
+     "anOutputThatNoLongerFitsAtTheRunIsRefusedBeforeTheToolRuns"),
+    ("révision de l'outil non comptée", "job/DocumentTask.kt",
+     "        return SavePlan.outputBytes(opened, allowed.mode, copy.fingerprint.size, revision, scope::checkpoint)",
+     "        return SavePlan.outputBytes(opened, allowed.mode, copy.fingerprint.size, 0 * revision, scope::checkpoint)",
+     "anOutputNoDiskCanHoldIsRefusedByThePlan"),
+    ("place mesurée sans le disque", "write/Workspace.kt",
+     "    fun missingBytes(bytes: Long): Long = (bytes - space.allocatableBytes(directory)).coerceAtLeast(0)",
+     "    fun missingBytes(bytes: Long): Long = 0 * (bytes - space.allocatableBytes(directory)).coerceAtLeast(0)",
+     "WorkspaceTest"),
+    ("place jamais demandée à Android", "write/Workspace.kt",
+     "            grant()" + NL,
+     "",
+     "WorkspaceTest"),
+    ("refus d'Android pris pour un manque de place", "write/Workspace.kt",
+     "            missingBytes(bytes).takeIf { it > 0 } ?: throw refused",
+     "            missingBytes(bytes)",
+     "WorkspaceTest"),
+    ("place prise entre-temps prise pour une erreur", "write/Workspace.kt",
+     "            missingBytes(bytes).takeIf { it > 0 } ?: throw refused",
+     "            throw refused",
+     "WorkspaceTest"),
+    ("manque de place nul accepté", "contract/Outcome.kt",
+     '            require(missingBytes > 0) { "une place manquante nulle" }',
+     "            missingBytes.hashCode()",
+     "RefusalTest"),
+    # L'estimation de la sortie (D-057) : l'entrée, la révision, les flux d'objets décodés, une marge par objet.
+    ("entrée non comptée dans la sortie", "write/SavePlan.kt",
+     "    ): Long = inputBytes + revisionBytes + when (mode) {",
+     "    ): Long = 0 * inputBytes + revisionBytes + when (mode) {",
+     "SavePlanTest"),
+    ("flux d'objets non comptés", "write/SavePlan.kt",
+     "            objectStreams.sumOf { decodedBytes(it, checkpoint) } + document.xrefTable.size * PER_OBJECT_BYTES",
+     "            0 * objectStreams.sumOf { decodedBytes(it, checkpoint) } + document.xrefTable.size * PER_OBJECT_BYTES",
+     "SavePlanTest"),
+    ("rien d'ajouté par objet", "write/SavePlan.kt",
+     "            objectStreams.sumOf { decodedBytes(it, checkpoint) } + document.xrefTable.size * PER_OBJECT_BYTES",
+     "            objectStreams.sumOf { decodedBytes(it, checkpoint) } + 0 * document.xrefTable.size * PER_OBJECT_BYTES",
+     "SavePlanTest"),
+    ("flux d'objets comptés sans point d'annulation", "write/SavePlan.kt",
+     "            checkpoint()" + NL,
+     "",
+     "SavePlanTest"),
+    ("flux illisible qui arrête le compte", "write/SavePlan.kt",
+     "        if (failure.meansDiskFull()) throw failure" + NL + "        stream.length",
+     "        throw failure",
+     "SavePlanTest"),
+    # Le disque plein en cours de route est l'échec StorageFull (§7), reconnu à l'errno, et par le filet.
+    ("disque plein pris pour une erreur interne", "service/ToolLane.kt",
+     "        JobEnd.Failed(if (failure.meansDiskFull()) Failure.StorageFull else Failure.Internal)",
+     '        JobEnd.Failed(if (failure.message == "disque plein") Failure.StorageFull else Failure.Internal)',
+     "aDiskFullErrorIsAFailureThatLeavesNoOutput"),
+    ("cause directe seule lue", "document/DiskFull.kt",
+     "internal fun Throwable.meansDiskFull(): Boolean = causes().any { cause ->",
+     "internal fun Throwable.meansDiskFull(): Boolean = listOfNotNull(this, cause).any { cause ->",
+     "DiskFullTest#theErrnoOfAFullDiskAnywhereInTheChainMeansTheDiskIsFull"),
+    ("quota plein oublié", "document/DiskFull.kt",
+     "(cause.errno == OsConstants.ENOSPC || cause.errno == OsConstants.EDQUOT)",
+     "(cause.errno == OsConstants.ENOSPC)",
+     "DiskFullTest#theErrnoOfAFullDiskAnywhereInTheChainMeansTheDiskIsFull"),
+    ("chaîne qui boucle suivie", "document/DiskFull.kt",
+     "    return generateSequence(this) { it.cause }.takeWhile(seen::add)",
+     "    return generateSequence(this) { it.cause }.takeWhile { seen.add(it) || true }",
+     "DiskFullTest#aChainOfCausesThatLoopsIsReadOnce"),
+    ("filet qui mesure tout disque plein", "document/DiskFull.kt",
+     "private const val NEARLY_FULL_BYTES = 1L shl 20",
+     "private const val NEARLY_FULL_BYTES = Long.MAX_VALUE",
+     "DiskFullTest#aDiskWithRoomOrThatDoesNotReadIsNotNearlyFull"),
+    ("filet qui ne voit pas le disque plein", "document/DiskFull.kt",
+     "    status.f_bavail * status.f_frsize < NEARLY_FULL_BYTES",
+     "    status.f_bavail * status.f_frsize < 0",
+     "DiskFullTest#aDiskFilledToItsLastBlockIsNearlyFull"),
+    ("filet qui lève sur un dossier illisible", "document/DiskFull.kt",
+     "} catch (expected: ErrnoException) {",
+     "} catch (expected: IllegalStateException) {",
+     "DiskFullTest#aDiskWithRoomOrThatDoesNotReadIsNotNearlyFull"),
+    ("errno du disque plein laissé au filet", "document/DocumentOpener.kt",
+     "        if (failure.meansDiskFull()) throw failure",
+     "        failure.hashCode()",
+     "DocumentOpenerTest#aDiskThatFillsDuringTheAnalysisLetsTheWriteErrorOutNeverARefusal"),
+    ("filet de l'analyse retiré", "document/DocumentOpener.kt",
+     "        if (reads.failure == null && diskNearlyFull(scratchDir)) throw DiskFullException(failure)",
+     '        if (reads.failure == null && diskNearlyFull(scratchDir.resolve("absent"))) throw DiskFullException(failure)',
+     "DocumentOpenerTest#onAFullDiskAFileThatDoesNotParseIsNotRefusedAsUnreadable"),
+    ("filet sur un descripteur qui a échoué", "document/DocumentOpener.kt",
+     "        if (reads.failure == null && diskNearlyFull(scratchDir)) throw DiskFullException(failure)",
+     "        if ((reads.failure == null || reads.failure != null) && diskNearlyFull(scratchDir)) "
+     + "throw DiskFullException(failure)",
+     "DocumentOpenerTest#onAFullDiskADescriptorThatFailsIsStillAnInputFailure"),
+    ("filet des faits retiré", "document/DocumentOpener.kt",
+     "            diskFull(failure)" + NL + "            null",
+     "            null",
+     "DocumentOpenerTest#onAFullDiskFactsThatDoNotReadDoNotRefuseTheDocument"),
+]]
+
 SUITES = {
     "frontiere": ("FrontierTest", FRONTIER),
     "document": ("DocumentOpenerTest", DOCUMENT),
     "garde": ("GuardOracleTest", GARDE),
     "ecriture": ("ChangeTrackerTest", ECRITURE),
+    "place": ("SpaceTest", PLACE),
 }
 
 
@@ -1002,6 +1117,22 @@ class Bench:
         return None
 
 
+def unplayable(sabotages: list[Sabotage], suite_class: str, copy: Path) -> list[str]:
+    """Les sabotages que le code de [copy] ne permet plus de jouer : leur texte d'origine n'y est pas une seule fois, ou
+    leur test n'existe pas. Vus avant toute compilation, plutôt qu'au milieu d'une suite d'une demi-heure."""
+    problems = []
+    for sabotage in sabotages:
+        if (copy / SOURCES / sabotage.file).read_text(encoding="utf-8").count(sabotage.old) != 1:
+            problems.append(f"{sabotage.name} : texte d'origine absent ou répété dans {sabotage.file}")
+        test = Test.of(sabotage.test, suite_class)
+        source_set = "androidTest" if test.where == INSTRUMENTED else "test"
+        source = copy / "engine/src" / source_set / "java" / (test.cls.replace(".", "/") + ".kt")
+        declared = rf"fun\s+`?{re.escape(test.method or '')}`?\s*\("
+        if not source.exists() or (test.method and not re.search(declared, source.read_text(encoding="utf-8"))):
+            problems.append(f"{sabotage.name} : test introuvable, {sabotage.test}")
+    return problems
+
+
 def main() -> int:
     if len(sys.argv) not in (3, 4) or sys.argv[1] not in SUITES:
         print(__doc__)
@@ -1026,15 +1157,15 @@ def main() -> int:
         archive = subprocess.run(["git", "archive", "HEAD"], cwd=repo, capture_output=True, check=True).stdout
         with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
             tar.extractall(copy, filter="data")
+        problems = unplayable(sabotages, suite_class, copy)
+        if problems:
+            print(NL.join(problems) + NL + "le banc est à mettre à jour : rien n'est joué")
+            return 1
         bench = Bench(serial, copy)
         failures = 0
         for sabotage in sabotages:
             path = copy / SOURCES / sabotage.file
             pristine = path.read_bytes().decode("utf-8")
-            if pristine.count(sabotage.old) != 1:
-                print(f"{sabotage.name:42} texte d'origine introuvable : le banc est à mettre à jour")
-                failures += 1
-                continue
             if sabotage.seen_elsewhere:
                 print(f"{sabotage.name:42} {sabotage.test:62} hors émulateur ({sabotage.seen_elsewhere})", flush=True)
                 continue

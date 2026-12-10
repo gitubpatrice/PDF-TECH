@@ -11,6 +11,7 @@ import com.pdftech.pdf_tech.engine.document.PdfMemory
 import com.pdftech.pdf_tech.engine.document.SaveMode
 import com.pdftech.pdf_tech.engine.document.Verdict
 import com.pdftech.pdf_tech.engine.document.openedWithOwnerPassword
+import com.pdftech.pdf_tech.engine.job.JobCancelledException
 import com.tom_roush.pdfbox.cos.COSDictionary
 import com.tom_roush.pdfbox.cos.COSName
 import com.tom_roush.pdfbox.pdmodel.PDDocument
@@ -133,6 +134,78 @@ class SavePlanTest {
         }
     }
 
+    /** Ce que compte R-20 pour un ajout : l'entrée, recopiée en tête, et la révision que l'outil annonce. */
+    @Test
+    fun `an incremental save counts its input and the revision the tool announces`() {
+        val input = ObjectStreamFiles.write(File(folder, "gros-objets.pdf"), largeMembers())
+
+        val counted = opened(input, null).use { document ->
+            SavePlan.outputBytes(document, SaveMode.INCREMENTAL, input.length(), REVISION_BYTES, checkpoint = {})
+        }
+
+        assertThat(counted).isEqualTo(input.length() + REVISION_BYTES)
+    }
+
+    /** De gros objets très compressibles, dans un flux d'objets : la réécriture complète les écrit en clair. */
+    @Test
+    fun `a full save counts the object streams it writes out in the clear`() {
+        assertAFullSaveFitsItsCount(ObjectStreamFiles.write(File(folder, "gros-objets.pdf"), largeMembers()))
+    }
+
+    /**
+     * Des milliers de petits dictionnaires : ce qui pèse, c'est ce que la réécriture ajoute à chacun (un objet qui
+     * n'est pas un dictionnaire, PdfBox 2.0 l'écrit en ligne, là où il est désigné, et ne lui ajoute rien).
+     */
+    @Test
+    fun `a full save counts what it adds to each object`() {
+        val members = List(TINY_MEMBERS) { "<< /N $it >>" }
+
+        assertAFullSaveFitsItsCount(ObjectStreamFiles.write(File(folder, "petits-objets.pdf"), members))
+    }
+
+    /** Un flux d'objets qui ne se décode pas n'arrête pas le compte : PdfBox, tolérant, en a ouvert le document. */
+    @Test
+    fun `an object stream that does not decode does not stop the count`() {
+        val input = ObjectStreamFiles.write(File(folder, "illisible.pdf"), largeMembers(), decodes = false)
+
+        val counted = opened(input, null).use { document ->
+            SavePlan.outputBytes(document, SaveMode.FULL, input.length(), REVISION_BYTES, checkpoint = {})
+        }
+
+        assertThat(counted).isAtLeast(input.length() + REVISION_BYTES)
+    }
+
+    /** Les flux d'objets se décodent en entier pour être comptés : l'annulation se lit pendant ce temps. */
+    @Test
+    fun `counting the object streams reads the cancellation`() {
+        val input = ObjectStreamFiles.write(File(folder, "gros-objets.pdf"), largeMembers())
+
+        opened(input, null).use { document ->
+            assertThrows<JobCancelledException> {
+                SavePlan.outputBytes(document, SaveMode.FULL, input.length(), REVISION_BYTES) {
+                    throw JobCancelledException()
+                }
+            }
+        }
+    }
+
+    /**
+     * La réécriture complète de [input] tient dans ce que [SavePlan.outputBytes] en compte, l'estimation faite avant la
+     * modification, comme la tâche la fait ; et elle dépasse l'entrée et la révision, sans quoi le test n'aurait pas de
+     * sujet.
+     */
+    private fun assertAFullSaveFitsItsCount(input: File) = opened(input, null).use { document ->
+        val counted = SavePlan.outputBytes(document, SaveMode.FULL, input.length(), REVISION_BYTES, checkpoint = {})
+        val output = ByteArrayOutputStream().also { out ->
+            SavePlan.save(document, Verdict.Allowed(SaveMode.FULL, PlanTerms()), ::rotateFirstPage, out, checkpoint = {})
+        }
+
+        assertThat(output.size().toLong()).isGreaterThan(input.length() + REVISION_BYTES)
+        assertThat(output.size().toLong()).isAtMost(counted)
+    }
+
+    private fun largeMembers() = List(LARGE_MEMBERS) { (1..LARGE_ARRAY).joinToString(" ", "[", "]") }
+
     /** Ouvre [input] par la vraie ouverture, l'enregistre selon [mode] et [terms], et rend la sortie. */
     private fun saved(
         input: File,
@@ -202,6 +275,12 @@ class SavePlanTest {
         const val USER = "lecteur"
         const val RC4_128_BITS = 128
         const val AES_256_REVISION = 6
+
+        /** Ce que l'outil annonce écrire dans sa révision (`DocumentTool.revisionBytes`). */
+        const val REVISION_BYTES = 4_096L
+        const val LARGE_MEMBERS = 200
+        const val LARGE_ARRAY = 300
+        const val TINY_MEMBERS = 2_000
         val LEFTOVER: COSName = COSName.getPDFName("Reste")
         val UR3: COSName = COSName.getPDFName("UR3")
         val UR: COSName = COSName.getPDFName("UR")

@@ -10,7 +10,11 @@ import java.io.File
  * c'est tout en fichiers (`MemoryUsageSetting`, même bytecode) : ce que font les tests qui en vérifient le ménage.
  * Repris du prototype (`pdf/PdfMemory.kt`).
  */
-internal class PdfMemory(scratchDir: File, mainMemoryBytes: Long = MAIN_MEMORY_BYTES) {
+internal class PdfMemory(
+    /** Le dossier où PdfBox déborde. */
+    val scratchDir: File,
+    mainMemoryBytes: Long = MAIN_MEMORY_BYTES,
+) {
     val setting: MemoryUsageSetting = MemoryUsageSetting.setupMixed(mainMemoryBytes).setTempDir(scratchDir)
 
     companion object {

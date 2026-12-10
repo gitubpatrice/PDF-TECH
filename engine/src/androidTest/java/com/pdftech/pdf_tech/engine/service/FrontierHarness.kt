@@ -142,7 +142,7 @@ internal abstract class FrontierHarness {
     protected fun ByteArray.startsWith(prefix: ByteArray) =
         size >= prefix.size && copyOf(prefix.size).contentEquals(prefix)
 
-    protected fun directoryOf(workspace: WorkspaceRef) = File(Workspaces.rootIn(context.cacheDir), workspace.name)
+    protected fun directoryOf(workspace: WorkspaceRef) = File(Workspaces.rootIn(context), workspace.name)
 
     protected fun contentsOf(workspace: WorkspaceRef): List<String> = directoryOf(workspace).list().orEmpty().toList()
 

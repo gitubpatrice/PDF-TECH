@@ -8,8 +8,10 @@ import android.os.Binder
 import android.os.IBinder
 import android.os.ParcelFileDescriptor
 import android.os.Process
+import android.os.storage.StorageManager
 import android.system.ErrnoException
 import android.system.Os
+import android.system.OsConstants
 import com.pdftech.pdf_tech.engine.client.EngineJobs
 import com.pdftech.pdf_tech.engine.client.InputOpener
 import com.pdftech.pdf_tech.engine.client.InputOpening
@@ -23,18 +25,23 @@ import com.pdftech.pdf_tech.engine.contract.ToolRequest
 import com.pdftech.pdf_tech.engine.contract.WorkspaceRef
 import com.pdftech.pdf_tech.engine.document.Modification
 import com.pdftech.pdf_tech.engine.document.ModificationKind
+import com.pdftech.pdf_tech.engine.job.DocumentTool
 import com.pdftech.pdf_tech.engine.job.DocumentWork
 import com.pdftech.pdf_tech.engine.job.JobCancelledException
 import com.pdftech.pdf_tech.engine.job.ModifyScope
+import com.pdftech.pdf_tech.engine.write.AndroidDiskSpace
 import com.pdftech.pdf_tech.engine.write.Workspace
 import com.pdftech.pdf_tech.engine.write.Workspaces
+import com.pdftech.pdf_tech.engine.write.fillDisk
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
+import com.tom_roush.pdfbox.pdmodel.PDDocument
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import java.io.File
+import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -136,10 +143,37 @@ internal enum class Probe {
 
         override fun act(scope: ModifyScope, workspace: File): Unit = error("une garde qui refuse ne fait pas tourner l'outil")
     },
+
+    /** Annonce une révision plus grande que tout disque : `check` dit la place qui manque. La sonde ne tourne jamais. */
+    HUGE_REVISION {
+        override val revisionBytes = 1L shl 50
+
+        override fun act(scope: ModifyScope, workspace: File): Unit = error("une sortie qui ne tient pas ne fait pas tourner l'outil")
+    },
+
+    /**
+     * Lève l'erreur d'une écriture sur un disque plein, enveloppée comme PdfBox enveloppe parfois la sienne : la
+     * vraie `ErrnoException` d'`IoBridge`, sur tout appareil, sans rien remplir.
+     */
+    DISK_FULL {
+        override fun act(scope: ModifyScope, workspace: File): Unit =
+            throw IOException("écriture", IOException(ErrnoException("write", OsConstants.ENOSPC)))
+    },
+
+    /**
+     * Remplit le disque, dans `scratch/`, jusqu'à ce qu'il refuse le plus petit bloc : l'enregistrement qui suit
+     * échoue pour de bon, et le ménage de `scratch/` à la fin de l'étape rend la place. Émulateurs seulement.
+     */
+    FILLS_DISK {
+        override fun act(scope: ModifyScope, workspace: File) = fillDisk(File(workspace, "${Workspace.SCRATCH}/$FILLER"))
+    },
     ;
 
     /** Ce que la garde juge de la demande : Pivoter, comme le vrai répartiteur le dit. */
     open val modification: Modification = Modification(setOf(ModificationKind.ROTATE))
+
+    /** Ce que la sonde annonce écrire au plus dans la révision (R-20) : ce qu'écrirait Pivoter sur un petit document. */
+    open val revisionBytes: Long = REVISION_BYTES
 
     abstract fun act(scope: ModifyScope, workspace: File)
 
@@ -149,7 +183,7 @@ internal enum class Probe {
      */
     fun workspaceIn(context: Context): WorkspaceRef {
         val workspace = WorkspaceRef("sonde-${UUID.randomUUID()}")
-        val directory = File(Workspaces.rootIn(context.cacheDir), workspace.name)
+        val directory = File(Workspaces.rootIn(context), workspace.name)
         check(directory.mkdirs()) { "espace de travail non créé" }
         File(directory, ProbeTools.BEHAVIOUR).writeText(name)
         return workspace
@@ -177,7 +211,12 @@ internal class ProbeTools(private val root: File) : ToolDispatcher {
             val workspace = File(root, request.workspace.name)
             val behaviour = File(workspace, BEHAVIOUR).takeIf(File::isFile)?.readText()?.let(Probe::valueOf)
             val probe = behaviour ?: Probe.DONE
-            DocumentWork(request, probe.modification) { _, scope -> act(probe, scope, workspace) }
+            val tool = object : DocumentTool {
+                override fun modify(document: PDDocument, scope: ModifyScope) = act(probe, scope, workspace)
+
+                override fun revisionBytes(document: PDDocument) = probe.revisionBytes
+            }
+            DocumentWork(request, probe.modification, tool)
         }
     }
 
@@ -211,6 +250,10 @@ internal class ProbeTools(private val root: File) : ToolDispatcher {
 
 /** Ce que la sonde laisse dans `scratch/`. */
 private const val LEFTOVER = "reste"
+
+/** Le fichier dont [Probe.FILLS_DISK] remplit le disque, dans `scratch/`. */
+internal const val FILLER = "remplissage"
+private const val REVISION_BYTES = 64L * 1024
 private const val LEFTOVER_BYTES = 4_096
 private const val LONG_MILLIS = 60_000L
 private const val HUGE_FIELDS = 8_000
@@ -256,8 +299,9 @@ private fun exhaustMemory(): Nothing {
 class ProbeService : Service() {
     private val binder by lazy {
         binders.incrementAndGet()
-        val root = Workspaces.rootIn(cacheDir)
-        EngineBinder(ProbeTools(root), Workspaces(root, mainMemoryBytes = 0), GRACE_MILLIS)
+        val root = Workspaces.rootIn(this)
+        val space = AndroidDiskSpace(getSystemService(StorageManager::class.java))
+        EngineBinder(ProbeTools(root), Workspaces(root, space, mainMemoryBytes = 0), GRACE_MILLIS)
     }
 
     /** Les ressources de PdfBox, que la vraie tâche emploie dans ce processus, comme le fera le service de `:pdf`. */

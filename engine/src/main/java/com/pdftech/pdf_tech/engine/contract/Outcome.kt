@@ -99,6 +99,18 @@ public sealed interface Refusal : Parcelable {
             require(missing.isNotEmpty()) { "un accord manquant sans conséquence" }
         }
     }
+
+    /**
+     * La place manque sur le téléphone (R-20, D-057) : pour la copie du document, avant de le lire (ce refus vient
+     * alors seul, rien n'ayant été jugé), ou pour la sortie, une fois le document jugé. Il faudrait libérer
+     * [missingBytes] octets de plus, Android gardant en outre sa réserve de stockage bas. Aucune sortie.
+     */
+    @Parcelize
+    public data class NotEnoughSpace(val missingBytes: Long) : Refusal {
+        init {
+            require(missingBytes > 0) { "une place manquante nulle" }
+        }
+    }
 }
 
 /** Ce qui a empêché une tâche de finir : un code, jamais un texte (R-23). */
@@ -121,6 +133,13 @@ public sealed interface Failure : Parcelable {
     /** L'appli n'a pas pu ouvrir [input] quand le moteur l'a demandée. */
     @Parcelize
     public data class InputUnavailable(val input: InputRef, val problem: InputProblem) : Failure
+
+    /**
+     * Le stockage du téléphone s'est rempli pendant la tâche (D-057, §7) : rien n'est publié. De la place libérée,
+     * la même demande peut se relancer. Jamais un refus du document : un disque plein n'en dit rien.
+     */
+    @Parcelize
+    public data object StorageFull : Failure
 }
 
 /** Ce que suit l'écran d'une tâche : sa progression, puis son issue, toujours le dernier événement. */

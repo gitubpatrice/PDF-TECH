@@ -6,6 +6,7 @@ import com.pdftech.pdf_tech.engine.client.exhaustsEngine
 import com.pdftech.pdf_tech.engine.contract.Failure
 import com.pdftech.pdf_tech.engine.contract.Outcome
 import com.pdftech.pdf_tech.engine.contract.ToolRequest
+import com.pdftech.pdf_tech.engine.document.meansDiskFull
 import com.pdftech.pdf_tech.engine.job.DocumentTask
 import com.pdftech.pdf_tech.engine.job.DocumentWork
 import com.pdftech.pdf_tech.engine.job.InputUnavailableException
@@ -44,7 +45,8 @@ internal class ToolLane(private val dispatcher: ToolDispatcher) {
      * L'issue de [job] : ce que rend son étape, ou ce qu'elle a levé changé en issue. C'est le premier attrape-tout de
      * la liste fermée de R-22, celui de `PdfBinder.answer()` de Read Files Tech (3f474a8, `PdfService.kt:186-203`) :
      * quoi qu'un fichier piégé fasse lever aux bibliothèques, la réponse part, et l'appli vit. Ce qui ne se rattrape pas
-     * (un plantage natif) arrête `:pdf`, que le client voit mourir.
+     * (un plantage natif) arrête `:pdf`, que le client voit mourir. Une erreur qui dit le disque plein, où qu'elle soit
+     * née (copie, débordement de PdfBox, sortie), est l'échec `StorageFull`, que l'utilisateur peut lever (§7).
      */
     // TooGenericExceptionCaught : les exceptions des bibliothèques sur un fichier hostile, toutes une issue (R-22).
     @Suppress("TooGenericExceptionCaught")
@@ -62,8 +64,8 @@ internal class ToolLane(private val dispatcher: ToolDispatcher) {
         JobEnd.Failed(Failure.OutOfMemory)
     } catch (expected: StackOverflowError) {
         JobEnd.Failed(Failure.Internal)
-    } catch (expected: Exception) {
-        JobEnd.Failed(Failure.Internal)
+    } catch (failure: Exception) {
+        JobEnd.Failed(if (failure.meansDiskFull()) Failure.StorageFull else Failure.Internal)
     }
 
     private fun <T> Outcome<T>.toEnd(done: (T) -> JobEnd): JobEnd = when (this) {
