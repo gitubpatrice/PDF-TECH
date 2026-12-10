@@ -122,14 +122,6 @@ class StructureCheckTest {
     private fun bytes(body: String, at: Int): ByteArray =
         (body + "startxref\n$at\n%%EOF\n").toByteArray(Charsets.ISO_8859_1)
 
-    /** Des octets en mémoire : le fichier de chaque essai. */
-    private class ArrayBytes(private val bytes: ByteArray) : ByteSource {
-        override val length: Long get() = bytes.size.toLong()
-
-        override fun read(offset: Long, size: Int): ByteArray =
-            bytes.copyOfRange(offset.toInt(), offset.toInt() + size)
-    }
-
     private companion object {
         const val HEADER = "%PDF-1.7\n1 0 obj\n<< /Type /Catalog >>\nendobj\n"
         const val OBJECT_2 = "2 0 obj\n<< /Author (b) >>\nendobj\n"

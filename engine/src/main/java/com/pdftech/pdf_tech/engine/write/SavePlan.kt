@@ -73,34 +73,28 @@ internal object SavePlan {
     }
 
     /**
-     * Ce que l'enregistrement de [opened] selon [mode] écrira au plus, en octets (R-20, D-059, D-060), mesuré avant que
-     * l'outil ne le modifie, sans rien écrire. La sortie n'en dépasse pas ([PendingOutput]) ; un disque qui se remplit
-     * malgré tout est l'échec `StorageFull`. Chiffré si l'entrée l'était, et plus ce que l'outil ajoute
-     * ([Revision.addedBytes]) :
+     * Ce que l'enregistrement de [opened] selon [mode] écrira au plus (R-20, D-059, D-060), mesuré avant que l'outil ne
+     * le modifie, sans rien écrire. La sortie n'en dépasse pas ([PendingOutput]) ; un disque qui se remplit malgré tout
+     * est l'échec `StorageFull`. Chiffré si l'entrée l'était, et plus ce que l'outil ajoute ([Revision.addedBytes]) :
      * - incrémental : les [inputBytes] octets de l'entrée, recopiés en tête, puis la révision que fait écrire ce que
-     *   l'outil annonce changer ([WrittenSize.ofRevision]) ;
-     * - complet : ce que `COSWriter` écrira du document ([WrittenSize.ofFullSave]).
+     *   l'outil annonce changer ([WrittenSize.ofRevision]), que `COSWriter` tient en mémoire ;
+     * - complet : ce que `COSWriter` écrira du document ([WrittenSize.ofFullSave]), au fil de la sortie.
      *
      * [checkpoint] à chaque valeur.
      */
-    fun outputBytes(
-        opened: OpenedDocument,
-        mode: SaveMode,
-        inputBytes: Long,
-        revision: Revision,
-        checkpoint: () -> Unit,
-    ): Long {
+    fun measure(opened: OpenedDocument, mode: SaveMode, inputBytes: Long, revision: Revision, checkpoint: () -> Unit): SaveSize {
         val document = opened.document.document
         val encrypts = opened.facts.encryption != null
-        val existing = when (mode) {
+        return when (mode) {
             SaveMode.INCREMENTAL -> {
                 val graph = ObjectGraph.of(document, revision.touched, checkpoint)
                 val predicted = ChangeTracker.predicted(graph)
-                inputBytes plusSaturated WrittenSize.ofRevision(document, graph, predicted, encrypts, checkpoint)
+                val written = WrittenSize.ofRevision(document, graph, predicted, encrypts, checkpoint)
+                SaveSize.ofRevision(inputBytes, written plusSaturated revision.addedBytes)
             }
-            SaveMode.FULL -> WrittenSize.ofFullSave(document, encrypts, checkpoint)
+            SaveMode.FULL ->
+                SaveSize.ofRewrite(WrittenSize.ofFullSave(document, encrypts, checkpoint) plusSaturated revision.addedBytes)
         }
-        return existing plusSaturated revision.addedBytes
     }
 
     /** `/UR3` et `/UR` retirés de `/Perms`, et `/Perms` s'il n'y reste rien (D-019, pratique recommandée par PdfBox). */
@@ -112,4 +106,20 @@ internal object SavePlan {
     }
 
     private val USAGE_RIGHTS = listOf(COSName.getPDFName("UR3"), COSName.getPDFName("UR"))
+}
+
+/**
+ * Ce qu'un enregistrement écrira au plus ([SavePlan.measure]) : [outputBytes] en tout, dont [revisionBytes] que
+ * `COSWriter` tient en mémoire avant de les écrire (la révision d'un ajout incrémental, qu'il écrit dans un
+ * `ByteArrayOutputStream` puis recopie ; rien d'une réécriture complète). Le plafond de la révision le lit (R-13).
+ */
+internal class SaveSize private constructor(val outputBytes: Long, val revisionBytes: Long) {
+    companion object {
+        /** Un ajout : les [inputBytes] octets de l'entrée, puis une révision de [revisionBytes] octets. */
+        fun ofRevision(inputBytes: Long, revisionBytes: Long) =
+            SaveSize(inputBytes plusSaturated revisionBytes, revisionBytes)
+
+        /** Une réécriture complète de [outputBytes] octets. */
+        fun ofRewrite(outputBytes: Long) = SaveSize(outputBytes, revisionBytes = 0)
+    }
 }

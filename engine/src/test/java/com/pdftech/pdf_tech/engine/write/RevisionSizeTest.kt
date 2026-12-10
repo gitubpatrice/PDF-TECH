@@ -244,7 +244,7 @@ class RevisionSizeTest {
     ): Long = TestOpenings.opened(input, folder, password).use { document ->
         opened(document.document)
         val revision = change.announce(document.document)
-        val counted = SavePlan.outputBytes(document, SaveMode.INCREMENTAL, input.length(), revision) {} - input.length()
+        val counted = SavePlan.measure(document, SaveMode.INCREMENTAL, input.length(), revision) {}.revisionBytes
         val output = ByteArrayOutputStream()
         val edit = Edit(revision, change.apply)
         SavePlan.save(document, Verdict.Allowed(SaveMode.INCREMENTAL, PlanTerms()), edit, output) {}

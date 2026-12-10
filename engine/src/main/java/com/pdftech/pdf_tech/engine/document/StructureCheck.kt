@@ -20,15 +20,28 @@ import java.nio.channels.FileChannel
 @Suppress("ReturnCount")
 internal object StructureCheck {
     /** @throws java.io.IOException les octets de [source] ne se lisent pas. */
-    fun isSound(source: ByteSource): Boolean {
-        val pending = ArrayDeque(listOf(lastStartXref(source) ?: return false))
+    fun isSound(source: ByteSource): Boolean = chain(source).sound
+
+    /**
+     * La chaîne de [source], section par section, dans l'ordre où un lecteur les fait passer : la dernière, puis le flux
+     * que désigne son `/XRefStm` (fichier hybride), puis la section de son `/Prev`, et ainsi de suite. Elle s'arrête à la
+     * première section introuvable ou qui boucle, et garde celles d'avant.
+     *
+     * @throws java.io.IOException les octets de [source] ne se lisent pas.
+     */
+    fun chain(source: ByteSource): XrefChain {
+        val sections = ArrayList<XrefSection>()
+        val pending = ArrayDeque(listOf(lastStartXref(source) ?: return XrefChain(sections, sound = false)))
         val visited = HashSet<Long>()
         while (pending.isNotEmpty()) {
             val offset = pending.removeFirst()
-            if (!visited.add(offset) || visited.size > MAX_SECTIONS) return false
-            pending += linksOfSectionAt(source, offset) ?: return false
+            val fresh = visited.add(offset) && visited.size <= MAX_SECTIONS
+            val section = if (fresh) sectionAt(source, offset) else null
+            val links = section?.links() ?: return XrefChain(sections, sound = false)
+            sections += section
+            pending += links
         }
-        return true
+        return XrefChain(sections, sound = true)
     }
 
     /** La position que donne le dernier `startxref` de la fin du fichier. */
@@ -43,26 +56,30 @@ internal object StructureCheck {
         }
     }
 
-    /** Les sections que désigne celle qui commence en [offset] ; nul si [offset] ne désigne pas une section. */
-    private fun linksOfSectionAt(source: ByteSource, offset: Long): List<Long>? {
+    /** La section qui commence en [offset] ; nul si [offset] n'en désigne pas une. */
+    private fun sectionAt(source: ByteSource, offset: Long): XrefSection? {
         if (offset < 0) return null // un /Prev négatif ; au-delà de la fin, la lecture ne trouve rien
         val scanner = PdfScanner(source, offset)
         scanner.skipBlanks(comments = false)
-        val dictionary = if (scanner.consume("xref")) {
+        return if (scanner.consume("xref")) {
+            val entries = scanner.position
             if (!scanner.skipTableEntries() || !scanner.consume("trailer")) return null
             scanner.skipBlanks()
-            scanner.dictionary() ?: return null
+            XrefSection(scanner.dictionary() ?: return null, entries, isStream = false)
         } else {
             if (!scanner.objectHeader()) return null
             scanner.skipBlanks()
-            scanner.dictionary()?.takeIf { it[TYPE] == PdfValue.Name(XREF) } ?: return null
+            val dictionary = scanner.dictionary()?.takeIf { it[TYPE] == PdfValue.Name(XREF) } ?: return null
+            XrefSection(dictionary, scanner.streamData(), isStream = true)
         }
-        return listOf(PREV, XREF_STREAM).mapNotNull { key ->
-            when (val link = dictionary[key]) {
-                null -> null
-                is PdfValue.Integer -> link.value
-                else -> return null // une position doit être un entier direct
-            }
+    }
+
+    /** Les sections que désigne celle-ci, `/XRefStm` d'abord ; nul si l'une n'est pas un entier direct. */
+    private fun XrefSection.links(): List<Long>? = listOf(XREF_STREAM, PREV).mapNotNull { key ->
+        when (val link = dictionary[key]) {
+            null -> null
+            is PdfValue.Integer -> link.value
+            else -> return null // une position doit être un entier direct
         }
     }
 
@@ -115,10 +132,25 @@ internal object StructureCheck {
     private const val XREF_STREAM = "XRefStm"
 }
 
-/** Ce que [PdfScanner] lit d'une valeur de dictionnaire : un nom, un entier direct, ou autre chose (sautée). */
+/** Les sections d'une chaîne de références croisées ([StructureCheck.chain]) ; [sound] : elle tient jusqu'au bout. */
+internal class XrefChain(val sections: List<XrefSection>, val sound: Boolean)
+
+/**
+ * Une section de références croisées : une table `xref` ou un flux `/Type /XRef` ([isStream]), son dictionnaire (le
+ * trailer de la table, celui du flux), et la position de ses entrées : la première ligne de la table, ou les données
+ * du flux ; nul si le flux n'a pas son mot-clé `stream`.
+ */
+internal class XrefSection(val dictionary: Map<String, PdfValue>, val entries: Long?, val isStream: Boolean)
+
+/**
+ * Ce que [PdfScanner] lit d'une valeur de dictionnaire : un nom, un entier direct, un tableau ou un dictionnaire de
+ * ces valeurs, ou autre chose (sautée : chaîne, réel, référence, mot-clé).
+ */
 internal sealed interface PdfValue {
     data class Name(val name: String) : PdfValue
     data class Integer(val value: Long) : PdfValue
+    data class Array(val items: List<PdfValue>) : PdfValue
+    data class Dictionary(val entries: Map<String, PdfValue>) : PdfValue
     data object Other : PdfValue
 }
 
@@ -160,13 +192,17 @@ internal class ChannelBytes(
 
 /**
  * Une lecture séquentielle de la syntaxe PDF (ISO 32000-1 §7.2 et §7.3), juste ce qu'il faut pour une section de
- * références croisées : blancs et commentaires, mots-clés, en-tête d'objet, et un dictionnaire dont on garde les
- * noms et les entiers directs du premier niveau. Tout le reste est sauté selon sa syntaxe, sans être interprété.
+ * références croisées : blancs et commentaires, mots-clés, en-tête d'objet, lignes d'une table, début des données d'un
+ * flux, et un dictionnaire dont on garde les noms, les entiers directs, et les tableaux et dictionnaires qui en sont
+ * faits. Tout le reste est sauté selon sa syntaxe, sans être interprété.
  */
 // Une fonction par production de la syntaxe, qui s'arrête au premier octet qui ne va pas, et des conditions qui sont
 // des classes de caractères de la norme : même raison que pour StructureCheck.
 @Suppress("TooManyFunctions", "ReturnCount", "ComplexCondition")
-internal class PdfScanner(private val source: ByteSource, private var position: Long) {
+internal class PdfScanner(private val source: ByteSource, position: Long) {
+    /** La position de l'octet que lira la prochaine lecture. */
+    var position: Long = position
+        private set
 
     private var window = ByteArray(0)
     private var windowStart = 0L
@@ -229,7 +265,52 @@ internal class PdfScanner(private val source: ByteSource, private var position: 
         return peek() != END
     }
 
-    /** Un dictionnaire ; ses entrées du premier niveau qui sont un nom ou un entier direct. Nul s'il est mal formé. */
+    /**
+     * Les lignes d'une table `xref`, depuis la première, données à [entries] comme `COSParser.parseXrefTable` les lit :
+     * un en-tête de sous-section (`premier compte`) donne le numéro de l'entrée qui le suit, et chaque entrée
+     * (`position génération n` ou `f`) celui de la suivante ; une entrée `n` est en usage, sauf à la position 0. Elles
+     * s'arrêtent à ce qui n'est pas un chiffre (`trailer`), ou quand [entries] en a assez. Faux si une ligne ne se lit
+     * pas.
+     */
+    fun tableEntries(entries: XrefEntries): Boolean {
+        var number = 0L
+        while (entries.wantsMore) {
+            skipBlanks(comments = false)
+            if (peek() !in DIGITS) return true
+            val first = integer() ?: return false
+            skipBlanks(comments = false)
+            integer() ?: return false
+            skipBlanks(comments = false)
+            when (peek()) {
+                // Une entrée `n` à la position 0, `COSParser` l'ignore : libre pour lui.
+                'n'.code -> if (first > 0) entries.filed(number++, offset = first) else entries.free(number++)
+                'f'.code -> entries.free(number++)
+                else -> {
+                    number = first
+                    continue
+                }
+            }
+            advance()
+        }
+        return true
+    }
+
+    /**
+     * Après le dictionnaire d'un flux, son mot-clé `stream` et sa fin de ligne (CR LF, LF ou CR, comme PdfBox) : la
+     * position de ses données ; nul si le mot-clé manque.
+     */
+    fun streamData(): Long? {
+        skipBlanks()
+        if (!consume("stream")) return null
+        if (peek() == CR) advance()
+        if (peek() == LF) advance()
+        return position
+    }
+
+    /**
+     * Un dictionnaire ; ses entrées qui sont un nom, un entier direct, ou un tableau ou un dictionnaire de ces valeurs.
+     * Nul s'il est mal formé.
+     */
     fun dictionary(depth: Int = 0): Map<String, PdfValue>? {
         if (depth > MAX_DEPTH || !consume("<<")) return null
         val entries = HashMap<String, PdfValue>()
@@ -245,8 +326,8 @@ internal class PdfScanner(private val source: ByteSource, private var position: 
     private fun value(depth: Int): PdfValue? = when (val first = peek()) {
         '/'.code -> name()?.let(PdfValue::Name)
         '('.code -> if (skipLiteralString()) PdfValue.Other else null
-        '<'.code -> if (peek(1) == '<'.code) dictionary(depth + 1)?.let { PdfValue.Other } else skipHexString()
-        '['.code -> skipArray(depth + 1)
+        '<'.code -> if (peek(1) == '<'.code) dictionary(depth + 1)?.let(PdfValue::Dictionary) else skipHexString()
+        '['.code -> array(depth + 1)
         in DIGITS, '+'.code, '-'.code, '.'.code -> number()
         END -> null
         else -> if (first.toChar().isLetter()) keyword() else null
@@ -287,13 +368,14 @@ internal class PdfScanner(private val source: ByteSource, private var position: 
         return PdfValue.Other
     }
 
-    private fun skipArray(depth: Int): PdfValue? {
+    private fun array(depth: Int): PdfValue? {
         if (depth > MAX_DEPTH) return null
         advance()
+        val items = ArrayList<PdfValue>()
         while (true) {
             skipBlanks()
-            if (consume("]")) return PdfValue.Other
-            value(depth) ?: return null
+            if (consume("]")) return PdfValue.Array(items)
+            items += value(depth) ?: return null
         }
     }
 

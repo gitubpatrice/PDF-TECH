@@ -2,9 +2,16 @@ package com.pdftech.pdf_tech.engine.job
 
 import android.os.ParcelFileDescriptor
 import android.os.storage.StorageManager
+import android.system.ErrnoException
+import android.system.Os
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.common.truth.Truth.assertThat
+import com.pdftech.pdf_tech.engine.contract.LimitKind
+import com.pdftech.pdf_tech.engine.contract.Refusal
 import com.pdftech.pdf_tech.engine.contract.WorkspaceRef
+import com.pdftech.pdf_tech.engine.document.HandWrittenPdf
+import com.pdftech.pdf_tech.engine.document.Limits
+import com.pdftech.pdf_tech.engine.document.ToolLimits
 import com.pdftech.pdf_tech.engine.write.AndroidDiskSpace
 import com.pdftech.pdf_tech.engine.write.Ballast
 import com.pdftech.pdf_tech.engine.write.Workspace
@@ -14,12 +21,17 @@ import org.junit.After
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import java.io.File
+import java.io.IOException
+import java.io.InterruptedIOException
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicLong
+import kotlin.concurrent.thread
 import kotlin.random.Random
 
 /**
- * La copie de l'entrée et la place du disque (R-20, D-057) : la copie d'un plan plus récent prend la place de celle
- * qu'elle remplace. Sans quoi un document qui tient serait refusé, faute d'une place qu'il occupe déjà. Le lest ne
+ * La copie de l'entrée, la place du disque (R-20, D-057) et les plafonds de l'outil (R-13, D-060, décision 3) : la
+ * copie d'un plan plus récent prend la place de celle qu'elle remplace, sans quoi un document qui tient serait refusé
+ * faute d'une place qu'il occupe déjà ; un plafond passe avant la place, et ne laisse rien dans `input/`. Le lest ne
  * tourne que sur un émulateur ([onEmulator]).
  */
 class InputCopyTest {
@@ -38,8 +50,7 @@ class InputCopyTest {
     fun aNewCopyTakesTheRoomOfTheCopyItReplaces() {
         assumeTrue("lest sur un émulateur seulement", onEmulator())
         document.writeBytes(Random(SEED).nextBytes(LARGE_BYTES))
-        File(root, ref.name).mkdirs()
-        val workspace = Workspaces(root, AndroidDiskSpace(context.getSystemService(StorageManager::class.java))).resolve(ref)
+        val workspace = workspace()
         assertThat(copied(workspace)).isTrue()
 
         Ballast(context).use { ballast ->
@@ -50,17 +61,143 @@ class InputCopyTest {
         }
     }
 
+    /** Un fichier plus grand que son plafond est refusé sur sa taille, avant d'être lu : rien n'est copié. */
+    @Test
+    fun aFileOverItsCeilingIsRefusedBeforeItIsCopied() {
+        document.writeBytes(Random(SEED).nextBytes(SMALL_BYTES))
+        val workspace = workspace()
+
+        val copying = copyOf(document, workspace, tightened(inputBytes = SMALL_BYTES - 1L))
+
+        assertThat(copying).isEqualTo(tooLarge(Refusal.TooLarge(LimitKind.INPUT_BYTES, SMALL_BYTES - 1L)))
+        assertThat(inputOf(workspace)).isEmpty()
+    }
+
+    /** Un fichier de la taille même de son plafond passe. */
+    @Test
+    fun aFileAtItsCeilingIsCopied() {
+        document.writeBytes(Random(SEED).nextBytes(SMALL_BYTES))
+
+        assertThat(copyOf(document, workspace(), tightened(inputBytes = SMALL_BYTES.toLong())))
+            .isInstanceOf(Copying.Copied::class.java)
+    }
+
+    /**
+     * Un tube sans fin (un fournisseur qui n'a pas de fichier à donner, et ne dit pas sa taille) est lu jusqu'à son
+     * plafond, pas au-delà : refusé, il ne laisse rien dans `input/`. Le fournisseur n'a pu écrire, au plus, que le
+     * plafond, un morceau de plus, et ce que tient le tube (64 Kio sous Linux).
+     */
+    @Test
+    fun anEndlessPipeIsReadNoFurtherThanItsCeiling() {
+        val workspace = workspace()
+        val (read, write) = ParcelFileDescriptor.createReliablePipe()
+        val written = AtomicLong()
+        val feeder = endless(write, written)
+
+        val copying = read.use { InputCopy.copy(it, workspace, tightened(inputBytes = SMALL_BYTES.toLong())) {} }
+
+        assertThat(copying).isEqualTo(tooLarge(Refusal.TooLarge(LimitKind.INPUT_BYTES, SMALL_BYTES.toLong())))
+        assertThat(inputOf(workspace)).isEmpty()
+        feeder.join(JOIN_MILLIS)
+        assertThat(feeder.isAlive).isFalse()
+        assertThat(written.get()).isAtMost(SMALL_BYTES + 2L * CHUNK_BYTES + PIPE_BYTES)
+    }
+
+    /**
+     * Un document qui ne tient pas, mais que sa structure fait refuser (trop d'objets) : refusé pour elle, pas faute de
+     * place, que libérer ne servirait à rien. Elle se lit sur l'entrée même, et rien n'est copié.
+     */
+    @Test
+    fun aDocumentThatDoesNotFitIsRefusedForItsStructureRatherThanForRoom() {
+        assumeTrue("lest sur un émulateur seulement", onEmulator())
+        largePdf(document)
+        val workspace = workspace()
+
+        Ballast(context).use { ballast ->
+            ballast.leave(document.length() / 2)
+
+            assertThat(copyOf(document, workspace, tightened(objects = 1)))
+                .isEqualTo(tooLarge(Refusal.TooLarge(LimitKind.OBJECTS, 1)))
+            assertThat(copyOf(document, workspace, Limits.ROTATE)).isInstanceOf(Copying.NoRoom::class.java)
+            assertThat(inputOf(workspace)).isEmpty()
+        }
+    }
+
+    private fun workspace(): Workspace {
+        File(root, ref.name).mkdirs()
+        return Workspaces(root, AndroidDiskSpace(context.getSystemService(StorageManager::class.java))).resolve(ref)
+    }
+
     /** Vrai si [document] a été copié dans [workspace] ; faux s'il n'a pas eu la place. */
-    private fun copied(workspace: Workspace): Boolean =
-        ParcelFileDescriptor.open(document, ParcelFileDescriptor.MODE_READ_ONLY).use { source ->
-            when (val copying = InputCopy.copy(source, workspace) {}) {
-                is Copying.Copied -> true.also { copying.input.channel.close() }
-                is Copying.NoRoom -> false
+    private fun copied(workspace: Workspace): Boolean = when (val copying = copyOf(document, workspace, Limits.ROTATE)) {
+        is Copying.Copied -> true
+        is Copying.NoRoom -> false
+        is Copying.TooLarge -> error("refusé par un plafond : $copying")
+    }
+
+    /** [InputCopy.copy] de [file], la copie refermée aussitôt faite. */
+    private fun copyOf(file: File, workspace: Workspace, limits: ToolLimits): Copying =
+        ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { source ->
+            InputCopy.copy(source, workspace, limits) {}.also { (it as? Copying.Copied)?.input?.channel?.close() }
+        }
+
+    private fun inputOf(workspace: Workspace): List<String> = workspace.inputDirectory().list().orEmpty().toList()
+
+    private fun tooLarge(vararg reasons: Refusal.TooLarge) = Copying.TooLarge(reasons.toList())
+
+    /**
+     * Écrit dans [sink], sur un fil à part, des octets sans fin, jusqu'à ce que le lecteur parte ; puis le ferme. Il
+     * compte dans [written] ce qu'il a écrit.
+     */
+    private fun endless(sink: ParcelFileDescriptor, written: AtomicLong) = thread {
+        val chunk = Random(SEED).nextBytes(CHUNK_BYTES)
+        try {
+            while (true) written.addAndGet(Os.write(sink.fileDescriptor, chunk, 0, chunk.size).toLong())
+        } catch (expected: ErrnoException) {
+            // Plus de lecteur.
+        } catch (expected: InterruptedIOException) {
+            // Idem.
+        } finally {
+            try {
+                sink.close()
+            } catch (expected: IOException) {
+                // Le lecteur est parti : rien à lui dire.
             }
         }
+    }
 
     private companion object {
         const val LARGE_BYTES = 16 * 1024 * 1024
+        const val SMALL_BYTES = 256 * 1024
+        const val CHUNK_BYTES = 64 * 1024
+
+        /** Ce que tient un tube Linux, par défaut. */
+        const val PIPE_BYTES = 64 * 1024
+        const val JOIN_MILLIS = 5_000L
         const val SEED = 20_261_210
+
+        /** Les plafonds de Pivoter ([Limits.ROTATE]), sauf ceux que le test resserre. */
+        fun tightened(inputBytes: Long = Limits.ROTATE.inputBytes.ceiling, objects: Long = Limits.ROTATE.objects.ceiling) =
+            ToolLimits(
+                inputBytes = inputBytes,
+                encryptedInputBytes = minOf(inputBytes, Limits.ROTATE.encryptedInputBytes.ceiling),
+                objects = objects,
+                pages = Limits.ROTATE.pages.ceiling,
+                revisionBytes = Limits.ROTATE.revisionBytes.ceiling,
+            )
+
+        /**
+         * Un PDF sain de [LARGE_BYTES] octets environ, à table classique : le catalogue, ses pages, une page, et un
+         * flux sans filtre qui fait le poids. Quatre objets.
+         */
+        fun largePdf(file: File) {
+            val filler = "0".repeat(LARGE_BYTES)
+            HandWrittenPdf()
+                .put(1, "<< /Type /Catalog /Pages 2 0 R /Lest 4 0 R >>")
+                .put(2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>")
+                .put(3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>")
+                .put(4, "<< /Length ${filler.length} >>\nstream\n$filler\nendstream")
+                .write(file, HandWrittenPdf.Table.CLASSIC)
+        }
     }
 }

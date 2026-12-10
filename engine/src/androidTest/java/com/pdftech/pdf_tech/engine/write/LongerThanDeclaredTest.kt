@@ -56,7 +56,7 @@ class LongerThanDeclaredTest {
     fun aFullRewriteCountsAllTheStreamHolds() {
         opened().use { document ->
             val revision = Revision(emptyList(), addedBytes = 0)
-            val counted = SavePlan.outputBytes(document, SaveMode.FULL, input.length(), revision) {}
+            val counted = SavePlan.measure(document, SaveMode.FULL, input.length(), revision) {}.outputBytes
             val output = ByteArrayOutputStream()
             SavePlan.save(document, Verdict.Allowed(SaveMode.FULL, PlanTerms()), Edit(revision) {}, output) {}
 
@@ -68,12 +68,12 @@ class LongerThanDeclaredTest {
     fun aRevisionThatRewritesTheStreamCountsAllItHolds() {
         opened().use { document ->
             val revision = Revision(listOf(dataOf(document.document)), MARK_BYTES)
-            val counted = SavePlan.outputBytes(document, SaveMode.INCREMENTAL, input.length(), revision) {}
+            val counted = SavePlan.measure(document, SaveMode.INCREMENTAL, input.length(), revision) {}.revisionBytes
             val output = ByteArrayOutputStream()
             val edit = Edit(revision) { pdf -> dataOf(pdf).setItem(MARK, MARK) }
             SavePlan.save(document, Verdict.Allowed(SaveMode.INCREMENTAL, PlanTerms()), edit, output) {}
 
-            assertBounds(counted - input.length(), written = output.size() - input.length())
+            assertBounds(counted, written = output.size() - input.length())
         }
     }
 

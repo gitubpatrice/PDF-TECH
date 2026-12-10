@@ -11,16 +11,20 @@ import com.pdftech.pdf_tech.engine.contract.OutputKind
 import com.pdftech.pdf_tech.engine.contract.Outputs
 import com.pdftech.pdf_tech.engine.contract.PlanTerms
 import com.pdftech.pdf_tech.engine.contract.Refusal
+import com.pdftech.pdf_tech.engine.document.ChannelBytes
+import com.pdftech.pdf_tech.engine.document.ChannelReads
 import com.pdftech.pdf_tech.engine.document.DocumentOpener
 import com.pdftech.pdf_tech.engine.document.Guard
 import com.pdftech.pdf_tech.engine.document.InputReadException
 import com.pdftech.pdf_tech.engine.document.Modification
 import com.pdftech.pdf_tech.engine.document.OpenedDocument
 import com.pdftech.pdf_tech.engine.document.Opening
+import com.pdftech.pdf_tech.engine.document.ToolLimits
 import com.pdftech.pdf_tech.engine.document.Verdict
 import com.pdftech.pdf_tech.engine.write.Edit
 import com.pdftech.pdf_tech.engine.write.Revision
 import com.pdftech.pdf_tech.engine.write.SavePlan
+import com.pdftech.pdf_tech.engine.write.SaveSize
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 
 /**
@@ -57,14 +61,15 @@ internal interface DocumentTool {
 }
 
 /**
- * Ce que le répartiteur dit d'une demande qui modifie un document : ce que la garde en juge, et l'outil (R-07). Les gros
- * paramètres d'un outil, que l'appli dépose dans l'espace de travail, le répartiteur les lit avant de le dire : la garde
- * juge ce que l'outil fera.
+ * Ce que le répartiteur dit d'une demande qui modifie un document : ce que la garde en juge, l'outil, et ses plafonds
+ * (R-07, R-13). Les gros paramètres d'un outil, que l'appli dépose dans l'espace de travail, le répartiteur les lit
+ * avant de le dire : la garde juge ce que l'outil fera.
  */
 internal class DocumentWork(
     val request: DocumentRequest,
     val modification: Modification,
     val tool: DocumentTool,
+    val limits: ToolLimits,
 )
 
 /** Le plan d'une étape `check` : ses termes, et l'empreinte de l'entrée jugée (D-057). */
@@ -84,6 +89,10 @@ internal data class JudgedPlan(val terms: PlanTerms, val fingerprint: InputFinge
  * Les refus de l'ouverture (`PasswordRequired`…) sont des refus ; une entrée qui ne se lit pas, l'échec
  * `InputUnavailable(READ_FAILED)` (§7).
  *
+ * Les plafonds de l'outil se lisent par phases (R-13, D-060, décision 3), chacune avec tous ses refus (R-11) : la
+ * taille de l'entrée avant la copie, seule ; ce que compte la structure de la copie, avant PdfBox ; les pages avec les
+ * refus de la garde ; enfin la révision, seule, avant la place.
+ *
  * La place se mesure deux fois (R-20) : avant la copie, qui ne se fait que si l'entrée tient, sa place réservée ; puis,
  * document jugé, contre la sortie estimée, à `check` après les refus de la garde, à `run` juste avant d'écrire, où elle
  * se libère (caches des autres applis). Les deux disent `NotEnoughSpace`. Un disque qui se remplit malgré tout en cours
@@ -101,8 +110,9 @@ internal class DocumentTask(private val work: DocumentWork, private val scope: J
         withCopy(freshCopy()) { copy ->
             judged(copy) { document, allowed ->
                 val revision = work.tool.revision(document.document, scope::checkpoint)
-                val missing = scope.workspace.missingBytes(outputBytes(document, allowed, copy, revision))
-                notEnoughSpace(missing) ?: Outcome.Done(JudgedPlan(allowed.terms, copy.fingerprint))
+                val size = measure(document, allowed, copy, revision)
+                refusedBySize(size, scope.workspace::missingBytes)
+                    ?: Outcome.Done(JudgedPlan(allowed.terms, copy.fingerprint))
             }
         }
     }
@@ -126,9 +136,9 @@ internal class DocumentTask(private val work: DocumentWork, private val scope: J
                         missing.isNotEmpty() -> Outcome.Refused(listOf(Refusal.NeedsConsent(missing)))
                         else -> {
                             val revision = work.tool.revision(document.document, scope::checkpoint)
-                            val bytes = outputBytes(document, allowed, copy, revision)
-                            val lacking = scope.workspace.makeRoom(bytes)
-                            notEnoughSpace(lacking) ?: Outcome.Done(save(document, allowed, revision, bytes))
+                            val size = measure(document, allowed, copy, revision)
+                            refusedBySize(size, scope.workspace::makeRoom)
+                                ?: Outcome.Done(save(document, allowed, revision, size.outputBytes))
                         }
                     }
                 }
@@ -141,11 +151,17 @@ internal class DocumentTask(private val work: DocumentWork, private val scope: J
      */
     private fun freshCopy(): Copying {
         val workspace = scope.workspace
-        return scope.openInput(work.request.input).use { input -> InputCopy.copy(input, workspace, scope::checkpoint) }
+        return scope.openInput(work.request.input).use { input ->
+            InputCopy.copy(input, workspace, work.limits, scope::checkpoint)
+        }
     }
 
-    /** [then] sur la copie ; si la place manque pour la faire, ce refus seul : rien n'a été lu (D-057). */
+    /**
+     * [then] sur la copie ; si la taille de l'entrée dépasse son plafond, ou si la place manque pour la copier, ce refus
+     * seul : rien n'a été jugé (D-057, D-060).
+     */
     private inline fun <T> withCopy(copying: Copying, then: (CopiedInput) -> Outcome<T>): Outcome<T> = when (copying) {
+        is Copying.TooLarge -> Outcome.Refused(copying.reasons)
         is Copying.NoRoom -> Outcome.Refused(listOf(Refusal.NotEnoughSpace(copying.missingBytes)))
         is Copying.Copied -> then(copying.input)
     }
@@ -156,24 +172,46 @@ internal class DocumentTask(private val work: DocumentWork, private val scope: J
      * ouverture ; le débordement, plafonné à la place allouable (D-059), n'a pas entamé la réserve d'Android, que la
      * mesure ne voit pas.
      */
-    private fun outputBytes(opened: OpenedDocument, allowed: Verdict.Allowed, copy: CopiedInput, revision: Revision) =
-        SavePlan.outputBytes(opened, allowed.mode, copy.fingerprint.size, revision, scope::checkpoint)
-
-    /** `NotEnoughSpace` s'il manque [missingBytes] octets ; nul s'il n'en manque aucun. */
-    private fun notEnoughSpace(missingBytes: Long): Outcome.Refused? =
-        if (missingBytes > 0) Outcome.Refused(listOf(Refusal.NotEnoughSpace(missingBytes))) else null
+    private fun measure(opened: OpenedDocument, allowed: Verdict.Allowed, copy: CopiedInput, revision: Revision) =
+        SavePlan.measure(opened, allowed.mode, copy.fingerprint.size, revision, scope::checkpoint)
 
     /**
-     * Ouvre [copy] avec le mot de passe de la demande (R-14), le juge, et, s'il n'est pas refusé, le donne à [then] ;
-     * il est fermé au retour.
+     * Ce que la taille de l'enregistrement fait refuser : une révision plus grande que son plafond, seule, car libérer
+     * de la place n'y changerait rien (D-060, décision 3) ; sinon la place qui manque encore après [room], qui la
+     * mesure (`check`) ou la fait (`run`, R-20). Nul si tout tient.
+     */
+    private inline fun refusedBySize(size: SaveSize, room: (Long) -> Long): Outcome.Refused? {
+        work.limits.revisionBytes.refusal(size.revisionBytes)?.let { return Outcome.Refused(listOf(it)) }
+        val missing = room(size.outputBytes)
+        return if (missing > 0) Outcome.Refused(listOf(Refusal.NotEnoughSpace(missing))) else null
+    }
+
+    /**
+     * Ce que les plafonds de l'outil refusent de [copy] avant PdfBox (D-060, décision 3) : sa taille, seule, puis ce
+     * que compte sa structure ; nul s'ils l'admettent. Une copie gardée depuis `check` est rejugée comme une neuve.
+     */
+    private fun admission(copy: CopiedInput): Outcome.Refused? {
+        val limits = work.limits
+        val bytes = ChannelBytes(copy.channel, ChannelReads(), scope::checkpoint)
+        val refusals = limits.inputBytes.refusal(copy.fingerprint.size)?.let(::listOf)
+            ?: limits.refusalsOfStructure(bytes, scope::checkpoint)
+        return if (refusals.isEmpty()) null else Outcome.Refused(refusals)
+    }
+
+    /**
+     * Ouvre [copy] avec le mot de passe de la demande (R-14), s'il passe les plafonds d'avant PdfBox, le juge, et, s'il
+     * n'est pas refusé, le donne à [then] ; il est fermé au retour. Les pages au-delà de leur plafond sont refusées avec
+     * ce que refuse la garde (R-11).
      */
     private fun <T> judged(copy: CopiedInput, then: (OpenedDocument, Verdict.Allowed) -> Outcome<T>): Outcome<T> {
+        admission(copy)?.let { return it }
         val memory = scope.workspace.memory()
         val opening = DocumentOpener.open(copy.channel, work.request.password, memory, scope::checkpoint)
         return when (opening) {
             is Opening.Refused -> Outcome.Refused(listOf(opening.reason))
             is Opening.Opened -> opening.document.use { document ->
-                when (val verdict = Guard.judge(document.facts, work.modification)) {
+                val guarded = Guard.judge(document.facts, work.modification)
+                when (val verdict = work.limits.withPages(guarded, document.facts.pages)) {
                     is Verdict.Refused -> Outcome.Refused(verdict.reasons)
                     is Verdict.Allowed -> then(document, verdict)
                 }

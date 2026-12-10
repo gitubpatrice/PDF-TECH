@@ -7,7 +7,7 @@ import com.tom_roush.pdfbox.pdmodel.PDDocument
 
 /**
  * Ce qu'un outil annonce, avant de modifier un document, de ce qu'il y changera (R-20, D-060, décision 7). La borne de
- * la sortie s'en tire sans rien écrire ([SavePlan.outputBytes]), et l'enregistrement incrémental vérifie que la
+ * la sortie s'en tire sans rien écrire ([SavePlan.measure]), et l'enregistrement incrémental vérifie que la
  * modification n'a rien fait écrire d'autre ([SavePlan.save]).
  *
  * @property touched les dictionnaires et les tableaux existants qu'il changera, par identité. Ce qui s'en écrit se

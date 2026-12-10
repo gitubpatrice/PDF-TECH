@@ -136,7 +136,8 @@ class SavePlanTest {
 
     /**
      * Ce que compte R-20 pour un ajout : l'entrée, recopiée en tête, la révision que font écrire les objets que l'outil
-     * annonce ([WrittenSize.ofRevision], prouvé dans `RevisionSizeTest`), et ce qu'il dit ajouter.
+     * annonce ([WrittenSize.ofRevision], prouvé dans `RevisionSizeTest`), et ce qu'il dit ajouter ; ces deux derniers
+     * font la révision, que lit son plafond (R-13, D-060, décision 3).
      */
     @Test
     fun `an incremental save counts its input, the revision of what the tool announces and what it adds`() {
@@ -147,9 +148,10 @@ class SavePlanTest {
             val cos = document.document.document
             val graph = ObjectGraph.of(cos, revision.touched) {}
             val rewritten = WrittenSize.ofRevision(cos, graph, ChangeTracker.predicted(graph), encrypts = false) {}
-            val counted = SavePlan.outputBytes(document, SaveMode.INCREMENTAL, input.length(), revision, checkpoint = {})
+            val counted = SavePlan.measure(document, SaveMode.INCREMENTAL, input.length(), revision, checkpoint = {})
 
-            assertThat(counted).isEqualTo(input.length() + rewritten + ROTATE_BYTES)
+            assertThat(counted.revisionBytes).isEqualTo(rewritten + ROTATE_BYTES)
+            assertThat(counted.outputBytes).isEqualTo(input.length() + counted.revisionBytes)
         }
     }
 
@@ -174,7 +176,7 @@ class SavePlanTest {
 
     /**
      * Ce que compte R-20 pour une réécriture : ce que `COSWriter` écrira du document ([WrittenSize], prouvé dans
-     * `WrittenSizeTest`), puis la révision que l'outil annonce.
+     * `WrittenSizeTest`), puis la révision que l'outil annonce ; aucune révision tenue en mémoire.
      */
     @Test
     fun `a full save counts what the writer writes and the revision the tool announces`() {
@@ -182,9 +184,10 @@ class SavePlanTest {
 
         TestOpenings.opened(input, folder).use { document ->
             val written = WrittenSize.ofFullSave(document.document.document, encrypts = false) {}
-            val counted = SavePlan.outputBytes(document, SaveMode.FULL, input.length(), ADDING, checkpoint = {})
+            val counted = SavePlan.measure(document, SaveMode.FULL, input.length(), ADDING, checkpoint = {})
 
-            assertThat(counted).isEqualTo(written + REVISION_BYTES)
+            assertThat(counted.outputBytes).isEqualTo(written + REVISION_BYTES)
+            assertThat(counted.revisionBytes).isEqualTo(0L)
         }
     }
 
@@ -199,10 +202,10 @@ class SavePlanTest {
         TestOpenings.opened(input, folder, OWNER).use { document ->
             val encrypted = WrittenSize.ofFullSave(document.document.document, encrypts = true) {}
             val clear = WrittenSize.ofFullSave(document.document.document, encrypts = false) {}
-            val counted = SavePlan.outputBytes(document, SaveMode.FULL, input.length(), ADDING, checkpoint = {})
+            val counted = SavePlan.measure(document, SaveMode.FULL, input.length(), ADDING, checkpoint = {})
 
             assertThat(encrypted).isNotEqualTo(clear)
-            assertThat(counted).isEqualTo(encrypted + REVISION_BYTES)
+            assertThat(counted.outputBytes).isEqualTo(encrypted + REVISION_BYTES)
         }
     }
 

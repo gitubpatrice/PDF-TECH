@@ -111,6 +111,17 @@ public sealed interface Refusal : Parcelable {
             require(missingBytes > 0) { "une place manquante nulle" }
         }
     }
+
+    /**
+     * Le document dépasse le plafond [kind] de l'outil, qui vaut [ceiling] (R-13, D-060). La taille du fichier et celle
+     * de la révision viennent sans `NotEnoughSpace` : libérer de la place n'y changerait rien. Aucune sortie.
+     */
+    @Parcelize
+    public data class TooLarge(val kind: LimitKind, val ceiling: Long) : Refusal {
+        init {
+            require(ceiling > 0) { "un plafond nul" }
+        }
+    }
 }
 
 /** Ce qui a empêché une tâche de finir : un code, jamais un texte (R-23). */

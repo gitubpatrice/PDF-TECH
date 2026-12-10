@@ -6,8 +6,13 @@ import android.system.Os
 import android.system.OsConstants
 import android.system.StructPollfd
 import com.pdftech.pdf_tech.engine.contract.InputFingerprint
+import com.pdftech.pdf_tech.engine.contract.Refusal
+import com.pdftech.pdf_tech.engine.document.ByteSource
 import com.pdftech.pdf_tech.engine.document.InputReadException
+import com.pdftech.pdf_tech.engine.document.Limit
+import com.pdftech.pdf_tech.engine.document.ToolLimits
 import com.pdftech.pdf_tech.engine.write.Workspace
+import java.io.EOFException
 import java.io.File
 import java.io.FileDescriptor
 import java.io.FileNotFoundException
@@ -25,12 +30,19 @@ import java.security.MessageDigest
  */
 internal class CopiedInput(val fingerprint: InputFingerprint, val channel: FileChannel)
 
-/** Ce que donne la copie de l'entrée : la copie, ou la place qui manque pour la faire. */
+/** Ce que donne la copie de l'entrée : la copie, la place qui manque pour la faire, ou un plafond qui la refuse. */
 internal sealed interface Copying {
     class Copied(val input: CopiedInput) : Copying
 
     /** Il manque [missingBytes] octets pour la copie (R-20) : rien n'a été lu, rien n'est écrit. */
     data class NoRoom(val missingBytes: Long) : Copying
+
+    /** Les plafonds de l'outil refusent l'entrée, tous à la fois (R-13, D-060) ; rien n'est gardé. */
+    data class TooLarge(val reasons: List<Refusal.TooLarge>) : Copying {
+        init {
+            require(reasons.isNotEmpty()) { "un refus sans motif" }
+        }
+    }
 }
 
 /**
@@ -45,15 +57,20 @@ internal sealed interface Copying {
  * - une écriture qui échoue lève l'`IOException` de `RandomAccessFile`, qui porte l'`ErrnoException` du disque plein
  *   (`IoBridge`).
  *
+ * Les plafonds de l'outil passent avant la place (R-13, D-060, décision 3) : libérer de la place n'y changerait rien.
+ *
  * Un fichier ordinaire se lit par `pread` depuis l'octet 0, jamais à la position du descripteur, qu'un double
- * partage. Sa place se réserve d'abord ([DiskSpace][com.pdftech.pdf_tech.engine.write.DiskSpace]) : s'il ne tient pas,
- * rien ne s'écrit, et la tâche le refuse ([Copying.NoRoom]). Une copie qui n'a pas la taille du fichier (changé pendant
- * la lecture) est une entrée qui ne se lit pas.
+ * partage. Plus grand que son plafond, il est refusé sans rien lire ([Copying.TooLarge]). Sa place se réserve ensuite
+ * ([DiskSpace][com.pdftech.pdf_tech.engine.write.DiskSpace]) : s'il ne tient pas, rien ne s'écrit, et la tâche le
+ * refuse ([Copying.NoRoom]), sauf si les plafonds de sa structure, lus sur l'entrée même, le refusent déjà : plus de
+ * place ne le sauverait pas. Une copie qui n'a pas la taille du fichier (changé pendant la lecture) est une entrée qui
+ * ne se lit pas ; elle s'arrête dès qu'elle la dépasse.
  * Un tube ou une socket (un fournisseur qui n'a pas de fichier à donner) se lit en séquence, par `poll` à délai
  * court : un `read` bloqué n'atteindrait aucun `checkpoint`, et l'annulation finirait par arrêter `:pdf`. À la fin, le
  * fournisseur dit s'il a échoué (`checkError`) : sans cela, la copie serait tronquée, et PdfBox la réparerait sans
  * avis. Un tube simple ne le dit pas : ce cas-là reste au mieux. Sa taille n'étant pas connue, sa place ne se réserve
- * pas : un disque qui se remplit pendant sa copie est l'échec `StorageFull` (l'`errno` de l'écriture, §7).
+ * pas : un disque qui se remplit pendant sa copie est l'échec `StorageFull` (l'`errno` de l'écriture, §7). Sa copie
+ * s'arrête dès qu'elle dépasse le plafond de taille, et il est refusé.
  *
  * Un descripteur mandataire (`StorageManager.openProxyFileDescriptor`, API 26 : un fournisseur en ligne qui télécharge
  * pendant qu'on lit) se présente comme un fichier ordinaire, et rien ne l'en distingue : son `pread` attend le
@@ -72,30 +89,31 @@ internal object InputCopy {
 
     /**
      * Copie [source] dans `input/` de [workspace], en remplaçant une copie antérieure, et en calcule l'empreinte ; ou
-     * dit la place qui manque pour la faire. [source] reste à l'appelant. [checkpoint] est appelé à chaque morceau, et
-     * pendant l'attente d'un tube.
+     * dit ce que les plafonds de [limits] en refusent, ou la place qui manque pour la faire. [source] reste à
+     * l'appelant. [checkpoint] est appelé à chaque morceau, et pendant l'attente d'un tube.
      *
      * @throws InputReadException [source] ne s'est pas lu en entier.
      * @throws IOException la copie ne s'écrit pas.
      */
-    fun copy(source: ParcelFileDescriptor, workspace: Workspace, checkpoint: () -> Unit): Copying {
+    fun copy(source: ParcelFileDescriptor, workspace: Workspace, limits: ToolLimits, checkpoint: () -> Unit): Copying {
         val directory = workspace.inputDirectory()
         val copy = File(directory, NAME)
         val part = File(directory, PART_NAME)
         // La copie d'un plan plus ancien n'est plus celle de l'espace : sa place sert à la nouvelle.
         copy.delete()
         val file = RandomAccessFile(part, "rw")
-        var copied: CopiedInput? = null
+        var named: Copying.Copied? = null
         try {
             file.setLength(0)
             val transfer = Transfer(source, file, checkpoint)
-            val missing = transfer.reserve(workspace)
-            if (missing > 0) return Copying.NoRoom(missing)
-            val fingerprint = transfer.copy()
-            if (!part.renameTo(copy)) throw IOException("copie de l'entrée impossible à nommer")
-            return Copying.Copied(CopiedInput(fingerprint, file.channel).also { copied = it })
+            val copying = transfer.refused(workspace, limits) ?: transfer.copied(limits.inputBytes)
+            if (copying is Copying.Copied) {
+                if (!part.renameTo(copy)) throw IOException("copie de l'entrée impossible à nommer")
+                named = copying
+            }
+            return copying
         } finally {
-            if (copied == null) {
+            if (named == null) {
                 file.close()
                 part.delete()
             }
@@ -169,33 +187,89 @@ internal object InputCopy {
         )
 
         /**
+         * Ce qui refuse l'entrée avant sa copie, dans cet ordre : un fichier plus grand que son plafond, seul ; s'il ne
+         * tient pas sur le disque de [workspace], ce que sa structure fait refuser, ou à défaut la place qui manque.
+         * Nul s'il passe : sa place est alors réservée.
+         */
+        fun refused(workspace: Workspace, limits: ToolLimits): Copying? {
+            sizeRefusal(limits.inputBytes)?.let { return Copying.TooLarge(listOf(it)) }
+            val missing = reserve(workspace)
+            // Plus de place ne sauverait pas ce que sa structure fait refuser : il l'est sans en faire libérer.
+            val refusals = if (missing > 0) structureRefusals(limits) else emptyList()
+            return when {
+                refusals.isNotEmpty() -> Copying.TooLarge(refusals)
+                missing > 0 -> Copying.NoRoom(missing)
+                else -> null
+            }
+        }
+
+        /** La copie, et son empreinte ; un tube plus long que [limit] la fait refuser, et elle s'arrête là. */
+        fun copied(limit: Limit): Copying =
+            copy(limit)?.let { Copying.Copied(CopiedInput(it, target.channel)) } ?: Copying.TooLarge(listOf(limit.exceeded))
+
+        /**
          * Réserve dans [workspace] la place d'un fichier ordinaire, sa taille étant connue : rend les octets qui
          * manquent, zéro s'il tient. Un tube ne se réserve pas, ni un fichier vide (rien à réserver, et `fallocate`
          * refuse une longueur nulle).
          */
-        fun reserve(workspace: Workspace): Long =
+        private fun reserve(workspace: Workspace): Long =
             if (regular && status.st_size > 0) workspace.reserve(target.fd, status.st_size) else 0
 
-        fun copy(): InputFingerprint {
+        /** Le refus d'un fichier ordinaire plus grand que [limit] ; nul pour un tube, dont la taille n'est pas dite. */
+        private fun sizeRefusal(limit: Limit): Refusal.TooLarge? = if (regular) limit.refusal(status.st_size) else null
+
+        /**
+         * Ce que la structure d'un fichier ordinaire fait refuser ([ToolLimits.refusalsOfStructure]), lue sur l'entrée
+         * même ; rien pour un tube, qui ne se relit pas.
+         */
+        private fun structureRefusals(limits: ToolLimits): List<Refusal.TooLarge> =
+            if (regular) limits.refusalsOfStructure(DescriptorBytes(), checkpoint) else emptyList()
+
+        /** L'empreinte de la copie ; nul si un tube dépasse [limit] : sa copie s'arrête là. */
+        private fun copy(limit: Limit): InputFingerprint? {
             if (regular) {
-                copyAll { reading { Os.pread(descriptor, buffer, 0, buffer.size, size) } }
-                if (size != status.st_size) throw InputReadException(IOException("taille changée pendant la copie"))
+                val whole = copyAll(status.st_size) { reading { Os.pread(descriptor, buffer, 0, buffer.size, size) } }
+                if (!whole || size != status.st_size) throw InputReadException(IOException("taille changée pendant la copie"))
             } else {
-                copyAll(::readWhenReady)
+                if (!copyAll(limit.ceiling, ::readWhenReady)) return null
                 reading { source.checkError() }
             }
             return InputFingerprint(size, digest.digest().toHexString())
         }
 
-        /** Copie ce que rend [read] jusqu'à la fin du fichier (zéro octet lu). */
-        private inline fun copyAll(read: () -> Int) {
+        /**
+         * Copie ce que rend [read] jusqu'à la fin du fichier (zéro octet lu) ; faux dès que la copie dépasserait [limit]
+         * octets, et elle s'arrête là.
+         */
+        private inline fun copyAll(limit: Long, read: () -> Int): Boolean {
             while (true) {
                 checkpoint()
                 val count = read()
-                if (count == 0) return
+                if (count == 0) return true
+                size += count
+                if (size > limit) return false
                 digest.update(buffer, 0, count)
                 target.write(buffer, 0, count)
-                size += count
+            }
+        }
+
+        /**
+         * Les octets d'un fichier ordinaire, lus par `pread`, sans toucher la position du descripteur ; [checkpoint]
+         * avant chaque lecture. Un fichier qui a raccourci depuis `fstat` ne se lit pas ([InputReadException]).
+         */
+        private inner class DescriptorBytes : ByteSource {
+            override val length: Long = status.st_size
+
+            override fun read(offset: Long, size: Int): ByteArray {
+                checkpoint()
+                val bytes = ByteArray(size)
+                var read = 0
+                while (read < size) {
+                    val count = reading { Os.pread(descriptor, bytes, read, size - read, offset + read) }
+                    if (count == 0) throw InputReadException(EOFException("fichier raccourci depuis sa taille"))
+                    read += count
+                }
+                return bytes
             }
         }
 

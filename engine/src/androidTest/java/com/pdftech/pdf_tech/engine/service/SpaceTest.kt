@@ -4,6 +4,7 @@ import android.system.Os
 import com.google.common.collect.Range
 import com.google.common.truth.Truth.assertThat
 import com.pdftech.pdf_tech.engine.contract.Failure
+import com.pdftech.pdf_tech.engine.contract.LimitKind
 import com.pdftech.pdf_tech.engine.contract.Outcome
 import com.pdftech.pdf_tech.engine.contract.Refusal
 import com.pdftech.pdf_tech.engine.contract.WorkspaceRef
@@ -89,6 +90,25 @@ internal class SpaceTest : FrontierHarness() {
                 val missing = missingBytes(plan(Probe.DONE.request(workspace), opener(large)))
 
                 assertThat(missing).isIn(Range.closed(LARGE_BYTES / 4, LARGE_BYTES * 3 / 4))
+                assertThat(File(directoryOf(workspace), Workspace.INPUT).list().orEmpty()).isEmpty()
+            }
+        }
+    }
+
+    /**
+     * Le document ne tient pas sur le disque, et dépasse le plafond de taille de l'outil : il est refusé pour ce
+     * plafond, seul, pas faute de place, que libérer ne servirait à rien (R-13, D-060, décision 3). Rien n'est copié.
+     */
+    @Test
+    fun aDocumentOverItsCeilingIsRefusedForItRatherThanForRoom() {
+        assumeTrue("lest sur un émulateur seulement", onEmulator())
+        withLargeDocument { large ->
+            Ballast(context).use { ballast ->
+                val workspace = workspaceOf(Probe.TOO_BIG)
+                ballast.leave(LARGE_BYTES / 2)
+
+                assertThat(plan(Probe.TOO_BIG.request(workspace), opener(large)))
+                    .isEqualTo(Outcome.Refused(listOf(Refusal.TooLarge(LimitKind.INPUT_BYTES, TOO_BIG_CEILING))))
                 assertThat(File(directoryOf(workspace), Workspace.INPUT).list().orEmpty()).isEmpty()
             }
         }
@@ -238,6 +258,9 @@ internal class SpaceTest : FrontierHarness() {
         /** Assez pour que la dérive du disque d'un émulateur pendant un test (journaux…) ne compte pas. */
         const val LARGE_BYTES = 16L * 1024 * 1024
         const val SEED = 20_261_210
+
+        /** Le plafond de taille de [Probe.TOO_BIG]. */
+        const val TOO_BIG_CEILING = 1024L
 
         /** Ce que d'autres que le test peuvent écrire sur le disque pendant qu'il tourne. */
         const val SLACK_BYTES = 64L * 1024 * 1024

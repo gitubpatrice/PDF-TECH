@@ -23,8 +23,10 @@ import com.pdftech.pdf_tech.engine.contract.RotatePages
 import com.pdftech.pdf_tech.engine.contract.Rotation
 import com.pdftech.pdf_tech.engine.contract.ToolRequest
 import com.pdftech.pdf_tech.engine.contract.WorkspaceRef
+import com.pdftech.pdf_tech.engine.document.Limits
 import com.pdftech.pdf_tech.engine.document.Modification
 import com.pdftech.pdf_tech.engine.document.ModificationKind
+import com.pdftech.pdf_tech.engine.document.ToolLimits
 import com.pdftech.pdf_tech.engine.job.DocumentTool
 import com.pdftech.pdf_tech.engine.job.DocumentWork
 import com.pdftech.pdf_tech.engine.job.JobCancelledException
@@ -154,6 +156,45 @@ internal enum class Probe {
         override fun act(scope: ModifyScope, workspace: File): Unit = error("une sortie qui ne tient pas ne fait pas tourner l'outil")
     },
 
+    // Les plafonds (R-13, D-060, décision 3) : ceux de Pivoter, un seul resserré ([tightened]) ; la sonde ne tourne que
+    // si le document passe.
+
+    /** Une entrée de 1 Kio au plus : tout document du corpus la dépasse. */
+    TOO_BIG {
+        override val limits = tightened(inputBytes = KIB, encryptedInputBytes = KIB)
+
+        override fun act(scope: ModifyScope, workspace: File): Unit = error("un document trop grand ne fait pas tourner l'outil")
+    },
+
+    /** Un chiffré de 16 Kio au plus, tout autre document comme Pivoter : 28 085 octets en clair passent, 29 781 chiffrés non. */
+    TOO_BIG_IF_ENCRYPTED {
+        override val limits = tightened(encryptedInputBytes = 16 * KIB)
+
+        override fun act(scope: ModifyScope, workspace: File) = Unit
+    },
+
+    /** Un objet au plus : tout document en a davantage. */
+    TOO_MANY_OBJECTS {
+        override val limits = tightened(objects = 1)
+
+        override fun act(scope: ModifyScope, workspace: File): Unit = error("un document trop grand ne fait pas tourner l'outil")
+    },
+
+    /** Une page au plus : les documents signés ou certifiés du corpus en ont deux. */
+    TOO_MANY_PAGES {
+        override val limits = tightened(pages = 1)
+
+        override fun act(scope: ModifyScope, workspace: File): Unit = error("un document trop grand ne fait pas tourner l'outil")
+    },
+
+    /** Une révision d'un octet au plus, et qui en annonce plus que tout disque n'en tient : le plafond vient avant la place. */
+    TOO_LARGE_A_REVISION {
+        override val limits = tightened(revisionBytes = 1)
+        override val addedBytes = 1L shl 50
+
+        override fun act(scope: ModifyScope, workspace: File): Unit = error("une révision trop grande ne fait pas tourner l'outil")
+    },
+
     /**
      * Lève l'erreur d'une écriture sur un disque plein, enveloppée comme PdfBox enveloppe parfois la sienne : la
      * vraie `ErrnoException` d'`IoBridge`, sur tout appareil, sans rien remplir.
@@ -194,6 +235,9 @@ internal enum class Probe {
      * n'annonce aucun objet changé, et n'en change aucun, sauf celle qui le dit.
      */
     open val addedBytes: Long = REVISION_BYTES
+
+    /** Les plafonds de l'outil : ceux de Pivoter, sauf pour celle qui le dit. */
+    open val limits: ToolLimits = Limits.ROTATE
 
     abstract fun act(scope: ModifyScope, workspace: File)
 
@@ -239,7 +283,7 @@ internal class ProbeTools(private val root: File) : ToolDispatcher {
 
                 override fun revision(document: PDDocument, checkpoint: () -> Unit) = Revision(emptyList(), probe.addedBytes)
             }
-            DocumentWork(request, probe.modification, tool)
+            DocumentWork(request, probe.modification, tool, probe.limits)
         }
     }
 
@@ -285,6 +329,17 @@ private const val LEFTOVER_BYTES = 4_096
 private const val LONG_MILLIS = 60_000L
 private const val HUGE_FIELDS = 8_000
 private const val LONGEST_NAME = 128
+
+private const val KIB = 1024L
+
+/** Les plafonds de Pivoter ([Limits.ROTATE]), sauf ceux que la sonde resserre. */
+private fun tightened(
+    inputBytes: Long = Limits.ROTATE.inputBytes.ceiling,
+    encryptedInputBytes: Long = Limits.ROTATE.encryptedInputBytes.ceiling,
+    objects: Long = Limits.ROTATE.objects.ceiling,
+    pages: Long = Limits.ROTATE.pages.ceiling,
+    revisionBytes: Long = Limits.ROTATE.revisionBytes.ceiling,
+) = ToolLimits(inputBytes, encryptedInputBytes, objects, pages, revisionBytes)
 
 private fun seen(workspace: File, lines: List<String>) = File(workspace, ProbeTools.SEEN).writeText(lines.joinToString("\n"))
 
