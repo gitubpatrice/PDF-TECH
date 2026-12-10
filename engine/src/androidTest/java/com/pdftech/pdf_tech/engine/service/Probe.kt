@@ -27,6 +27,7 @@ import com.pdftech.pdf_tech.engine.document.Limits
 import com.pdftech.pdf_tech.engine.document.Modification
 import com.pdftech.pdf_tech.engine.document.ModificationKind
 import com.pdftech.pdf_tech.engine.document.ToolLimits
+import com.pdftech.pdf_tech.engine.document.WorkingLimit
 import com.pdftech.pdf_tech.engine.job.DocumentTool
 import com.pdftech.pdf_tech.engine.job.DocumentWork
 import com.pdftech.pdf_tech.engine.job.JobCancelledException
@@ -196,6 +197,40 @@ internal enum class Probe {
     },
 
     /**
+     * Une mémoire de travail d'un octet par octet du document, plus 1 Mio ([SMALL_WORKING]) : un document du corpus y
+     * tient, une bombe de décompression non (D-060, décision 4).
+     */
+    TOO_MUCH_WORKING_MEMORY {
+        override val limits = tightened(working = SMALL_WORKING)
+
+        override fun act(scope: ModifyScope, workspace: File): Unit = error("une bombe ne fait pas tourner l'outil")
+    },
+
+    /**
+     * La même mémoire de travail, que la sonde dépasse pendant l'enregistrement ([outgrowSilently]) : un outil qui crée
+     * plus que le plafond du document est refusé, même si l'erreur a été avalée, et rien ne sort.
+     */
+    CREATES_BEYOND_ITS_WORKING_MEMORY {
+        override val limits = tightened(working = SMALL_WORKING)
+
+        override fun act(scope: ModifyScope, workspace: File) = Unit
+
+        override fun change(document: PDDocument) = outgrowSilently(document)
+    },
+
+    /**
+     * La même mémoire de travail, que la sonde dépasse dès le plan, pendant que la tâche mesure sa révision
+     * ([outgrowSilently]) : le plan relève le manque avalé, et refuse ; l'outil ne tourne pas.
+     */
+    REVISES_BEYOND_ITS_WORKING_MEMORY {
+        override val limits = tightened(working = SMALL_WORKING)
+
+        override fun act(scope: ModifyScope, workspace: File): Unit = error("un plan refusé ne fait pas tourner l'outil")
+
+        override fun revise(document: PDDocument) = outgrowSilently(document)
+    },
+
+    /**
      * Lève l'erreur d'une écriture sur un disque plein, enveloppée comme PdfBox enveloppe parfois la sienne : la
      * vraie `ErrnoException` d'`IoBridge`, sur tout appareil, sans rien remplir.
      */
@@ -244,6 +279,9 @@ internal enum class Probe {
     /** Ce que la sonde change au document, après [act] : rien, sauf pour celle qui le dit. */
     open fun change(document: PDDocument) = Unit
 
+    /** Ce que la sonde fait du document quand la tâche lui demande sa révision : rien, sauf pour celle qui le dit. */
+    open fun revise(document: PDDocument) = Unit
+
     /**
      * Un espace de travail neuf, créé sous le cache de [context] comme l'appli le crée (R-21), où la sonde lira ce
      * qu'elle doit faire.
@@ -281,7 +319,10 @@ internal class ProbeTools(private val root: File) : ToolDispatcher {
             val tool = object : DocumentTool {
                 override fun modify(document: PDDocument, scope: ModifyScope) = act(probe, document, scope, workspace)
 
-                override fun revision(document: PDDocument, checkpoint: () -> Unit) = Revision(emptyList(), probe.addedBytes)
+                override fun revision(document: PDDocument, checkpoint: () -> Unit): Revision {
+                    probe.revise(document)
+                    return Revision(emptyList(), probe.addedBytes)
+                }
             }
             DocumentWork(request, probe.modification, tool, probe.limits)
         }
@@ -331,15 +372,37 @@ private const val HUGE_FIELDS = 8_000
 private const val LONGEST_NAME = 128
 
 private const val KIB = 1024L
+private const val MIB = 1024 * KIB
+
+/** La mémoire de travail de [Probe.TOO_MUCH_WORKING_MEMORY] : un octet par octet du document, plus 1 Mio. */
+internal val SMALL_WORKING = WorkingLimit(perInputByte = 1, baseBytes = MIB)
+
+/** Ce que crée [outgrowSilently] : plusieurs fois [SMALL_WORKING] d'un document du corpus. */
+private const val BEYOND_SMALL_WORKING_BYTES = 4 * 1024 * 1024
+
+/**
+ * Crée dans [document] un flux de [BEYOND_SMALL_WORKING_BYTES] octets, au-delà de [SMALL_WORKING], et avale l'erreur du
+ * tampon qui ne tient pas, comme PdfBox tolérant avale celle d'un flux d'objets : la tâche doit la relever.
+ */
+private fun outgrowSilently(document: PDDocument) {
+    try {
+        document.document.createCOSStream().createRawOutputStream().use { it.write(ByteArray(BEYOND_SMALL_WORKING_BYTES)) }
+    } catch (expected: IOException) {
+        // Avalée : c'est ce que la sonde éprouve.
+    }
+}
 
 /** Les plafonds de Pivoter ([Limits.ROTATE]), sauf ceux que la sonde resserre. */
+// LongParameterList : un paramètre par plafond de `ToolLimits`, chacun à sa valeur de production par défaut.
+@Suppress("LongParameterList")
 private fun tightened(
     inputBytes: Long = Limits.ROTATE.inputBytes.ceiling,
     encryptedInputBytes: Long = Limits.ROTATE.encryptedInputBytes.ceiling,
     objects: Long = Limits.ROTATE.objects.ceiling,
     pages: Long = Limits.ROTATE.pages.ceiling,
     revisionBytes: Long = Limits.ROTATE.revisionBytes.ceiling,
-) = ToolLimits(inputBytes, encryptedInputBytes, objects, pages, revisionBytes)
+    working: WorkingLimit = Limits.ROTATE.working,
+) = ToolLimits(inputBytes, encryptedInputBytes, objects, pages, revisionBytes, working)
 
 private fun seen(workspace: File, lines: List<String>) = File(workspace, ProbeTools.SEEN).writeText(lines.joinToString("\n"))
 

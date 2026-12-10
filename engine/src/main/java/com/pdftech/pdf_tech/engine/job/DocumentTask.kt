@@ -11,14 +11,17 @@ import com.pdftech.pdf_tech.engine.contract.OutputKind
 import com.pdftech.pdf_tech.engine.contract.Outputs
 import com.pdftech.pdf_tech.engine.contract.PlanTerms
 import com.pdftech.pdf_tech.engine.contract.Refusal
+import com.pdftech.pdf_tech.engine.document.Admission
 import com.pdftech.pdf_tech.engine.document.ChannelBytes
 import com.pdftech.pdf_tech.engine.document.ChannelReads
 import com.pdftech.pdf_tech.engine.document.DocumentOpener
 import com.pdftech.pdf_tech.engine.document.Guard
 import com.pdftech.pdf_tech.engine.document.InputReadException
+import com.pdftech.pdf_tech.engine.document.Limit
 import com.pdftech.pdf_tech.engine.document.Modification
 import com.pdftech.pdf_tech.engine.document.OpenedDocument
 import com.pdftech.pdf_tech.engine.document.Opening
+import com.pdftech.pdf_tech.engine.document.TooLargeException
 import com.pdftech.pdf_tech.engine.document.ToolLimits
 import com.pdftech.pdf_tech.engine.document.Verdict
 import com.pdftech.pdf_tech.engine.write.Edit
@@ -89,9 +92,10 @@ internal data class JudgedPlan(val terms: PlanTerms, val fingerprint: InputFinge
  * Les refus de l'ouverture (`PasswordRequired`…) sont des refus ; une entrée qui ne se lit pas, l'échec
  * `InputUnavailable(READ_FAILED)` (§7).
  *
- * Les plafonds de l'outil se lisent par phases (R-13, D-060, décision 3), chacune avec tous ses refus (R-11) : la
- * taille de l'entrée avant la copie, seule ; ce que compte la structure de la copie, avant PdfBox ; les pages avec les
- * refus de la garde ; enfin la révision, seule, avant la place.
+ * Les plafonds de l'outil se lisent par phases (R-13, D-060, décisions 3 et 4), chacune avec tous ses refus (R-11) :
+ * la taille de l'entrée avant la copie, seule ; ce que compte la structure de la copie, avant PdfBox ; sa mémoire de
+ * travail, pendant et après l'ouverture, seule ; les pages avec les refus de la garde ; enfin la révision, seule, avant
+ * la place.
  *
  * La place se mesure deux fois (R-20) : avant la copie, qui ne se fait que si l'entrée tient, sa place réservée ; puis,
  * document jugé, contre la sortie estimée, à `check` après les refus de la garde, à `run` juste avant d'écrire, où elle
@@ -187,29 +191,37 @@ internal class DocumentTask(private val work: DocumentWork, private val scope: J
     }
 
     /**
-     * Ce que les plafonds de l'outil refusent de [copy] avant PdfBox (D-060, décision 3) : sa taille, seule, puis ce
-     * que compte sa structure ; nul s'ils l'admettent. Une copie gardée depuis `check` est rejugée comme une neuve.
+     * Juge [copy] : les plafonds d'avant PdfBox (D-060, décisions 3 et 4), rejugés sur une copie gardée depuis `check`
+     * comme sur une neuve ; puis son ouverture avec le mot de passe de la demande (R-14), au plus le plafond de sa
+     * mémoire de travail ; et, s'il n'est pas refusé, [then]. Une mémoire de travail qui dépasse son plafond, à
+     * l'ouverture ou après, en est le seul refus : la sortie d'un `run`, jamais nommée, est effacée.
      */
-    private fun admission(copy: CopiedInput): Outcome.Refused? {
-        val limits = work.limits
+    private fun <T> judged(copy: CopiedInput, then: (OpenedDocument, Verdict.Allowed) -> Outcome<T>): Outcome<T> {
         val bytes = ChannelBytes(copy.channel, ChannelReads(), scope::checkpoint)
-        val refusals = limits.inputBytes.refusal(copy.fingerprint.size)?.let(::listOf)
-            ?: limits.refusalsOfStructure(bytes, scope::checkpoint)
-        return if (refusals.isEmpty()) null else Outcome.Refused(refusals)
+        val working = when (val admission = work.limits.admission(bytes, scope::checkpoint)) {
+            is Admission.Refused -> return Outcome.Refused(admission.reasons)
+            is Admission.Admitted -> admission.working
+        }
+        return try {
+            opened(copy, working, then)
+        } catch (exceeded: TooLargeException) {
+            Outcome.Refused(listOf(exceeded.exceeded))
+        }
     }
 
     /**
-     * Ouvre [copy] avec le mot de passe de la demande (R-14), s'il passe les plafonds d'avant PdfBox, le juge, et, s'il
-     * n'est pas refusé, le donne à [then] ; il est fermé au retour. Les pages au-delà de leur plafond sont refusées avec
-     * ce que refuse la garde (R-11).
+     * [copy] admis, ouvert avec au plus [working] de mémoire de travail, jugé par la garde, ses pages au-delà de leur
+     * plafond refusées avec ce qu'elle refuse (R-11) ; puis [then]. Tout ce qui suit l'ouverture relève ce que PdfBox a
+     * avalé ([OpenedDocument.checked]) ; le document est fermé au retour.
      */
-    private fun <T> judged(copy: CopiedInput, then: (OpenedDocument, Verdict.Allowed) -> Outcome<T>): Outcome<T> {
-        admission(copy)?.let { return it }
-        val memory = scope.workspace.memory()
-        val opening = DocumentOpener.open(copy.channel, work.request.password, memory, scope::checkpoint)
-        return when (opening) {
-            is Opening.Refused -> Outcome.Refused(listOf(opening.reason))
-            is Opening.Opened -> opening.document.use { document ->
+    private fun <T> opened(copy: CopiedInput, working: Limit, then: (OpenedDocument, Verdict.Allowed) -> Outcome<T>): Outcome<T> {
+        val memory = scope.workspace.memory(working)
+        val document = when (val opening = DocumentOpener.open(copy.channel, work.request.password, memory, scope::checkpoint)) {
+            is Opening.Refused -> return Outcome.Refused(listOf(opening.reason))
+            is Opening.Opened -> opening.document
+        }
+        return document.use {
+            document.checked {
                 val guarded = Guard.judge(document.facts, work.modification)
                 when (val verdict = work.limits.withPages(guarded, document.facts.pages)) {
                     is Verdict.Refused -> Outcome.Refused(verdict.reasons)

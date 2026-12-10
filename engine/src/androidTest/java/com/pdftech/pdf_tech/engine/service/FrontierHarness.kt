@@ -157,6 +157,10 @@ internal abstract class FrontierHarness {
     protected fun outputIn(workspace: WorkspaceRef): ByteArray =
         File(directoryOf(workspace), "${Workspace.OUT}/$OUTPUT").readBytes()
 
+    /** Les sorties de [workspace], finies ou en cours ; aucune si `out/` n'existe pas. */
+    protected fun outputsIn(workspace: WorkspaceRef): List<String> =
+        File(directoryOf(workspace), Workspace.OUT).list().orEmpty().toList()
+
     protected fun ranIn(workspace: WorkspaceRef): Boolean = File(directoryOf(workspace), ProbeTools.RAN).exists()
 
     /** Ce que la sonde a vu, une ligne par chose. */

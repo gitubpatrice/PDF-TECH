@@ -2,13 +2,17 @@ package com.pdftech.pdf_tech.engine.write
 
 import com.google.common.truth.Truth.assertThat
 import com.pdftech.pdf_tech.engine.contract.Consequence
+import com.pdftech.pdf_tech.engine.contract.LimitKind
 import com.pdftech.pdf_tech.engine.contract.PlanTerms
 import com.pdftech.pdf_tech.engine.document.DiskFullException
+import com.pdftech.pdf_tech.engine.document.Limit
 import com.pdftech.pdf_tech.engine.document.OpenedDocument
 import com.pdftech.pdf_tech.engine.document.Opening
 import com.pdftech.pdf_tech.engine.document.PdfMemory
 import com.pdftech.pdf_tech.engine.document.SaveMode
+import com.pdftech.pdf_tech.engine.document.TestLimits
 import com.pdftech.pdf_tech.engine.document.TestOpenings
+import com.pdftech.pdf_tech.engine.document.TooLargeException
 import com.pdftech.pdf_tech.engine.document.Verdict
 import com.pdftech.pdf_tech.engine.document.openedWithOwnerPassword
 import com.tom_roush.pdfbox.cos.COSDictionary
@@ -216,7 +220,7 @@ class SavePlanTest {
      */
     @Test
     fun `a lack of room swallowed during the modification is a full disk`() {
-        val memory = PdfMemory(TestOpenings.scratchIn(folder), CEILING_BYTES, mainMemoryBytes = 0)
+        val memory = PdfMemory(TestOpenings.scratchIn(folder), CEILING_BYTES, TestLimits.NO_WORKING_CEILING, mainMemoryBytes = 0)
         val opening = TestOpenings.opening(plain(), memory)
 
         (opening as Opening.Opened).document.use { document ->
@@ -224,6 +228,25 @@ class SavePlanTest {
                 val allowed = Verdict.Allowed(SaveMode.FULL, PlanTerms())
                 SavePlan.save(document, allowed, Edit(ADDING, ::swallowALackOfRoom), ByteArrayOutputStream()) {}
             }
+        }
+    }
+
+    /**
+     * De même, une mémoire de travail portée au-delà du plafond relatif du document, avant la place : l'enregistrement
+     * relève ce refus, jamais un disque plein (D-060, décision 4).
+     */
+    @Test
+    fun `a working memory over its ceiling, swallowed during the modification, is that refusal`() {
+        val ceiling = Limit(LimitKind.WORKING_BYTES, CEILING_BYTES)
+        val memory = PdfMemory(TestOpenings.scratchIn(folder), TestOpenings.UNBOUNDED, ceiling, mainMemoryBytes = 0)
+        val opening = TestOpenings.opening(plain(), memory)
+
+        (opening as Opening.Opened).document.use { document ->
+            val refused = assertThrows<TooLargeException> {
+                val allowed = Verdict.Allowed(SaveMode.FULL, PlanTerms())
+                SavePlan.save(document, allowed, Edit(ADDING, ::swallowALackOfRoom), ByteArrayOutputStream()) {}
+            }
+            assertThat(refused.exceeded).isEqualTo(ceiling.exceeded)
         }
     }
 

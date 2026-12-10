@@ -5,6 +5,7 @@ import android.system.OsConstants
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.Truth.assertWithMessage
+import com.pdftech.pdf_tech.engine.contract.LimitKind
 import com.pdftech.pdf_tech.engine.contract.Password
 import com.pdftech.pdf_tech.engine.contract.Refusal
 import com.pdftech.pdf_tech.engine.job.JobCancelledException
@@ -31,7 +32,7 @@ class DocumentOpenerTest {
     private val scratch = File(context.cacheDir, "document-scratch")
 
     /** Tout en fichiers de travail : leur ménage se voit. */
-    private val onDisk = PdfMemory(scratch, UNBOUNDED, mainMemoryBytes = 0)
+    private val onDisk = PdfMemory(scratch, UNBOUNDED, TestLimits.NO_WORKING_CEILING, mainMemoryBytes = 0)
 
     /** Des fichiers de travail existent à cet instant : une vérification de leur ménage n'est pas vide. */
     private val scratchInUse: Boolean get() = scratch.list()!!.isNotEmpty()
@@ -220,7 +221,7 @@ class DocumentOpenerTest {
     @Test
     fun anOpeningThatCannotStartStillClosesTheDescriptorItWasGiven() {
         val channel = channel("texte-latin.pdf")
-        val missing = PdfMemory(File(scratch, "absent"), UNBOUNDED, mainMemoryBytes = 0)
+        val missing = PdfMemory(File(scratch, "absent"), UNBOUNDED, TestLimits.NO_WORKING_CEILING, mainMemoryBytes = 0)
 
         assertThrows(IOException::class.java) { DocumentOpener.open(channel, null, missing) {} }
 
@@ -297,29 +298,35 @@ class DocumentOpenerTest {
     /**
      * Le disque se remplit pendant l'analyse, PdfBox débordant dans ses fichiers de travail : un disque plein
      * ([DiskFullException]), qui porte l'`errno` de l'écriture refusée, jamais un refus du document ; tout est fermé.
+     * Sous un plafond du document qui borne avant la place aussi (D-060, décision 4) : le disque plein passe d'abord.
      */
     @Test
     fun aDiskThatFillsDuringTheAnalysisIsAFullDiskNeverARefusal() {
         assumeTrue("disque rempli sur un émulateur seulement", onEmulator())
-        val channel = channel("long-250p.pdf")
-        var filled = false
+        val underItsCeiling = PdfMemory(scratch, UNBOUNDED, Limit(LimitKind.WORKING_BYTES, GIB), mainMemoryBytes = 0)
+        assertThat(underItsCeiling.ceilingBinds).isTrue()
 
-        val thrown = Ballast(context).use { ballast ->
-            assertThrows(DiskFullException::class.java) {
-                DocumentOpener.open(channel, null, onDisk) {
-                    if (!filled && scratchInUse) {
-                        ballast.fill()
-                        filled = true
+        for (memory in listOf(onDisk, underItsCeiling)) {
+            val channel = channel("long-250p.pdf")
+            var filled = false
+
+            val thrown = Ballast(context).use { ballast ->
+                assertThrows(DiskFullException::class.java) {
+                    DocumentOpener.open(channel, null, memory) {
+                        if (!filled && scratchInUse) {
+                            ballast.fill()
+                            filled = true
+                        }
                     }
                 }
             }
-        }
 
-        assertThat(filled).isTrue()
-        val errnos = thrown.causes().filterIsInstance<ErrnoException>().map { it.errno }
-        assertThat(errnos.toList()).containsAnyOf(OsConstants.ENOSPC, OsConstants.EDQUOT)
-        assertThat(channel.isOpen).isFalse()
-        assertThat(scratch.list()).isEmpty()
+            assertThat(filled).isTrue()
+            val errnos = thrown.causes().filterIsInstance<ErrnoException>().map { it.errno }
+            assertThat(errnos.toList()).containsAnyOf(OsConstants.ENOSPC, OsConstants.EDQUOT)
+            assertThat(channel.isOpen).isFalse()
+            assertThat(scratch.list()).isEmpty()
+        }
     }
 
     /**
@@ -348,7 +355,7 @@ class DocumentOpenerTest {
     @Test
     fun aDocumentThatOutgrowsItsCeilingIsAFullDiskNeverARefusalNorAnOpenedDocument() {
         val channel = channel("flux-objets.pdf")
-        val noRoom = PdfMemory(scratch, overflowBytes = 0, mainMemoryBytes = 0)
+        val noRoom = PdfMemory(scratch, overflowBytes = 0, TestLimits.NO_WORKING_CEILING, mainMemoryBytes = 0)
 
         val thrown = assertThrows(DiskFullException::class.java) { DocumentOpener.open(channel, null, noRoom) {} }
 
@@ -380,7 +387,7 @@ class DocumentOpenerTest {
     private fun open(
         name: String,
         password: Password?,
-        memory: PdfMemory = PdfMemory(scratch, UNBOUNDED),
+        memory: PdfMemory = PdfMemory(scratch, UNBOUNDED, TestLimits.NO_WORKING_CEILING),
     ): Pair<Opening, FileChannel> {
         val channel = channel(name)
         return DocumentOpener.open(channel, password, memory) {} to channel
@@ -466,5 +473,8 @@ class DocumentOpenerTest {
 
         /** Une mémoire de travail sans plafond qui compte : ces tests ne mesurent pas la place. */
         const val UNBOUNDED = Long.MAX_VALUE
+
+        /** Un plafond du document qui borne avant la place, et que l'analyse n'atteint pas : seul le disque l'arrête. */
+        const val GIB = 1L shl 30
     }
 }

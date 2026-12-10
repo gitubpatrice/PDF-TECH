@@ -11,7 +11,7 @@ internal object TestOpenings {
 
     /** [input] ouvert avec [password], sa mémoire de travail dans `scratch/` de [folder] ; il doit s'ouvrir. */
     fun opened(input: File, folder: File, password: String? = null): OpenedDocument {
-        val opening = opening(input, PdfMemory(scratchIn(folder), UNBOUNDED), password)
+        val opening = opening(input, PdfMemory(scratchIn(folder), UNBOUNDED, TestLimits.NO_WORKING_CEILING), password)
         return (opening as Opening.Opened).document
     }
 

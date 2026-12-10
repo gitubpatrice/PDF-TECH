@@ -6,7 +6,6 @@ import org.junit.jupiter.api.io.TempDir
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.zip.Deflater
-import java.util.zip.DeflaterOutputStream
 
 /**
  * Ce que compte la passe d'avant PdfBox (R-13, D-060, décision 3), sur des PDF écrits à la main : les entrées en usage
@@ -65,9 +64,9 @@ class ObjectCountTest {
         val predicted = "/Filter /FlateDecode /DecodeParms << /Predictor 12 /Columns 4 >>"
         val encodings = listOf(
             "" to { rows: ByteArray -> rows },
-            "/Filter /FlateDecode" to { rows: ByteArray -> deflate(rows) },
-            "/Filter [/FlateDecode] /DecodeParms [<< /Predictor 2 /Columns 4 >>]" to { rows: ByteArray -> deflate(tiff(rows)) },
-        ) + (0 until PNG_FILTERS).map { first -> predicted to { rows: ByteArray -> deflate(png(rows, first)) } }
+            "/Filter /FlateDecode" to { rows: ByteArray -> deflated(rows) },
+            "/Filter [/FlateDecode] /DecodeParms [<< /Predictor 2 /Columns 4 >>]" to { rows: ByteArray -> deflated(tiff(rows)) },
+        ) + (0 until PNG_FILTERS).map { first -> predicted to { rows: ByteArray -> deflated(png(rows, first)) } }
 
         for ((filter, encode) in encodings) {
             val pdf = Pdf().obj(1, CATALOG).stream(2, "/Type /ObjStm /N 40 /First 0", ByteArray(0))
@@ -165,7 +164,7 @@ class ObjectCountTest {
      */
     @Test
     fun `a cut Flate stream counts the rows decoded before the cut`() {
-        val stored = deflate(List(ROWS) { row(1, 1) }.reduce { all, each -> all + each }, Deflater.NO_COMPRESSION)
+        val stored = deflated(List(ROWS) { row(1, 1) }.reduce { all, each -> all + each }, Deflater.NO_COMPRESSION)
         val cut = stored.copyOf(ZLIB_HEADER + STORED_HEADER + KEPT_ROWS * ROW_BYTES + 2)
         val pdf = Pdf().obj(1, CATALOG).stream(2, "/Type /XRef /Size 2 /Index [0 $ROWS] /W [1 2 1] /Filter /FlateDecode", cut)
 
@@ -182,7 +181,7 @@ class ObjectCountTest {
 
         for (filter in filters) {
             val pdf = Pdf().obj(1, CATALOG)
-            pdf.stream(2, "/Type /XRef /Size 3 /Index [0 50] /W [0 0 0] /Root 1 0 R $filter", deflate(ByteArray(1)))
+            pdf.stream(2, "/Type /XRef /Size 3 /Index [0 50] /W [0 0 0] /Root 1 0 R $filter", deflated(ByteArray(1)))
 
             assertThat(count(pdf.bytes(pdf.offsetOf(2))).objects).isEqualTo(3L)
         }
@@ -194,7 +193,7 @@ class ObjectCountTest {
         val pdf = Pdf().obj(1, CATALOG)
         val lines = "0 10\n" + used(pdf.offsetOf(1)).repeat(10)
 
-        assertThat(ObjectCount.of(ArrayBytes(pdf.bytes(pdf.table(lines, "/Size 1"))), enough = 4) {}.objects).isEqualTo(5L)
+        assertThat(count(pdf.bytes(pdf.table(lines, "/Size 1")), enough = 4).objects).isEqualTo(5L)
     }
 
     /** Une longue table s'annule : un point d'annulation toutes les 4 096 entrées lues. */
@@ -204,7 +203,7 @@ class ObjectCountTest {
         val lines = "0 10000\n" + used(pdf.offsetOf(1)).repeat(10_000)
         var checkpoints = 0
 
-        ObjectCount.of(ArrayBytes(pdf.bytes(pdf.table(lines, "/Size 1"))), enough = Long.MAX_VALUE) { checkpoints++ }
+        ObjectCount.of(ArrayBytes(pdf.bytes(pdf.table(lines, "/Size 1"))), Long.MAX_VALUE, Long.MAX_VALUE) { checkpoints++ }
 
         assertThat(checkpoints).isEqualTo(2)
     }
@@ -237,7 +236,47 @@ class ObjectCountTest {
         assertThat(count.namesEncryption).isNull()
     }
 
-    private fun count(bytes: ByteArray): ObjectCount = ObjectCount.of(ArrayBytes(bytes), enough = Long.MAX_VALUE) {}
+    /**
+     * Les entrées de type 1 : au plus les objets écrits, dont les flux (D-060, décision 4). Une entrée `n` d'une table
+     * classique compte, sauf à la position 0 ; une chaîne cassée n'en a pas de compte.
+     */
+    @Test
+    fun `counts the entries of type 1, those that can be streams`() {
+        val classic = Pdf().obj(1, CATALOG).obj(2, "<< >>")
+        val lines = "0 4\n$FREE${used(classic.offsetOf(1))}${used(classic.offsetOf(2))}${used(0)}9 1\n${used(classic.offsetOf(2))}"
+        val stream = Pdf().obj(1, CATALOG).stream(2, "/Type /ObjStm /N 1 /First 0", ByteArray(0))
+        val rows = row(0, 0, FREE_GENERATION) + row(1, stream.offsetOf(1)) + row(1, stream.offsetOf(2)) +
+            row(1, stream.position) + row(2, 2, 0)
+        stream.stream(3, "/Type /XRef /Size 5 /W [1 2 1] /Root 1 0 R", rows)
+        val broken = Pdf().obj(1, CATALOG)
+
+        assertThat(count(classic.bytes(classic.table(lines, "/Size 10 /Root 1 0 R"))).filed).isEqualTo(3L)
+        assertThat(count(stream.bytes(stream.offsetOf(3))).filed).isEqualTo(3L)
+        assertThat(count(broken.bytes(broken.table("0 1\n$FREE", "/Size 1 /Prev 3"))).filed).isNull()
+    }
+
+    /**
+     * Un flux d'entrées libres que le Flate fait grandir : le plafond d'objets ne le borne pas, la borne du décodage si.
+     * La passe en lit jusqu'à sa borne ; un octet de plus, et elle s'arrête là, sans compte (D-060, décision 4).
+     */
+    @Test
+    fun `decodes a cross-reference stream no further than its bound`() {
+        val entries = "/Type /XRef /Size 3 /Index [0 $FREE_ROWS] /W [1 0 0] /Root 1 0 R /Filter /FlateDecode"
+        val pdf = Pdf().obj(1, CATALOG).stream(2, entries, deflated(ByteArray(FREE_ROWS)))
+        val bytes = pdf.bytes(pdf.offsetOf(2))
+
+        val within = count(bytes, decodedBytes = FREE_ROWS.toLong())
+        val beyond = count(bytes, decodedBytes = FREE_ROWS - 1L)
+
+        assertThat(within.decodesTooMuch).isFalse()
+        assertThat(within.filed).isEqualTo(0L)
+        assertThat(beyond.decodesTooMuch).isTrue()
+        assertThat(beyond.filed).isNull()
+        assertThat(beyond.objects).isEqualTo(3L)
+    }
+
+    private fun count(bytes: ByteArray, enough: Long = Long.MAX_VALUE, decodedBytes: Long = Long.MAX_VALUE): ObjectCount =
+        ObjectCount.of(ArrayBytes(bytes), enough, decodedBytes) {}
 
     /** Un PDF écrit à la main, en Latin-1 : des objets, des tables, et la fin qui désigne l'une d'elles. */
     private class Pdf {
@@ -279,6 +318,7 @@ class ObjectCountTest {
         const val ROW_BYTES = 4
         const val ROWS = 30
         const val KEPT_ROWS = 12
+        const val FREE_ROWS = 1_000
         const val ZLIB_HEADER = 2
         const val STORED_HEADER = 5
         const val BYTE = 0xFF
@@ -289,12 +329,6 @@ class ObjectCountTest {
         /** Une ligne de flux de références, `/W [1 2 1]`. */
         fun row(type: Int, field: Int, second: Int = 0) =
             byteArrayOf(type.toByte(), (field shr 8).toByte(), field.toByte(), second.toByte())
-
-        fun deflate(bytes: ByteArray): ByteArray = deflate(bytes, Deflater.DEFAULT_COMPRESSION)
-
-        fun deflate(bytes: ByteArray, level: Int): ByteArray = ByteArrayOutputStream().also { out ->
-            DeflaterOutputStream(out, Deflater(level)).use { it.write(bytes) }
-        }.toByteArray()
 
         /**
          * [rows] codées par le prédicteur PNG (ISO 32000-1 §7.4.4.4), chaque ligne par un autre filtre, de 0 à 4 : la

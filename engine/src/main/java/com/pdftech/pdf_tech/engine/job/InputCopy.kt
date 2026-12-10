@@ -7,6 +7,7 @@ import android.system.OsConstants
 import android.system.StructPollfd
 import com.pdftech.pdf_tech.engine.contract.InputFingerprint
 import com.pdftech.pdf_tech.engine.contract.Refusal
+import com.pdftech.pdf_tech.engine.document.Admission
 import com.pdftech.pdf_tech.engine.document.ByteSource
 import com.pdftech.pdf_tech.engine.document.InputReadException
 import com.pdftech.pdf_tech.engine.document.Limit
@@ -219,11 +220,13 @@ internal object InputCopy {
         private fun sizeRefusal(limit: Limit): Refusal.TooLarge? = if (regular) limit.refusal(status.st_size) else null
 
         /**
-         * Ce que la structure d'un fichier ordinaire fait refuser ([ToolLimits.refusalsOfStructure]), lue sur l'entrée
-         * même ; rien pour un tube, qui ne se relit pas.
+         * Ce que la structure d'un fichier ordinaire fait refuser ([ToolLimits.admission]), lue sur l'entrée même ;
+         * rien pour un tube, qui ne se relit pas.
          */
-        private fun structureRefusals(limits: ToolLimits): List<Refusal.TooLarge> =
-            if (regular) limits.refusalsOfStructure(DescriptorBytes(), checkpoint) else emptyList()
+        private fun structureRefusals(limits: ToolLimits): List<Refusal.TooLarge> {
+            val admission = if (regular) limits.admission(DescriptorBytes(), checkpoint) else null
+            return (admission as? Admission.Refused)?.reasons.orEmpty()
+        }
 
         /** L'empreinte de la copie ; nul si un tube dépasse [limit] : sa copie s'arrête là. */
         private fun copy(limit: Limit): InputFingerprint? {

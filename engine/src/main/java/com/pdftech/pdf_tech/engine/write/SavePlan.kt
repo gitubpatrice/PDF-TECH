@@ -5,6 +5,7 @@ import com.pdftech.pdf_tech.engine.contract.PlanTerms
 import com.pdftech.pdf_tech.engine.document.OpenedDocument
 import com.pdftech.pdf_tech.engine.document.SaveMode
 import com.pdftech.pdf_tech.engine.document.Verdict
+import com.pdftech.pdf_tech.engine.document.plusSaturated
 import com.tom_roush.pdfbox.cos.COSName
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.encryption.PDEncryption
@@ -36,8 +37,10 @@ internal object SavePlan {
      *   un défaut de l'outil, rien n'est écrit.
      * @throws com.pdftech.pdf_tech.engine.document.InputReadException une lecture de l'entrée a échoué, même si PdfBox
      *   l'a rattrapée : ce qu'il en a fait ne doit pas devenir une sortie.
-     * @throws com.pdftech.pdf_tech.engine.document.DiskFullException la mémoire de travail a manqué de place, même si
-     *   PdfBox l'a avalé (D-059) : de même.
+     * @throws com.pdftech.pdf_tech.engine.document.DiskFullException la mémoire de travail a manqué de place sur le
+     *   disque, même si PdfBox l'a avalé (D-059) : de même.
+     * @throws com.pdftech.pdf_tech.engine.document.TooLargeException la mémoire de travail a atteint son plafond, même
+     *   avalé (D-060, décision 4) : de même. La sortie n'est donc jamais nommée avant que la place soit relevée.
      */
     fun save(opened: OpenedDocument, verdict: Verdict.Allowed, edit: Edit, output: OutputStream, checkpoint: () -> Unit) {
         when (verdict.mode) {

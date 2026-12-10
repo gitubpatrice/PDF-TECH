@@ -38,23 +38,37 @@ internal interface XrefEntries {
  *   nombre le dépasse.
  * @property namesEncryption une section de la chaîne nomme `/Encrypt` : PdfBox réunit les trailers de toute la chaîne
  *   dans celui qu'il lit (`XrefTrailerResolver`). Nul si la chaîne ne se suit pas jusqu'au bout.
+ * @property filed les entrées de type 1 de toute la chaîne (une entrée `n` d'une table classique compte), additionnées
+ *   comme les autres : au plus les objets écrits dans le fichier, dont les flux (D-060, décision 4). Nul si la chaîne
+ *   ne se suit pas jusqu'au bout ; au-delà du seuil, ce qui a été lu.
+ * @property decodesTooMuch un flux de références se décode au-delà de la borne donnée à [of] : la passe s'est arrêtée
+ *   là. PdfBox décode chaque flux de références entier dans sa mémoire de travail, un à la fois (`COSInputStream.create`
+ *   dans `PDFXrefStreamParser.<init>`, puis `COSStream.close`), et au-delà de `/Index` : ce que la passe en lit est une
+ *   borne basse de ce qu'il en décode.
  */
-internal class ObjectCount private constructor(val objects: Long, val namesEncryption: Boolean?) {
+internal class ObjectCount private constructor(
+    val objects: Long,
+    val namesEncryption: Boolean?,
+    val filed: Long?,
+    val decodesTooMuch: Boolean,
+) {
     companion object {
         /**
-         * Compte les objets de [source], jusqu'à dépasser [enough]. [checkpoint] toutes les [CHECKPOINT_ENTRIES]
-         * entrées lues ; les lectures de [source] ont les leurs.
+         * Compte les objets de [source], jusqu'à dépasser [enough], sans décoder d'un flux de références plus de
+         * [decodedBytes] octets. [checkpoint] toutes les [CHECKPOINT_ENTRIES] entrées lues ; les lectures de [source]
+         * ont les leurs.
          *
          * @throws java.io.IOException les octets de [source] ne se lisent pas.
          */
-        fun of(source: ByteSource, enough: Long, checkpoint: () -> Unit): ObjectCount {
+        fun of(source: ByteSource, enough: Long, decodedBytes: Long, checkpoint: () -> Unit): ObjectCount {
             val chain = StructureCheck.chain(source)
-            val tally = Tally(enough, checkpoint)
+            val tally = Tally(enough, decodedBytes, checkpoint)
             val read = chain.sound && chain.sections.all { tally.read(source, it) }
             val inStreams = if (read && tally.wantsMore) tally.streamMembers(source) else 0
             val size = (chain.sections.firstOrNull()?.dictionary?.get(SIZE) as? PdfValue.Integer)?.value ?: 0
             val encryption = chain.sections.any { ENCRYPT in it.dictionary }.takeIf { chain.sound }
-            return ObjectCount(maxOf(size, tally.inUse, inStreams), encryption)
+            val filed = tally.filed.takeIf { read }
+            return ObjectCount(maxOf(size, tally.inUse, inStreams), encryption, filed, tally.decodesTooMuch)
         }
 
         private const val SIZE = "Size"
@@ -68,14 +82,25 @@ internal class ObjectCount private constructor(val objects: Long, val namesEncry
  * chaîne, et le numéro de chaque flux que désigne une entrée de type 2 (une fois de suite, les membres d'un flux se
  * suivant).
  */
-private class Tally(private val enough: Long, private val checkpoint: () -> Unit) : XrefEntries {
+private class Tally(
+    private val enough: Long,
+    private val decodedBytes: Long,
+    private val checkpoint: () -> Unit,
+) : XrefEntries {
     var inUse = 0L
+        private set
+
+    /** Un flux de références s'est décodé au-delà de [decodedBytes] ; la lecture s'est arrêtée là. */
+    var decodesTooMuch = false
         private set
 
     private var read = 0L
     private val filedNumbers = LongList()
     private val filedOffsets = LongList()
     private val streams = LongList()
+
+    /** Les entrées de type 1 lues. */
+    val filed: Long get() = filedNumbers.size.toLong()
 
     override val wantsMore: Boolean get() = inUse <= enough
 
@@ -97,13 +122,23 @@ private class Tally(private val enough: Long, private val checkpoint: () -> Unit
         if (++read % CHECKPOINT_ENTRIES == 0L) checkpoint()
     }
 
-    /** Lit les entrées de [section] ; faux si la passe ne la suit pas. Rien à lire une fois le compte fait. */
+    /**
+     * Lit les entrées de [section] ; faux si la passe ne la suit pas, ou si elle se décode au-delà de [decodedBytes].
+     * Rien à lire une fois le compte fait.
+     */
     fun read(source: ByteSource, section: XrefSection): Boolean {
         val entries = section.entries
         return when {
             !wantsMore -> true
             entries == null -> false
-            section.isStream -> XrefStreamEntries.read(source, section.dictionary, entries, this)
+            section.isStream -> when (XrefStreamEntries.read(source, section.dictionary, entries, this, decodedBytes)) {
+                XrefReading.READ -> true
+                XrefReading.NOT_FOLLOWED -> false
+                XrefReading.DECODES_TOO_MUCH -> {
+                    decodesTooMuch = true
+                    false
+                }
+            }
             else -> PdfScanner(source, entries).tableEntries(this)
         }
     }

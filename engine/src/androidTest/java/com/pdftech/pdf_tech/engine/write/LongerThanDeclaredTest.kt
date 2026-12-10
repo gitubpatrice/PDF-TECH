@@ -8,6 +8,7 @@ import com.pdftech.pdf_tech.engine.document.OpenedDocument
 import com.pdftech.pdf_tech.engine.document.Opening
 import com.pdftech.pdf_tech.engine.document.PdfMemory
 import com.pdftech.pdf_tech.engine.document.SaveMode
+import com.pdftech.pdf_tech.engine.document.TestLimits
 import com.pdftech.pdf_tech.engine.document.Verdict
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.cos.COSName
@@ -85,7 +86,7 @@ class LongerThanDeclaredTest {
     }
 
     private fun opened(): OpenedDocument {
-        val memory = PdfMemory(File(folder, SCRATCH), Long.MAX_VALUE)
+        val memory = PdfMemory(File(folder, SCRATCH), Long.MAX_VALUE, TestLimits.NO_WORKING_CEILING)
         val opening = DocumentOpener.open(RandomAccessFile(input, "r").channel, null, memory) {}
         return (opening as Opening.Opened).document
     }

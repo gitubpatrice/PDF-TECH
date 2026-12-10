@@ -6,16 +6,23 @@ import com.pdftech.pdf_tech.engine.contract.LimitKind
 import com.pdftech.pdf_tech.engine.contract.Outcome
 import com.pdftech.pdf_tech.engine.contract.Refusal
 import com.pdftech.pdf_tech.engine.contract.WorkspaceRef
+import com.pdftech.pdf_tech.engine.document.Admission
+import com.pdftech.pdf_tech.engine.document.ChannelBytes
+import com.pdftech.pdf_tech.engine.document.ChannelReads
 import com.pdftech.pdf_tech.engine.document.Corpus
+import com.pdftech.pdf_tech.engine.document.HandWrittenPdf
 import com.pdftech.pdf_tech.engine.write.Workspace
 import org.junit.Test
 import java.io.File
+import java.io.RandomAccessFile
+import java.util.UUID
 
 /**
- * Les plafonds de l'outil (R-13, D-060, décision 3), de bout en bout : la vraie tâche refuse sur la taille de l'entrée
- * avant de la copier, sur la structure de la copie avant PdfBox, à `check` comme à `run`, sur les pages avec les refus
- * de la garde, et sur la révision, seule, avant la place. La sonde ([Probe]) resserre un plafond de Pivoter ; elle ne
- * tourne jamais sur un document refusé.
+ * Les plafonds de l'outil (R-13, D-060, décisions 3 et 4), de bout en bout : la vraie tâche refuse sur la taille de
+ * l'entrée avant de la copier, sur la structure de la copie avant PdfBox, à `check` comme à `run`, sur les pages avec
+ * les refus de la garde, sur la révision, seule, avant la place, et sur la mémoire de travail, à l'ouverture comme
+ * pendant l'enregistrement. La sonde ([Probe]) resserre un plafond de Pivoter ; elle ne tourne jamais sur un document
+ * refusé.
  */
 internal class CeilingsTest : FrontierHarness() {
 
@@ -114,16 +121,108 @@ internal class CeilingsTest : FrontierHarness() {
         assertThat(ranIn(workspace)).isFalse()
     }
 
+    /**
+     * Une bombe de décompression (D-060, décision 4) : quelques kilo-octets, qu'un flux d'objets déroule en 4 Mio à
+     * l'ouverture. Sa mémoire de travail dépasse son plafond, relatif à sa taille : refusée par le plan pour lui, pas
+     * faute de place, et l'outil ne tourne pas.
+     */
+    @Test
+    fun aDecompressionBombIsRefusedByThePlanForItsWorkingMemory() = withBomb { bomb ->
+        val workspace = workspaceOf(Probe.TOO_MUCH_WORKING_MEMORY)
+
+        assertThat(plan(Probe.TOO_MUCH_WORKING_MEMORY.request(workspace), opener(bomb)))
+            .isEqualTo(Outcome.Refused(listOf(workingCeilingOf(bomb, Probe.TOO_MUCH_WORKING_MEMORY))))
+        assertThat(ranIn(workspace)).isFalse()
+    }
+
+    /** La même bombe, tenue par le plafond de Pivoter au plan, puis rejugée à `run` sous un plafond resserré. */
+    @Test
+    fun theWorkingMemoryIsJudgedAgainAtTheRun() = withBomb { bomb ->
+        val workspace = workspaceOf(Probe.DONE)
+        val inputs = opener(bomb)
+        val plan = (plan(Probe.DONE.request(workspace), inputs) as Outcome.Done).value
+        becomes(workspace, Probe.TOO_MUCH_WORKING_MEMORY)
+
+        assertThat(finished(events(plan.acceptingAll(), inputs)))
+            .isEqualTo(Outcome.Refused(listOf(workingCeilingOf(bomb, Probe.TOO_MUCH_WORKING_MEMORY))))
+        assertThat(ranIn(workspace)).isFalse()
+    }
+
+    /**
+     * La mémoire de travail dépassée pendant la mesure du plan, l'erreur avalée : le plan la relève après coup, et
+     * refuse pour elle ; il ne promet pas un enregistrement que PdfBox a fait mentir.
+     */
+    @Test
+    fun aWorkingMemoryOutgrownDuringThePlanIsRefusedEvenIfSwallowed() {
+        val probe = Probe.REVISES_BEYOND_ITS_WORKING_MEMORY
+        val workspace = workspaceOf(probe)
+
+        assertThat(plan(probe.request(workspace))).isEqualTo(Outcome.Refused(listOf(workingCeilingOf(document, probe))))
+        assertThat(ranIn(workspace)).isFalse()
+    }
+
+    /**
+     * Un outil qui crée, pendant l'enregistrement, plus que la mémoire de travail du document : refusé pour elle, même
+     * si l'erreur a été avalée ; rien ne sort, et `scratch/` est vidé.
+     */
+    @Test
+    fun aToolThatCreatesBeyondTheWorkingMemoryIsRefusedAndLeavesNoOutput() {
+        val probe = Probe.CREATES_BEYOND_ITS_WORKING_MEMORY
+        val workspace = workspaceOf(probe)
+
+        assertThat(outcome(probe.request(workspace))).isEqualTo(Outcome.Refused(listOf(workingCeilingOf(document, probe))))
+        assertThat(ranIn(workspace)).isTrue()
+        assertThat(outputsIn(workspace)).isEmpty()
+        assertThat(scratchOf(workspace)).isEmpty()
+    }
+
     /** La sonde de [workspace] devient [probe] : le répartiteur la relit à chaque étape. */
     private fun becomes(workspace: WorkspaceRef, probe: Probe) =
         File(directoryOf(workspace), ProbeTools.BEHAVIOUR).writeText(probe.name)
 
     private fun tooLarge(kind: LimitKind, ceiling: Long) = Outcome.Refused(listOf(Refusal.TooLarge(kind, ceiling)))
 
+    /** Le plafond de mémoire de travail que les plafonds de [probe] donnent à [file], tel que la tâche l'admet. */
+    private fun workingCeilingOf(file: File, probe: Probe): Refusal.TooLarge =
+        RandomAccessFile(file, "r").channel.use { channel ->
+            val admission = probe.limits.admission(ChannelBytes(channel, ChannelReads()) {}) {}
+            (admission as Admission.Admitted).working.exceeded
+        }
+
+    /**
+     * [test] sur une bombe de décompression, hors du cache, effacée à la fin : un catalogue, et ses pages dans un flux
+     * d'objets compressé, l'objet des pages suivi de [BOMB_BYTES] espaces, que PdfBox décode à l'ouverture.
+     */
+    private fun withBomb(test: (File) -> Unit) {
+        val bomb = File(context.noBackupFilesDir, "bombe-${UUID.randomUUID()}.pdf")
+        try {
+            HandWrittenPdf()
+                .put(1, "<< /Type /Catalog /Pages 2 0 R >>")
+                .putStream(
+                    4,
+                    mapOf(
+                        2 to "<< /Type /Pages /Kids [3 0 R] /Count 1 >>" + " ".repeat(BOMB_BYTES),
+                        3 to "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>",
+                    ),
+                )
+                .write(bomb)
+            assertThat(bomb.length()).isLessThan(BOMB_BYTES / BOMB_RATIO)
+            test(bomb)
+        } finally {
+            bomb.delete()
+        }
+    }
+
     private companion object {
         const val KIB = 1024L
 
         /** Le plafond d'un chiffré de [Probe.TOO_BIG_IF_ENCRYPTED]. */
         const val ENCRYPTED_CEILING = 16 * KIB
+
+        /** Ce que la bombe déroule : plusieurs fois la mémoire de travail que [SMALL_WORKING] donne à un si petit fichier. */
+        const val BOMB_BYTES = 4 * 1024 * 1024
+
+        /** La bombe pèse moins d'un centième de ce qu'elle déroule. */
+        const val BOMB_RATIO = 100L
     }
 }

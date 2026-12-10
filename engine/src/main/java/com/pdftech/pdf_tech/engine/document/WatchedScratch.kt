@@ -6,9 +6,11 @@ import java.io.IOException
 import java.io.InputStream
 
 /**
- * La mémoire de travail de PdfBox pour un document, surveillée (D-059) : chacun de ses tampons note un manque de place,
- * et le relève en [DiskFullException]. Un manque de place, c'est le plafond du débordement atteint ([PdfMemory]), ou
- * un disque plein ([meansDiskFull]).
+ * La mémoire de travail de PdfBox pour un document, surveillée (D-059, D-060 décision 4) : chacun de ses tampons note
+ * un manque, et le relève nommé d'après ce qui l'a borné.
+ * - Un disque plein ([meansDiskFull]) : [DiskFullException], quel que soit le plafond.
+ * - Le plafond de [PdfMemory] atteint : [TooLargeException] si c'est son plafond relatif qui borne
+ *   ([PdfMemory.ceilingBinds]), un refus ; sinon [DiskFullException], la place.
  *
  * PdfBox tolérant avale les `IOException` d'un flux d'objets (`COSParser.parseObjectStream`, relu par `javap`) : un
  * document s'ouvrirait alors incomplet, ses objets à `null`. Le manque reste noté ici, et [checkRoom] le relève après
@@ -16,8 +18,8 @@ import java.io.InputStream
  * (`ScratchFileBuffer` n'est construit qu'en elles ; `COSStream`, `COSInputStream`, `COSOutputStream` et `PDDocument`
  * les appellent).
  */
-internal class WatchedScratch(memory: PdfMemory) : ScratchFile(memory.setting) {
-    /** Le premier manque de place d'un tampon, même avalé par PdfBox ; nul s'il n'y en a pas eu. */
+internal class WatchedScratch(private val memory: PdfMemory) : ScratchFile(memory.setting) {
+    /** Le premier manque d'un tampon, nommé, même avalé par PdfBox ; nul s'il n'y en a pas eu. */
     private var shortage: IOException? = null
 
     override fun createBuffer(): RandomAccess = Buffer(watching { super.createBuffer() }, this)
@@ -25,20 +27,26 @@ internal class WatchedScratch(memory: PdfMemory) : ScratchFile(memory.setting) {
     override fun createBuffer(input: InputStream): RandomAccess = Buffer(watching { super.createBuffer(input) }, this)
 
     /**
-     * Relève le premier manque de place depuis la création : ce que PdfBox a fait d'un tampon qui n'a pas tenu ne vaut
-     * rien, même s'il ne l'a pas dit.
+     * Relève le premier manque depuis la création : ce que PdfBox a fait d'un tampon qui n'a pas tenu ne vaut rien,
+     * même s'il ne l'a pas dit.
      *
-     * @throws DiskFullException un tampon a manqué de place.
+     * @throws DiskFullException un tampon a manqué de place sur le disque.
+     * @throws TooLargeException un tampon a porté la mémoire de travail au-delà de son plafond relatif.
      */
     fun checkRoom() {
-        shortage?.let { throw DiskFullException(it) }
+        shortage?.let { throw it }
     }
 
-    /** [failure], s'il dit la place manquante : noté, et relevé en [DiskFullException] ; sinon relevé tel quel. */
+    /** [failure], s'il dit un manque : noté, et relevé nommé ; sinon relevé tel quel. */
     private fun raise(failure: IOException): Nothing {
-        if (!failure.meansDiskFull() && failure.message != SCRATCH_FULL) throw failure
-        if (shortage == null) shortage = failure
-        throw DiskFullException(failure)
+        val named = when {
+            failure.meansDiskFull() -> DiskFullException(failure)
+            failure.message != SCRATCH_FULL -> throw failure
+            memory.ceilingBinds -> TooLargeException(memory.ceiling.exceeded, failure)
+            else -> DiskFullException(failure)
+        }
+        if (shortage == null) shortage = named
+        throw named
     }
 
     private inline fun <T> watching(operation: () -> T): T = try {

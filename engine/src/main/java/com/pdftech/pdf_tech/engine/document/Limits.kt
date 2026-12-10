@@ -17,10 +17,54 @@ internal class Limit(val kind: LimitKind, val ceiling: Long) {
 }
 
 /**
- * Les plafonds d'un outil sur un document (R-13, D-060, décision 3). La tâche les lit dans l'ordre de ses phases :
+ * Le plafond de la mémoire de travail de PdfBox pour un document, relatif à sa taille (R-13, D-060, décision 4) :
+ * [perInputByte] octets par octet du fichier, plus [baseBytes], plus une page de `ScratchFile` par flux que l'analyse
+ * copie (`COSStream.createRawOutputStream` donne à chacun un tampon d'au moins une page, bytecode de PdfBox-Android
+ * 2.0.27 relu par `javap`). Un formulaire fait de milliers de petites apparences tient ainsi ; une bombe de
+ * décompression, un flux de quelques Ko qui se décode en gigaoctets, non.
+ */
+internal class WorkingLimit(val perInputByte: Long, val baseBytes: Long) {
+    init {
+        require(perInputByte > 0 && baseBytes > 0) { "un plafond de mémoire de travail nul" }
+    }
+
+    /**
+     * Le plafond d'un document de [inputBytes] octets, dont la passe d'avant PdfBox a compté [filed] entrées de type 1
+     * (nul : elle ne les a pas comptées). Ses flux sont au plus ces entrées, un flux n'entrant pas dans un flux
+     * d'objets, et au plus un par [MIN_STREAM_BYTES] octets du fichier, à peu près le plus court qui s'écrive : une
+     * table qui déclare des entrées sans les écrire n'achète rien.
+     */
+    fun of(inputBytes: Long, filed: Long?): Limit {
+        val streams = minOf(filed ?: Long.MAX_VALUE, inputBytes / MIN_STREAM_BYTES)
+        val relative = perInputByte timesSaturated inputBytes
+        return Limit(LimitKind.WORKING_BYTES, relative plusSaturated baseBytes plusSaturated (streams timesSaturated PAGE_BYTES))
+    }
+
+    private companion object {
+        const val MIN_STREAM_BYTES = 32L
+
+        /** Une page de `ScratchFile`. */
+        const val PAGE_BYTES = 4_096L
+    }
+}
+
+/** Ce que la passe d'avant PdfBox dit d'un document (D-060, décisions 3 et 4, phase 2). */
+internal sealed interface Admission {
+    /** Refusé avant PdfBox : tous les motifs que la passe sait lire (R-11). */
+    data class Refused(val reasons: List<Refusal.TooLarge>) : Admission
+
+    /** Admis : PdfBox l'ouvre avec au plus [working] de mémoire de travail. */
+    class Admitted(val working: Limit) : Admission
+}
+
+/**
+ * Les plafonds d'un outil sur un document (R-13, D-060, décisions 3 et 4). La tâche les lit dans l'ordre de ses
+ * phases :
  * 1. avant la copie, la taille de l'entrée ([inputBytes]), dont le refus vient seul ;
- * 2. sur la copie, avant PdfBox, ce que compte sa structure ([refusalsOfStructure]) ;
- * 3. avec la garde, les pages ([withPages]), avec les refus de D-049 ; puis la révision ([revisionBytes]), seule.
+ * 2. sur la copie, avant PdfBox, ce que compte sa structure ([admission]), qui donne aussi le plafond de sa mémoire de
+ *    travail ([working]) ;
+ * 3. pendant l'ouverture et après elle, cette mémoire, dont le refus vient seul ;
+ * 4. avec la garde, les pages ([withPages]), avec les refus de D-049 ; puis la révision ([revisionBytes]), seule.
  */
 internal class ToolLimits(
     inputBytes: Long,
@@ -28,6 +72,7 @@ internal class ToolLimits(
     objects: Long,
     pages: Long,
     revisionBytes: Long,
+    val working: WorkingLimit,
 ) {
     val inputBytes = Limit(LimitKind.INPUT_BYTES, inputBytes)
     val encryptedInputBytes = Limit(LimitKind.ENCRYPTED_INPUT_BYTES, encryptedInputBytes)
@@ -40,17 +85,29 @@ internal class ToolLimits(
     }
 
     /**
-     * Ce que la structure de [source] fait refuser avant PdfBox, tout à la fois (R-11) : un chiffré trop grand, trop
-     * d'objets ([ObjectCount]). Le chiffrement se cherche dans tout le fichier quand la chaîne ne se suit pas, comme
-     * le fait [DocumentFacts] (un refus de trop plutôt qu'un chiffré lu en clair), et seulement s'il en décide.
+     * Ce que la phase d'avant PdfBox dit de [source] : sa taille au-delà de son plafond, seule ; sinon ce que sa
+     * structure fait refuser, tout à la fois (R-11) ; sinon le plafond de sa mémoire de travail, ses flux comptés par la
+     * passe ([WorkingLimit.of]).
+     * - Un chiffré trop grand. Le chiffrement se cherche dans tout le fichier quand la chaîne ne se suit pas, comme le
+     *   fait [DocumentFacts] (un refus de trop plutôt qu'un chiffré lu en clair), et seulement s'il en décide.
+     * - Trop d'objets ([ObjectCount]).
+     * - Un flux de références qui se décode au-delà du plus grand plafond que ce document pourrait avoir, ses flux
+     *   comptés au plafond d'objets : PdfBox le décoderait entier dans sa mémoire de travail, et le dépasserait quelle
+     *   que soit la place. C'est ce plafond-là que dit le refus.
      *
      * @throws java.io.IOException les octets de [source] ne se lisent pas.
      */
-    fun refusalsOfStructure(source: ByteSource, checkpoint: () -> Unit): List<Refusal.TooLarge> {
-        val count = ObjectCount.of(source, objects.ceiling, checkpoint)
-        val encrypted = encryptedInputBytes.refusal(source.length)
+    fun admission(source: ByteSource, checkpoint: () -> Unit): Admission {
+        val size = source.length
+        inputBytes.refusal(size)?.let { return Admission.Refused(listOf(it)) }
+        // Un document admis a au plus le plafond d'objets d'entrées de type 1.
+        val largest = working.of(size, filed = objects.ceiling)
+        val count = ObjectCount.of(source, objects.ceiling, largest.ceiling, checkpoint)
+        val encrypted = encryptedInputBytes.refusal(size)
             ?.takeIf { count.namesEncryption ?: StructureCheck.namesEncryption(source) }
-        return listOfNotNull(encrypted, objects.refusal(count.objects))
+        val decoded = largest.exceeded.takeIf { count.decodesTooMuch }
+        val refusals = listOfNotNull(encrypted, objects.refusal(count.objects), decoded)
+        return if (refusals.isEmpty()) Admission.Admitted(working.of(size, count.filed)) else Admission.Refused(refusals)
     }
 
     /** [verdict], celui de la garde, avec le refus de [pageCount] pages au-delà de leur plafond, tout à la fois (R-11). */
@@ -74,6 +131,8 @@ internal object Limits {
         pages = 10_000,
         // `COSWriter` écrit la révision dans un `ByteArrayOutputStream`, puis la recopie : environ trois fois dans le tas.
         revisionBytes = 32 * MIB,
+        // Jamais moins que la mémoire principale de PdfBox (`PdfMemory.MAIN_MEMORY_BYTES`) : un petit document la garde.
+        working = WorkingLimit(perInputByte = 32, baseBytes = 64 * MIB),
     )
 
     private const val MIB = 1024L * 1024

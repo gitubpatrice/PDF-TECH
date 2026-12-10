@@ -184,6 +184,7 @@ class InputCopyTest {
                 objects = objects,
                 pages = Limits.ROTATE.pages.ceiling,
                 revisionBytes = Limits.ROTATE.revisionBytes.ceiling,
+                working = Limits.ROTATE.working,
             )
 
         /**

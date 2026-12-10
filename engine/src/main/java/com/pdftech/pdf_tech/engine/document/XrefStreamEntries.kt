@@ -12,7 +12,9 @@ import java.util.zip.Inflater
  * PdfBox, dont le filtre Flate garde ce qu'il a décodé.
  *
  * Il décode ce qu'écrivent les producteurs : aucun filtre, ou un seul `/FlateDecode`, avec ou sans prédicteur PNG, ou
- * TIFF à 8 bits. Le reste, et des paramètres qui ne sont pas directs, il ne le suit pas (D-060, décision 3).
+ * TIFF à 8 bits. Le reste, et des paramètres qui ne sont pas directs, il ne le suit pas (D-060, décision 3). Il n'en
+ * décode pas plus que la borne qu'on lui donne : un flux d'entrées libres que le Flate fait grandir sans fin, le
+ * plafond d'objets ne le borne pas (décision 4).
  */
 // ReturnCount : une lecture de syntaxe s'arrête à la première valeur qui ne va pas, par un retour, comme celle de
 // `StructureCheck` ; ce que la passe ne suit pas se lit ainsi ligne à ligne.
@@ -20,24 +22,31 @@ import java.util.zip.Inflater
 internal object XrefStreamEntries {
     /**
      * Donne à [entries] celles du flux de dictionnaire [dictionary], dont les données commencent en [data] dans
-     * [source] ; faux s'il ne le suit pas.
+     * [source], sans en décoder plus de [decodedBytes] octets : ce qu'il en a été, [XrefReading].
      *
      * @throws java.io.IOException les octets de [source] ne se lisent pas.
      */
-    fun read(source: ByteSource, dictionary: Map<String, PdfValue>, data: Long, entries: XrefEntries): Boolean {
+    fun read(
+        source: ByteSource,
+        dictionary: Map<String, PdfValue>,
+        data: Long,
+        entries: XrefEntries,
+        decodedBytes: Long,
+    ): XrefReading {
         val widths = integers(dictionary[W])?.takeIf { it.size == FIELDS && it.all { width -> width in 0..MAX_WIDTH } }
-            ?: return false
+            ?: return XrefReading.NOT_FOLLOWED
         val index = when (val declared = dictionary[INDEX]) {
-            null -> listOf(0L, (dictionary[SIZE] as? PdfValue.Integer)?.value ?: return false)
-            else -> integers(declared)?.takeIf { it.size % 2 == 0 } ?: return false
+            null -> listOf(0L, (dictionary[SIZE] as? PdfValue.Integer)?.value ?: return XrefReading.NOT_FOLLOWED)
+            else -> integers(declared)?.takeIf { it.size % 2 == 0 } ?: return XrefReading.NOT_FOLLOWED
         }
-        if (index.any { it < 0 }) return false
-        val length = (dictionary[LENGTH] as? PdfValue.Integer)?.value?.takeIf { it >= 0 } ?: return false
-        val decoding = decoding(dictionary) ?: return false
-        decoding(SourceInput(source, data, length)).use { decoded ->
-            Rows(decoded, widths.map(Long::toInt)).readInto(index, entries)
+        if (index.any { it < 0 }) return XrefReading.NOT_FOLLOWED
+        val length = (dictionary[LENGTH] as? PdfValue.Integer)?.value?.takeIf { it >= 0 }
+            ?: return XrefReading.NOT_FOLLOWED
+        val decoding = decoding(dictionary) ?: return XrefReading.NOT_FOLLOWED
+        val rows = decoding(SourceInput(source, data, length)).use { decoded ->
+            Rows(decoded, widths.map(Long::toInt), decodedBytes).apply { readInto(index, entries) }
         }
-        return true
+        return if (rows.decodesTooMuch) XrefReading.DECODES_TOO_MUCH else XrefReading.READ
     }
 
     /** Ce qui décode les données du flux, ou nul s'il ne le suit pas. */
@@ -82,9 +91,29 @@ internal object XrefStreamEntries {
     private const val MAX_WIDTH = 8L
 }
 
-/** Les lignes décodées d'un flux de références, de largeurs [widths] (`/W`). */
-private class Rows(private val data: InputStream, private val widths: List<Int>) {
+/** Ce qu'a donné la lecture d'un flux de références ([XrefStreamEntries.read]). */
+internal enum class XrefReading {
+    /** Ses entrées sont lues. */
+    READ,
+
+    /** La passe ne le suit pas : un filtre ou des paramètres qu'elle ne décode pas. */
+    NOT_FOLLOWED,
+
+    /** Il se décode au-delà de la borne donnée : la lecture s'est arrêtée là. */
+    DECODES_TOO_MUCH,
+}
+
+/**
+ * Les lignes décodées d'un flux de références, de largeurs [widths] (`/W`), lues jusqu'à [decodedBytes] octets
+ * décodés au plus.
+ */
+private class Rows(private val data: InputStream, private val widths: List<Int>, private val decodedBytes: Long) {
     private val row = ByteArray(widths.sum())
+    private var decoded = 0L
+
+    /** Une ligne a porté les octets décodés au-delà de [decodedBytes] : la lecture s'est arrêtée avant de la donner. */
+    var decodesTooMuch = false
+        private set
 
     /** Donne à [entries] une entrée par numéro de [index], tant que les données en ont et qu'il en veut. */
     fun readInto(index: List<Long>, entries: XrefEntries) {
@@ -106,7 +135,7 @@ private class Rows(private val data: InputStream, private val widths: List<Int>)
         }
     }
 
-    /** La ligne suivante, entière ; faux si les données finissent avant. */
+    /** La ligne suivante, entière, dans la borne ; faux si les données finissent avant, ou si elle la dépasse. */
     private fun next(): Boolean {
         var read = 0
         while (read < row.size) {
@@ -114,7 +143,9 @@ private class Rows(private val data: InputStream, private val widths: List<Int>)
             if (count < 0) return false
             read += count
         }
-        return true
+        decoded += row.size
+        decodesTooMuch = decoded > decodedBytes
+        return !decodesTooMuch
     }
 
     /** Le champ [field] de la ligne, un entier gros-boutiste, comme `PDFXrefStreamParser.parseValue`. */
@@ -178,7 +209,7 @@ private class Predictor private constructor(
             val bytesPerPixel = ((pixelBits + BITS_PER_BYTE - 1) / BITS_PER_BYTE).toInt()
             return when {
                 predictor == 1L -> Predictor(png = false, bytesPerPixel, rowBytes = 0)
-                predictor == TIFF && bits == BITS_PER_BYTE.toLong() -> Predictor(png = false, bytesPerPixel, rowBytes)
+                predictor == TIFF && bits == BITS_PER_BYTE -> Predictor(png = false, bytesPerPixel, rowBytes)
                 predictor in PNG -> Predictor(png = true, bytesPerPixel, rowBytes)
                 else -> null
             }

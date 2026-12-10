@@ -49,9 +49,23 @@ internal class OpenedDocument(
      * Relève le premier manque de place de la mémoire de travail depuis l'ouverture (D-059) : PdfBox peut l'avaler, et
      * ce qu'il a fait d'un tampon qui n'a pas tenu ne s'écrit pas.
      *
-     * @throws DiskFullException un tampon a manqué de place.
+     * @throws DiskFullException un tampon a manqué de place sur le disque.
+     * @throws TooLargeException un tampon a dépassé le plafond de la mémoire de travail (D-060, décision 4).
      */
     fun checkRoom() = scratch.checkRoom()
+
+    /**
+     * [step] sur ce document ; puis, quelle qu'en soit l'issue, [checkReads] et [checkRoom], dans cet ordre (D-059,
+     * D-060 décision 4). PdfBox charge encore des objets à la demande, pendant la garde, les mesures ou l'enregistrement
+     * : ce qu'il fait d'une lecture ou d'un tampon qui ont échoué ne vaut rien, ni pour un plan ni pour une sortie. Ce
+     * que [step] a levé en conséquence s'efface devant eux.
+     */
+    inline fun <T> checked(step: () -> T): T = try {
+        step()
+    } finally {
+        checkReads()
+        checkRoom()
+    }
 
     override fun close() = closeTogether(document, channel, scratch)
 }
@@ -86,8 +100,10 @@ internal object DocumentOpener {
      * avaler sa première exception. Ce qu'il lève sort d'ici, tout étant fermé.
      *
      * @throws InputReadException le descripteur ne s'est pas lu, quoi que PdfBox en ait fait.
-     * @throws DiskFullException la mémoire de travail a manqué de place (son plafond, ou le disque plein) : jamais un
-     *   refus ni un document ouvert, même si PdfBox l'a avalé (D-059).
+     * @throws DiskFullException la mémoire de travail a manqué de place sur le disque : jamais un refus ni un document
+     *   ouvert, même si PdfBox l'a avalé (D-059).
+     * @throws TooLargeException la mémoire de travail a atteint son plafond, avant le disque : de même (D-060,
+     *   décision 4).
      * @throws IOException le descripteur ne donne pas sa taille, ou le dossier de [memory] ne s'emploie pas.
      */
     fun open(channel: FileChannel, password: Password?, memory: PdfMemory, checkpoint: () -> Unit): Opening {

@@ -3,6 +3,7 @@ package com.pdftech.pdf_tech.engine.write
 import android.content.Context
 import com.pdftech.pdf_tech.engine.contract.OutputFile
 import com.pdftech.pdf_tech.engine.contract.WorkspaceRef
+import com.pdftech.pdf_tech.engine.document.Limit
 import com.pdftech.pdf_tech.engine.document.PdfMemory
 import java.io.File
 import java.io.FileDescriptor
@@ -39,13 +40,15 @@ internal class Workspace(
     }
 
     /**
-     * La mémoire de travail de PdfBox pour un document ouvert maintenant, qui déborde dans `scratch/` d'au plus la place
-     * allouable à cet instant (D-059) : à prendre la copie faite, juste avant l'ouverture. Le débordement ne prend alors
-     * jamais plus que ce qu'Android permet, et la place mesurée document ouvert ([missingBytes]) reste juste.
+     * La mémoire de travail de PdfBox pour un document ouvert maintenant, au plus son plafond relatif [ceiling] (D-060,
+     * décision 4), et qui déborde dans `scratch/` d'au plus la place allouable à cet instant (D-059) : à prendre la
+     * copie faite, juste avant l'ouverture. Le débordement ne prend alors jamais plus que ce qu'Android permet, et la
+     * place mesurée document ouvert ([missingBytes]) reste juste. Elle retient lequel des deux borne.
      *
      * @throws IOException le disque ne se lit pas.
      */
-    fun memory(): PdfMemory = PdfMemory(scratch, space.allocatableBytes(directory), mainMemoryBytes)
+    fun memory(ceiling: Limit): PdfMemory =
+        PdfMemory(scratch, space.allocatableBytes(directory), ceiling, mainMemoryBytes)
 
     /**
      * Vide `scratch/` : la fin d'une étape. Un lien y est effacé, jamais ce qu'il désigne. Ce qui ne s'efface pas,

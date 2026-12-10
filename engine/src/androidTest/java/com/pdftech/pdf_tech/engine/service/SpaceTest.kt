@@ -7,7 +7,6 @@ import com.pdftech.pdf_tech.engine.contract.Failure
 import com.pdftech.pdf_tech.engine.contract.LimitKind
 import com.pdftech.pdf_tech.engine.contract.Outcome
 import com.pdftech.pdf_tech.engine.contract.Refusal
-import com.pdftech.pdf_tech.engine.contract.WorkspaceRef
 import com.pdftech.pdf_tech.engine.write.Ballast
 import com.pdftech.pdf_tech.engine.write.Workspace
 import com.pdftech.pdf_tech.engine.write.onEmulator
@@ -205,10 +204,6 @@ internal class SpaceTest : FrontierHarness() {
         assertThat(reasons!!.single()).isInstanceOf(Refusal.NotEnoughSpace::class.java)
         return (reasons.single() as Refusal.NotEnoughSpace).missingBytes
     }
-
-    /** Les sorties de [workspace], finies ou en cours ; aucune si `out/` n'existe pas. */
-    private fun outputsIn(workspace: WorkspaceRef): List<String> =
-        File(directoryOf(workspace), Workspace.OUT).list().orEmpty().toList()
 
     /** La place libre du disque des espaces de travail, réserve d'Android comprise. */
     private fun freeBytes(): Long = Os.statvfs(context.noBackupFilesDir.path).let { it.f_bavail * it.f_frsize }

@@ -1,9 +1,12 @@
 package com.pdftech.pdf_tech.engine.write
 
 import com.google.common.truth.Truth.assertThat
+import com.pdftech.pdf_tech.engine.contract.LimitKind
 import com.pdftech.pdf_tech.engine.contract.OutputFile
 import com.pdftech.pdf_tech.engine.contract.OutputKind
 import com.pdftech.pdf_tech.engine.contract.WorkspaceRef
+import com.pdftech.pdf_tech.engine.document.Limit
+import com.pdftech.pdf_tech.engine.document.TestLimits
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.api.io.TempDir
@@ -209,15 +212,42 @@ class WorkspaceTest {
         val workspace = Workspaces(root, disk, MAIN_MEMORY_BYTES).resolve(ref)
 
         disk.allocatable = 1_000
-        val small = workspace.memory()
+        val small = workspace.memory(TestLimits.NO_WORKING_CEILING)
         disk.allocatable = 5_000
-        val larger = workspace.memory()
+        val larger = workspace.memory(TestLimits.NO_WORKING_CEILING)
 
         assertThat(small.setting.maxStorageBytes).isEqualTo(MAIN_MEMORY_BYTES + 1_000)
         assertThat(larger.setting.maxStorageBytes).isEqualTo(MAIN_MEMORY_BYTES + 5_000)
         assertThat(small.setting.tempDir).isEqualTo(scratch)
+        assertThat(small.ceilingBinds).isFalse()
         assertThat(disk.granted).isEmpty()
     }
+
+    /**
+     * La mémoire d'un document ouvert est bornée par le plus petit de son plafond relatif et de la place, et retient
+     * lequel borne ; à égalité, son plafond (D-060, décision 4). La mémoire principale est prise dans le plafond :
+     * `MemoryUsageSetting` relèverait à elle un plafond plus petit.
+     */
+    @Test
+    fun `the memory of an opened document is bounded by the smaller of its ceiling and the room`() {
+        directory.mkdirs()
+        val workspace = Workspaces(root, disk, MAIN_MEMORY_BYTES).resolve(ref)
+        disk.allocatable = 1_000
+
+        val roomBinds = workspace.memory(working(MAIN_MEMORY_BYTES + 1_001))
+        val ceilingBinds = workspace.memory(working(MAIN_MEMORY_BYTES + 1_000))
+        val belowMain = workspace.memory(working(MAIN_MEMORY_BYTES - 1))
+
+        assertThat(roomBinds.ceilingBinds).isFalse()
+        assertThat(roomBinds.setting.maxStorageBytes).isEqualTo(MAIN_MEMORY_BYTES + 1_000)
+        assertThat(ceilingBinds.ceilingBinds).isTrue()
+        assertThat(ceilingBinds.setting.maxStorageBytes).isEqualTo(MAIN_MEMORY_BYTES + 1_000)
+        assertThat(belowMain.ceilingBinds).isTrue()
+        assertThat(belowMain.setting.maxStorageBytes).isEqualTo(MAIN_MEMORY_BYTES - 1)
+        assertThat(belowMain.setting.maxMainMemoryBytes).isEqualTo(MAIN_MEMORY_BYTES - 1)
+    }
+
+    private fun working(bytes: Long) = Limit(LimitKind.WORKING_BYTES, bytes)
 
     @Test
     fun `the room missing is measured, and nothing is freed by the measure`() {

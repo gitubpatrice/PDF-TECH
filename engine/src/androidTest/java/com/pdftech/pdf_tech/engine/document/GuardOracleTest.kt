@@ -26,6 +26,9 @@ class GuardOracleTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val scratch = File(instrumentation.targetContext.cacheDir, "guard-scratch")
 
+    /** Une mémoire de travail sans plafond qui compte : ce test juge la garde, pas la place. */
+    private fun memory() = PdfMemory(scratch, UNBOUNDED, TestLimits.NO_WORKING_CEILING)
+
     @Before
     fun setUp() {
         PDFBoxResourceLoader.init(instrumentation.targetContext)
@@ -39,7 +42,7 @@ class GuardOracleTest {
         assertCovers(cases)
         for (case in cases) {
             val opening = RandomAccessFile(Corpus.file(case.input), "r").channel.let { channel ->
-                DocumentOpener.open(channel, case.password?.let(::Password), PdfMemory(scratch, UNBOUNDED)) {}
+                DocumentOpener.open(channel, case.password?.let(::Password), memory()) {}
             }
             assertWithMessage(case.id).that(opening).isInstanceOf(Opening.Opened::class.java)
             (opening as Opening.Opened).document.use { document ->

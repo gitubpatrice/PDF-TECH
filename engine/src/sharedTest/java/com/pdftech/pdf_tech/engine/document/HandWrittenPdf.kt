@@ -2,7 +2,6 @@ package com.pdftech.pdf_tech.engine.document
 
 import java.io.ByteArrayOutputStream
 import java.io.File
-import java.util.zip.DeflaterOutputStream
 
 /**
  * Un PDF écrit octet par octet, sans PdfBox, pour les tests JVM et instrumentés (`src/sharedTest`). Les objets sont
@@ -32,7 +31,7 @@ internal class HandWrittenPdf {
             members[member] = number to index
         }
         var encoded = ascii("$header$body")
-        repeat(flatePasses) { encoded = deflate(encoded) }
+        repeat(flatePasses) { encoded = deflated(encoded) }
         val filters = List(flatePasses) { "/FlateDecode" }.joinToString(" ", "[", "]")
         val dictionary = "<< /Type /ObjStm /N ${objects.size} /First ${header.length} /Filter $filters " +
             "/Length ${encoded.size} >>"
@@ -126,9 +125,6 @@ internal class HandWrittenPdf {
             ascii("$dictionary\nstream\n") + content + ascii("\nendstream")
 
         fun indirect(number: Int, body: ByteArray) = ascii("$number 0 obj\n") + body + ascii("\nendobj\n")
-
-        fun deflate(bytes: ByteArray): ByteArray =
-            ByteArrayOutputStream().also { out -> DeflaterOutputStream(out).use { it.write(bytes) } }.toByteArray()
 
         fun ascii(text: String) = text.toByteArray(Charsets.US_ASCII)
     }

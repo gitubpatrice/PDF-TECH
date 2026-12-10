@@ -20,7 +20,7 @@ import java.io.RandomAccessFile
 class PdfBoxLossTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private val folder = File(context.noBackupFilesDir, "pdfbox-loss")
-    private val memory = PdfMemory(File(folder, "scratch"), Long.MAX_VALUE)
+    private val memory = PdfMemory(File(folder, "scratch"), Long.MAX_VALUE, TestLimits.NO_WORKING_CEILING)
 
     @Before
     fun setUp() {
