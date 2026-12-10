@@ -446,8 +446,8 @@ DOCUMENT = [Sabotage(*entry) for entry in [
      "                Refusal.WrongPassword",
      "anEncryptedFileAsksForItsPasswordThenSaysAWrongOneIsWrong"),
     ("mot de passe vide jamais essayé", "document/DocumentOpener.kt",
-     "FilterRecordingParser(source, password?.text.orEmpty(), streams)",
-     'FilterRecordingParser(source, password?.text ?: "-", streams)',
+     "FilterRecordingParser(source, password?.text.orEmpty(), streams, checkpoint)",
+     'FilterRecordingParser(source, password?.text ?: "-", streams, checkpoint)',
      "everySoundFileOpensWithTheFactsItsProducerReadBack"),
     ("mot de passe refusé par SASLprep pris pour un fichier illisible", "document/DocumentOpener.kt",
      "                if (refusedBySaslPrep) Refusal.WrongPassword else Refusal.Unreadable",
@@ -498,9 +498,9 @@ DOCUMENT = [Sabotage(*entry) for entry in [
      + "                refusalOf(",
      "noDamagedFileLetsAnExceptionOut"),
     ("faits illisibles laissés sortir", "document/DocumentOpener.kt",
-     "                DocumentFacts.read(document, password, bytes)" + NL
+     "                DocumentFacts.read(document, password, bytes, checkpoint)" + NL
      + "            } catch (expected: IOException) {" + NL,
-     "                DocumentFacts.read(document, password, bytes)" + NL
+     "                DocumentFacts.read(document, password, bytes, checkpoint)" + NL
      + "            } catch (expected: IllegalStateException) {" + NL,
      "aFileShortenedBeforeItsFactsAreReadIsRefusedAsUnreadable"),
     ("exception d'exécution d'un fichier mal formé laissée sortir", "document/DocumentOpener.kt",
@@ -1169,7 +1169,7 @@ PIVOTER = [Sabotage(*entry) for entry in [
      "PageTreeTest"),
     ("page exigée de type /Page", "document/PageTree.kt",
      "                    kids == null -> slots += child",
-     "                    kids == null && child.getCOSName(COSName.TYPE) == COSName.PAGE -> slots += child",
+     "                    kids == null -> if (child.getCOSName(COSName.TYPE) == COSName.PAGE) slots += child",
      "PageTreeTest"),
     ("page désignée deux fois comptée une fois", "document/PageTree.kt",
      "                    kids == null -> slots += child",
