@@ -79,6 +79,43 @@ class ObjectCountTest {
     }
 
     /**
+     * Les paramètres du filtre, lus comme `Filter.getDecodeParams` (bytecode relu ; D-060, R3 de F1 à F4) : la forme
+     * dans `/F`, sinon `/Filter` ; les paramètres dans `/DP`, sinon `/DecodeParms` ; un nom et un dictionnaire, ou deux
+     * tableaux, sinon aucun paramètre. Les mêmes lignes, codées par le prédicteur PNG : lues avec lui, elles désignent
+     * le flux d'objets de 40 membres ; sans lui, elles comptent ce que compte ce flux lu sans paramètres.
+     */
+    @Test
+    fun `reads the parameters of the filter as PdfBox does`() {
+        val predictor = "<< /Predictor 12 /Columns 4 >>"
+        val none = "<< /Predictor 1 >>"
+        val unpredicted = predictedRowsCount("/Filter /FlateDecode")
+        val applied = listOf(
+            "/Filter /FlateDecode /DP $predictor",
+            "/Filter /FlateDecode /DP $predictor /DecodeParms $none",
+            "/F /FlateDecode /Filter [/FlateDecode] /DecodeParms $predictor",
+        )
+        val ignored = listOf(
+            "/Filter [/FlateDecode] /DecodeParms $predictor",
+            "/Filter /FlateDecode /DecodeParms [$predictor]",
+            "/Filter /FlateDecode /DP $none /DecodeParms $predictor",
+            "/F [/FlateDecode] /Filter /FlateDecode /DecodeParms $predictor",
+        )
+
+        assertThat(unpredicted).isNotEqualTo(40L)
+        assertThat(applied.associateWith(::predictedRowsCount)).containsExactlyEntriesIn(applied.associateWith { 40L })
+        assertThat(ignored.associateWith(::predictedRowsCount)).containsExactlyEntriesIn(ignored.associateWith { unpredicted })
+    }
+
+    /** Le compte d'un flux de références de [filter] dont les lignes sont codées par le prédicteur PNG. */
+    private fun predictedRowsCount(filter: String): Long {
+        val pdf = Pdf().obj(1, CATALOG).stream(2, "/Type /ObjStm /N 40 /First 0", ByteArray(0))
+        val rows = row(0, 0, FREE_GENERATION) + row(1, pdf.offsetOf(1)) + row(1, pdf.offsetOf(2)) +
+            row(1, pdf.position) + row(2, 2, 0)
+        pdf.stream(3, "/Type /XRef /Size 5 /W [1 2 1] /Root 1 0 R $filter", deflated(png(rows, first = 0)))
+        return count(pdf.bytes(pdf.offsetOf(3))).objects
+    }
+
+    /**
      * Un flux d'objets compte une fois, quel que soit le nombre de ses membres que la table cite ; un flux que la table
      * cite sans le placer, ou qu'aucun membre ne désigne, ne compte pas.
      */
@@ -172,12 +209,19 @@ class ObjectCountTest {
     }
 
     /**
-     * Un flux de références que la passe ne décode pas (un autre filtre, des paramètres indirects) : la chaîne n'a pas
-     * de compte sûr, et seul compte le `/Size`. Ses données, un octet en Flate, donneraient 50 entrées à qui les lirait.
+     * Un flux de références que la passe ne décode pas (un autre filtre ; des paramètres, une forme de filtre ou un
+     * élément de paramètres indirects, que PdfBox suivrait) : la chaîne n'a pas de compte sûr, et seul compte le
+     * `/Size`. Ses données, un octet en Flate, donneraient 50 entrées à qui les lirait.
      */
     @Test
     fun `does not follow a stream it does not decode, and keeps to its Size`() {
-        val filters = listOf("/Filter /LZWDecode", "/Filter [/FlateDecode /FlateDecode]", "/Filter /FlateDecode /DecodeParms 8 0 R")
+        val filters = listOf(
+            "/Filter /LZWDecode",
+            "/Filter [/FlateDecode /FlateDecode]",
+            "/Filter /FlateDecode /DecodeParms 8 0 R",
+            "/Filter /FlateDecode /F 9 0 R /DecodeParms << /Predictor 1 >>",
+            "/Filter [/FlateDecode] /DecodeParms [8 0 R]",
+        )
 
         for (filter in filters) {
             val pdf = Pdf().obj(1, CATALOG)
@@ -273,6 +317,21 @@ class ObjectCountTest {
         assertThat(beyond.decodesTooMuch).isTrue()
         assertThat(beyond.filed).isNull()
         assertThat(beyond.objects).isEqualTo(3L)
+    }
+
+    /**
+     * La borne du décodage vaut pour toute la chaîne, pas pour chacun de ses flux (D-060, F3) : deux flux d'entrées
+     * libres, chacun sous elle, la franchissent ensemble.
+     */
+    @Test
+    fun `bounds the decoding of the whole chain, not of each stream`() {
+        val entries = "/Type /XRef /Size 3 /Index [0 $FREE_ROWS] /W [1 0 0] /Root 1 0 R /Filter /FlateDecode"
+        val pdf = Pdf().obj(1, CATALOG).stream(2, entries, deflated(ByteArray(FREE_ROWS)))
+        pdf.stream(3, "$entries /Prev ${pdf.offsetOf(2)}", deflated(ByteArray(FREE_ROWS)))
+        val bytes = pdf.bytes(pdf.offsetOf(3))
+
+        assertThat(count(bytes, decodedBytes = 2L * FREE_ROWS).decodesTooMuch).isFalse()
+        assertThat(count(bytes, decodedBytes = 2L * FREE_ROWS - 1).decodesTooMuch).isTrue()
     }
 
     private fun count(bytes: ByteArray, enough: Long = Long.MAX_VALUE, decodedBytes: Long = Long.MAX_VALUE): ObjectCount =

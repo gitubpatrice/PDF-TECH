@@ -7,10 +7,12 @@ dire qu'un test vert ne prouve pas ce qu'il dit. Un test est instrumenté (joué
 unitaires de `:engine`), selon sa classe (TESTS).
 
 Suites :
-  - `frontiere` : la frontière avec `:pdf` (§3 ; client, service, `FrontierTest`), les entrées et leur copie
-    (`InputsTest`), l'étape sur un document, son plan et son exécution (D-056, D-057 ; `DocumentStageTest`) ;
+  - `frontiere` : la frontière avec `:pdf` (§3 ; client, service, `FrontierTest`), dont les noms de PdfBox oubliés
+    entre deux tâches (D-060, F4), les entrées et leur copie (`InputsTest`), l'étape sur un document, son plan et son
+    exécution (D-056, D-057 ; `DocumentStageTest`) ;
   - `document` : l'ouverture unique et les faits (R-14, R-15, R-16 ; paquet `document`, `DocumentOpenerTest`), dont
-    qui a ouvert un document chiffré, et ce qui se rechiffre (D-057 ; `EncryptionFactsTest`, `ReencryptionTest`) ;
+    qui a ouvert un document chiffré, et ce qui se rechiffre (D-057 ; `EncryptionFactsTest`, `ReencryptionTest`), et
+    le tas épuisé qui l'emporte sur ce que l'étape relève après lui (D-060, F1 à F4 ; `OpenedDocumentTest`) ;
   - `garde` : la garde des outils qui modifient un document (D-049, D-056 ; `Guard`, `GuardOracleTest`, `GuardTest`) ;
   - `ecriture` : les écrivains recopiés du prototype, l'enregistrement selon la garde et les sorties de l'espace
     (D-057 ; `ChangeTracker`, `FullWriter`, `IncrementalWriter`, `SavePlan`, `Workspace`, `PendingOutput`) ;
@@ -31,7 +33,8 @@ Suites :
   - `plafonds` : les plafonds typés de la partie D (D-060, décision 3) : la taille de l'entrée avant sa copie, seule
     et avant la place, un tube arrêté à son plafond (`InputCopyTest`, `SpaceTest`) ; ce que compte la structure de la
     copie avant PdfBox, à `check` comme à `run`, les entrées en usage comme PdfBox les lit, les `/N` des flux
-    d'objets, le flux de références décodé, le chiffrement nommé dans la chaîne (`ObjectCountTest`, `LimitsTest`,
+    d'objets, le flux de références décodé (ses paramètres lus comme PdfBox, une borne pour toute la chaîne : D-060,
+    F1 à F4), le chiffrement nommé dans la chaîne (`ObjectCountTest`, `LimitsTest`,
     `CeilingsTest`) ; les pages avec les refus de la garde, la révision seule avant la place (`CeilingsTest`,
     `SavePlanTest`).
 
@@ -93,6 +96,7 @@ TESTS = {
     "ChannelReadsTest": ("document.ChannelReadsTest", JVM),
     "PasswordPaddingTest": ("document.PasswordPaddingTest", JVM),
     "OpeningRefusalTest": ("document.OpeningRefusalTest", JVM),
+    "OpenedDocumentTest": ("document.OpenedDocumentTest", JVM),
     "PasswordTest": ("contract.PasswordTest", JVM),
     "GuardOracleTest": ("document.GuardOracleTest", INSTRUMENTED),
     "GuardTest": ("document.GuardTest", JVM),
@@ -454,6 +458,11 @@ FRONTIER = [Sabotage(*entry) for entry in [
      "        if (!input.isRealDirectory() && !input.mkdir())",
      "        if (!input.isDirectory && !input.mkdir())",
      "WorkspaceTest"),
+    # Rien d'un document ne reste à la tâche suivante (D-060, F4).
+    ("noms de PdfBox gardés d'une tâche à l'autre", "service/ToolLane.kt",
+     "            PdfBoxCaches.clear()",
+     "            PdfBoxCaches.hashCode()",
+     "theNamesReadByAJobDoNotOutliveIt"),
 ]]
 
 DOCUMENT = [Sabotage(*entry) for entry in [
@@ -748,6 +757,11 @@ DOCUMENT += [Sabotage(*entry) for entry in [
      "PRINTABLE_LATIN_1 = '\\u00A1'",
      "PRINTABLE_LATIN_1 = '\\u00A0'",
      "ReencryptionTest"),
+    # Un tas épuisé l'emporte sur ce que l'étape relève après lui (§3 ; D-060, F1 à F4).
+    ("tas épuisé masqué par le manque relevé", "document/DocumentOpener.kt",
+     "            exhausted = true",
+     "            exhausted = false",
+     "OpenedDocumentTest#an exhausted heap prevails over a lack of room swallowed before it"),
 ]]
 
 GARDE = [Sabotage(*entry) for entry in [
@@ -1603,8 +1617,8 @@ PLAFONDS = [Sabotage(*entry) for entry in [
      "ObjectCountTest#a broken chain counts only the Size of its last section"),
     # Le flux de références décodé comme PdfBox le décode, et seulement ce qu'écrivent les producteurs.
     ("prédicteur ignoré", "document/XrefStreamEntries.kt",
-     "        return { raw -> predictor.wrap(FlateInput(raw)) }",
-     "        return { raw -> FlateInput(raw) }",
+     "        return { raw -> predictor.wrap(FlateInput(raw).buffered(DECODED_BLOCK_BYTES)) }",
+     "        return { raw -> FlateInput(raw).buffered(DECODED_BLOCK_BYTES) }",
      "ObjectCountTest#reads a cross-reference stream whatever the encoding producers write"),
     ("Paeth lu comme Up", "document/XrefStreamEntries.kt",
      "                tag == PAETH -> paeth(left, above, aboveLeft)",
@@ -1643,11 +1657,38 @@ PLAFONDS = [Sabotage(*entry) for entry in [
      "            is PdfValue.Name -> filter.name == FLATE",
      "ObjectCountTest#does not follow a stream it does not decode, and keeps to its Size"),
     ("paramètres indirects pris pour aucun", "document/XrefStreamEntries.kt",
-     "        is PdfValue.Array -> (value.items.singleOrNull() as? PdfValue.Dictionary)?.entries" + NL
-     + "        else -> null",
-     "        is PdfValue.Array -> (value.items.singleOrNull() as? PdfValue.Dictionary)?.entries" + NL
-     + "        else -> emptyMap()",
+     "        if (parameters == PdfValue.Other || shape == PdfValue.Other) return null",
+     "        if (shape == PdfValue.Other) return null",
      "ObjectCountTest#does not follow a stream it does not decode, and keeps to its Size"),
+    # Les paramètres du filtre lus comme `Filter.getDecodeParams` (D-060, R3 de F1 à F4).
+    ("forme de filtre indirecte prise pour aucune", "document/XrefStreamEntries.kt",
+     "        if (parameters == PdfValue.Other || shape == PdfValue.Other) return null",
+     "        if (parameters == PdfValue.Other) return null",
+     "ObjectCountTest#does not follow a stream it does not decode, and keeps to its Size"),
+    ("élément de paramètres indirect pris pour aucun", "document/XrefStreamEntries.kt",
+     "                PdfValue.Other -> null",
+     "                PdfValue.Other -> emptyMap()",
+     "ObjectCountTest#does not follow a stream it does not decode, and keeps to its Size"),
+    ("/DP ignoré", "document/XrefStreamEntries.kt",
+     "        val parameters = dictionary[DP] ?: dictionary[DECODE_PARMS] ?: return emptyMap()",
+     "        val parameters = dictionary[DECODE_PARMS] ?: return emptyMap()",
+     "ObjectCountTest#reads the parameters of the filter as PdfBox does"),
+    ("/DecodeParms lu avant /DP", "document/XrefStreamEntries.kt",
+     "        val parameters = dictionary[DP] ?: dictionary[DECODE_PARMS] ?: return emptyMap()",
+     "        val parameters = dictionary[DECODE_PARMS] ?: dictionary[DP] ?: return emptyMap()",
+     "ObjectCountTest#reads the parameters of the filter as PdfBox does"),
+    ("/F ignoré pour la forme des filtres", "document/XrefStreamEntries.kt",
+     "        val shape = dictionary[F] ?: dictionary[FILTER]",
+     "        val shape = dictionary[FILTER]",
+     "ObjectCountTest#reads the parameters of the filter as PdfBox does"),
+    ("dictionnaire appliqué sous un tableau de filtres", "document/XrefStreamEntries.kt",
+     "            shape is PdfValue.Name && parameters is PdfValue.Dictionary -> parameters.entries",
+     "            parameters is PdfValue.Dictionary -> parameters.entries",
+     "ObjectCountTest#reads the parameters of the filter as PdfBox does"),
+    ("tableau de paramètres appliqué sous un nom", "document/XrefStreamEntries.kt",
+     "            shape is PdfValue.Array && parameters is PdfValue.Array -> when",
+     "            parameters is PdfValue.Array -> when",
+     "ObjectCountTest#reads the parameters of the filter as PdfBox does"),
     # La mémoire de travail (D-060, décision 4) : un plafond relatif à la taille, que PdfBox reçoit en entier, nommé
     # refus quand il borne avant la place, relevé à l'ouverture, au plan et à l'enregistrement.
     ("plafond relatif jamais donné à PdfBox", "write/Workspace.kt",
@@ -1714,13 +1755,17 @@ PLAFONDS = [Sabotage(*entry) for entry in [
      "    require(true) { \"une taille négative : $this × $other\" }",
      "SaturatingTest#a negative size is a programming error"),
     ("borne de décodage du flux de références ignorée", "document/XrefStreamEntries.kt",
-     "        decodesTooMuch = decoded > decodedBytes",
+     "        decodesTooMuch = !budget.spend(row.size)",
      "        decodesTooMuch = false",
      "ObjectCountTest#decodes a cross-reference stream no further than its bound"),
     ("borne de décodage atteinte prise pour dépassée", "document/XrefStreamEntries.kt",
-     "        decodesTooMuch = decoded > decodedBytes",
-     "        decodesTooMuch = decoded >= decodedBytes",
+     "        return remaining >= 0",
+     "        return remaining > 0",
      "ObjectCountTest#decodes a cross-reference stream no further than its bound"),
+    ("borne de décodage par flux, pas pour la chaîne", "document/ObjectCount.kt",
+     "section.isStream -> when (XrefStreamEntries.read(source, section.dictionary, entries, this, decoding)) {",
+     "section.isStream -> when (XrefStreamEntries.read(source, section.dictionary, entries, this, DecodingBudget(decodedBytes))) {",
+     "ObjectCountTest#bounds the decoding of the whole chain, not of each stream"),
     ("décodage excessif pris pour une table non suivie", "document/ObjectCount.kt",
      "                    decodesTooMuch = true",
      "                    decodesTooMuch = false",

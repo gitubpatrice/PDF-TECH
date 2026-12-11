@@ -91,9 +91,11 @@ internal class ToolLimits(
      * - Un chiffré trop grand. Le chiffrement se cherche dans tout le fichier quand la chaîne ne se suit pas, comme le
      *   fait [DocumentFacts] (un refus de trop plutôt qu'un chiffré lu en clair), et seulement s'il en décide.
      * - Trop d'objets ([ObjectCount]).
-     * - Un flux de références qui se décode au-delà du plus grand plafond que ce document pourrait avoir, ses flux
-     *   comptés au plafond d'objets : PdfBox le décoderait entier dans sa mémoire de travail, et le dépasserait quelle
-     *   que soit la place. C'est ce plafond-là que dit le refus.
+     * - Des flux de références qui se décodent, ensemble, au-delà du plus grand plafond que ce document pourrait avoir,
+     *   ses flux comptés au plafond d'objets. Un seul, PdfBox le décoderait entier dans sa mémoire de travail, et le
+     *   dépasserait quelle que soit la place ; plusieurs, il les décoderait l'un après l'autre en ouvrant le document,
+     *   aussi longtemps, quand une chaîne honnête décode une vingtaine d'octets par entrée (D-060, F3). C'est ce
+     *   plafond-là que dit le refus.
      *
      * @throws java.io.IOException les octets de [source] ne se lisent pas.
      */

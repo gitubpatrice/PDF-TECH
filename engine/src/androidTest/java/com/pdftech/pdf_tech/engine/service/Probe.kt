@@ -137,6 +137,22 @@ internal enum class Probe {
     },
 
     /**
+     * Lit un nom que rien d'autre n'emploie ([LEFT_NAME]), comme PdfBox lit ceux d'un document, et note que sa table
+     * des noms le garde : la tâche suivante ne doit plus l'y trouver (D-060, F4).
+     */
+    LEAVES_A_NAME {
+        override fun act(scope: ModifyScope, workspace: File) {
+            COSName.getPDFName(LEFT_NAME)
+            seen(workspace, listOf(whetherPdfBoxKeeps(LEFT_NAME)))
+        }
+    },
+
+    /** Note si la table des noms de PdfBox garde encore celui de [LEAVES_A_NAME]. */
+    LOOKS_FOR_THE_NAME {
+        override fun act(scope: ModifyScope, workspace: File) = seen(workspace, listOf(whetherPdfBoxKeeps(LEFT_NAME)))
+    },
+
+    /**
      * Écrit des milliers de champs aux noms longs : sur un document dont une signature verrouille tous les champs
      * (`limites/verrous-multiples.pdf`), la garde les refuse tous, et ce refus pèse plus que n'en porte un appel
      * `oneway`. La sonde ne tourne jamais.
@@ -406,6 +422,15 @@ private fun tightened(
 ) = ToolLimits(inputBytes, encryptedInputBytes, objects, pages, revisionBytes, working)
 
 private fun seen(workspace: File, lines: List<String>) = File(workspace, ProbeTools.SEEN).writeText(lines.joinToString("\n"))
+
+/** Le nom que [Probe.LEAVES_A_NAME] laisse à PdfBox : aucun document du corpus ne l'emploie. */
+private const val LEFT_NAME = "PdfTechNomLaisseParUneTache"
+
+/** « gardé » si la table des noms de PdfBox (`COSName.nameMap`, statique et privée) garde [name], « oublié » sinon. */
+private fun whetherPdfBoxKeeps(name: String): String {
+    val names = COSName::class.java.getDeclaredField("nameMap").apply { isAccessible = true }.get(null) as Map<*, *>
+    return if (name in names.keys) "gardé" else "oublié"
+}
 
 /** Ce que désigne le lien [link] de `/proc/self/fd` ; nul s'il s'est fermé entre-temps. */
 private fun linkTarget(link: File): String? = try {

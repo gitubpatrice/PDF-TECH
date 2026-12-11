@@ -220,6 +220,23 @@ internal class FrontierTest : FrontierHarness() {
         }
     }
 
+    /**
+     * Rien d'un document ne reste à la tâche suivante, dans le même `:pdf` : les noms que PdfBox a lus sont oubliés, et
+     * un manque de mémoire dit ce qui manque au document de la tâche (D-060, F4).
+     */
+    @Test
+    fun theNamesReadByAJobDoNotOutliveIt() {
+        val leaving = workspaceOf(Probe.LEAVES_A_NAME)
+        assertThat(outcome(Probe.LEAVES_A_NAME.request(leaving))).isInstanceOf(Outcome.Done::class.java)
+        val pid = checkNotNull(pidOf(PROBE))
+        val looking = workspaceOf(Probe.LOOKS_FOR_THE_NAME)
+        assertThat(outcome(Probe.LOOKS_FOR_THE_NAME.request(looking))).isInstanceOf(Outcome.Done::class.java)
+
+        assertThat(pidOf(PROBE)).isEqualTo(pid)
+        assertThat(seenIn(leaving)).containsExactly("gardé")
+        assertThat(seenIn(looking)).containsExactly("oublié")
+    }
+
     /** La tâche suivante, lancée aussitôt l'issue reçue, attend que l'ancien `:pdf` soit oublié, et part dans un neuf. */
     @Test
     fun anEngineOutOfMemorySaysSoAndTheNextJobRunsInAFreshOne() {

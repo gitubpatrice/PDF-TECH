@@ -58,13 +58,22 @@ internal class OpenedDocument(
      * [step] sur ce document ; puis, quelle qu'en soit l'issue, [checkReads] et [checkRoom], dans cet ordre (D-059,
      * D-060 décision 4). PdfBox charge encore des objets à la demande, pendant la garde, les mesures ou l'enregistrement
      * : ce qu'il fait d'une lecture ou d'un tampon qui ont échoué ne vaut rien, ni pour un plan ni pour une sortie. Ce
-     * que [step] a levé en conséquence s'efface devant eux.
+     * que [step] a levé en conséquence s'efface devant eux. Sauf un tas épuisé, qui l'emporte, comme sur l'annulation
+     * (§3) : le client doit l'apprendre pour arrêter `:pdf`, et il dit alors ce qui manque au document (D-060, F1 à F4).
      */
-    inline fun <T> checked(step: () -> T): T = try {
-        step()
-    } finally {
-        checkReads()
-        checkRoom()
+    inline fun <T> checked(step: () -> T): T {
+        var exhausted = false
+        try {
+            return step()
+        } catch (error: OutOfMemoryError) {
+            exhausted = true
+            throw error
+        } finally {
+            if (!exhausted) {
+                checkReads()
+                checkRoom()
+            }
+        }
     }
 
     override fun close() = closeTogether(document, channel, scratch)

@@ -6,6 +6,7 @@ import com.pdftech.pdf_tech.engine.client.exhaustsEngine
 import com.pdftech.pdf_tech.engine.contract.Failure
 import com.pdftech.pdf_tech.engine.contract.Outcome
 import com.pdftech.pdf_tech.engine.contract.ToolRequest
+import com.pdftech.pdf_tech.engine.document.PdfBoxCaches
 import com.pdftech.pdf_tech.engine.document.meansDiskFull
 import com.pdftech.pdf_tech.engine.job.DocumentTask
 import com.pdftech.pdf_tech.engine.job.DocumentWork
@@ -25,13 +26,18 @@ internal fun interface ToolDispatcher {
 
 /**
  * La voie « outil » (§3) : une tâche à la fois, sur un fil unique dans le processus, pour que deux outils lourds ne se
- * disputent pas le tas d'un processus borné. Elle lit l'étape de la tâche (R-12) : `check` rend les termes du plan,
- * `run` la valeur de l'outil.
+ * disputent pas le tas d'un processus borné. Rien d'un document n'y reste à la tâche suivante ([PdfBoxCaches]) : un
+ * manque de mémoire y vient du document de la tâche, et le dit (D-060, F1 à F4). Elle lit l'étape de la tâche (R-12) :
+ * `check` rend les termes du plan, `run` la valeur de l'outil.
  */
 internal class ToolLane(private val dispatcher: ToolDispatcher) {
     fun submit(job: RunningJob) = thread.execute {
-        // Annulée pendant qu'elle attendait, elle est déjà finie (RunningJob.cancel).
-        if (job.begin()) job.finish(settle(job, if (job.isCancelled) JobEnd.Cancelled else execute(job)))
+        try {
+            // Annulée pendant qu'elle attendait, elle est déjà finie (RunningJob.cancel).
+            if (job.begin()) job.finish(settle(job, if (job.isCancelled) JobEnd.Cancelled else execute(job)))
+        } finally {
+            PdfBoxCaches.clear()
+        }
     }
 
     /**

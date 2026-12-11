@@ -28,8 +28,9 @@ internal interface XrefEntries {
  * Une chaîne que la passe ne suit pas jusqu'au bout (cassée, ou un flux de références qu'elle ne décode pas) n'a pas de
  * compte sûr. Ne comptent alors que le `/Size` de la dernière section, s'il se lit, et les entrées déjà lues. Un `/N`
  * qui n'est pas un entier direct compte 0. Un fichier hostile peut toujours se faire reconstruire par PdfBox, que la
- * passe ne suit pas : elle borne les gros fichiers honnêtes, et la défense contre les autres reste l'isolement de `:pdf`
- * (D-057, point 10).
+ * passe ne suit pas : une chaîne cassée, ou un seul décalage d'objet faux dans une chaîne suivie (`checkXrefOffsets`
+ * lance alors la recherche brute, qui décode tous les `/ObjStm` du fichier). La passe borne les gros fichiers honnêtes,
+ * et la défense contre les autres reste l'isolement de `:pdf` (D-057, point 10 ; D-060, F1 à F4).
  *
  * @property objects les objets que PdfBox peut créer en analysant le fichier, au plus : le plus grand du `/Size` de la
  *   dernière section, des entrées en usage de toute la chaîne, et de la somme des `/N`. Les entrées s'additionnent
@@ -41,10 +42,10 @@ internal interface XrefEntries {
  * @property filed les entrées de type 1 de toute la chaîne (une entrée `n` d'une table classique compte), additionnées
  *   comme les autres : au plus les objets écrits dans le fichier, dont les flux (D-060, décision 4). Nul si la chaîne
  *   ne se suit pas jusqu'au bout ; au-delà du seuil, ce qui a été lu.
- * @property decodesTooMuch un flux de références se décode au-delà de la borne donnée à [of] : la passe s'est arrêtée
- *   là. PdfBox décode chaque flux de références entier dans sa mémoire de travail, un à la fois (`COSInputStream.create`
- *   dans `PDFXrefStreamParser.<init>`, puis `COSStream.close`), et au-delà de `/Index` : ce que la passe en lit est une
- *   borne basse de ce qu'il en décode.
+ * @property decodesTooMuch les flux de références de la chaîne se décodent, ensemble, au-delà de la borne donnée à [of] :
+ *   la passe s'est arrêtée là. PdfBox décode chaque flux de références entier dans sa mémoire de travail, un à la fois
+ *   (`COSInputStream.create` dans `PDFXrefStreamParser.<init>`, puis `COSStream.close`), et au-delà de `/Index` : ce que
+ *   la passe en lit est une borne basse de ce qu'il en décode.
  */
 internal class ObjectCount private constructor(
     val objects: Long,
@@ -54,9 +55,9 @@ internal class ObjectCount private constructor(
 ) {
     companion object {
         /**
-         * Compte les objets de [source], jusqu'à dépasser [enough], sans décoder d'un flux de références plus de
-         * [decodedBytes] octets. [checkpoint] toutes les [CHECKPOINT_ENTRIES] entrées lues ; les lectures de [source]
-         * ont les leurs.
+         * Compte les objets de [source], jusqu'à dépasser [enough], sans décoder des flux de références de sa chaîne
+         * plus de [decodedBytes] octets en tout. [checkpoint] toutes les [CHECKPOINT_ENTRIES] entrées lues ; les
+         * lectures de [source] ont les leurs.
          *
          * @throws java.io.IOException les octets de [source] ne se lisent pas.
          */
@@ -78,19 +79,22 @@ internal class ObjectCount private constructor(
 
 /**
  * Le compte des entrées d'une chaîne, section après section, qui s'arrête dès qu'il dépasse [enough] : c'est un refus,
- * de toute façon. Il garde de quoi trouver les flux d'objets : la position de chaque objet écrit, dans l'ordre de la
- * chaîne, et le numéro de chaque flux que désigne une entrée de type 2 (une fois de suite, les membres d'un flux se
- * suivant).
+ * de toute façon. Ses flux de références ne se décodent pas, ensemble, au-delà de [decodedBytes]. Il garde de quoi
+ * trouver les flux d'objets : la position de chaque objet écrit, dans l'ordre de la chaîne, et le numéro de chaque flux
+ * que désigne une entrée de type 2 (une fois de suite, les membres d'un flux se suivant).
  */
 private class Tally(
     private val enough: Long,
     private val decodedBytes: Long,
     private val checkpoint: () -> Unit,
 ) : XrefEntries {
+    /** Ce qui reste à décoder de [decodedBytes] : une borne pour toute la chaîne (D-060, F3). */
+    private val decoding = DecodingBudget(decodedBytes)
+
     var inUse = 0L
         private set
 
-    /** Un flux de références s'est décodé au-delà de [decodedBytes] ; la lecture s'est arrêtée là. */
+    /** Les flux de références lus ont franchi la borne de [decoding] ; la lecture s'est arrêtée là. */
     var decodesTooMuch = false
         private set
 
@@ -123,15 +127,15 @@ private class Tally(
     }
 
     /**
-     * Lit les entrées de [section] ; faux si la passe ne la suit pas, ou si elle se décode au-delà de [decodedBytes].
-     * Rien à lire une fois le compte fait.
+     * Lit les entrées de [section] ; faux si la passe ne la suit pas, ou si elle se décode au-delà de ce qui reste à
+     * [decoding]. Rien à lire une fois le compte fait.
      */
     fun read(source: ByteSource, section: XrefSection): Boolean {
         val entries = section.entries
         return when {
             !wantsMore -> true
             entries == null -> false
-            section.isStream -> when (XrefStreamEntries.read(source, section.dictionary, entries, this, decodedBytes)) {
+            section.isStream -> when (XrefStreamEntries.read(source, section.dictionary, entries, this, decoding)) {
                 XrefReading.READ -> true
                 XrefReading.NOT_FOLLOWED -> false
                 XrefReading.DECODES_TOO_MUCH -> {

@@ -17,7 +17,7 @@ public sealed interface Outcome<out V> {
         }
     }
 
-    /** Ce qui a empêché le travail sans tenir au document ni à la demande ; rien n'est publié. */
+    /** Ce qui a empêché le travail en cours de route, sans que rien l'ait jugé d'avance ; rien n'est publié. */
     public data class Failed(val failure: Failure) : Outcome<Nothing>
 }
 
@@ -133,7 +133,12 @@ public sealed interface Failure : Parcelable {
     @Parcelize
     public data object EngineStopped : Failure
 
-    /** Le moteur a manqué de mémoire ; le client arrête alors `:pdf`, dont le tas épuisé n'est plus sûr (§3). */
+    /**
+     * Le document demande plus de mémoire que ce téléphone n'en accorde à `:pdf` : une tâche à la fois, et rien d'un
+     * document ne reste à la suivante (D-060, F1 à F4). La même demande y échouera de même, et libérer de la mémoire n'y
+     * change rien. Ce n'est pas un refus : rien ne l'a jugé d'avance. Le client arrête alors `:pdf`, dont le tas épuisé
+     * n'est plus sûr (§3).
+     */
     @Parcelize
     public data object OutOfMemory : Failure
 

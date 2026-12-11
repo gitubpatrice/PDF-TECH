@@ -12,9 +12,10 @@ import java.util.zip.Inflater
  * PdfBox, dont le filtre Flate garde ce qu'il a décodé.
  *
  * Il décode ce qu'écrivent les producteurs : aucun filtre, ou un seul `/FlateDecode`, avec ou sans prédicteur PNG, ou
- * TIFF à 8 bits. Le reste, et des paramètres qui ne sont pas directs, il ne le suit pas (D-060, décision 3). Il n'en
- * décode pas plus que la borne qu'on lui donne : un flux d'entrées libres que le Flate fait grandir sans fin, le
- * plafond d'objets ne le borne pas (décision 4).
+ * TIFF à 8 bits, ses paramètres lus comme PdfBox les lit ([parameters]). Le reste, et des paramètres qu'il ne distingue
+ * pas, il ne le suit pas (D-060, décision 3, et R3 de F1 à F4). Il n'en décode pas plus que ce qui reste à la borne de
+ * la chaîne ([DecodingBudget]) : un flux d'entrées libres que le Flate fait grandir sans fin, le plafond d'objets ne le
+ * borne pas (décision 4).
  */
 // ReturnCount : une lecture de syntaxe s'arrête à la première valeur qui ne va pas, par un retour, comme celle de
 // `StructureCheck` ; ce que la passe ne suit pas se lit ainsi ligne à ligne.
@@ -22,7 +23,7 @@ import java.util.zip.Inflater
 internal object XrefStreamEntries {
     /**
      * Donne à [entries] celles du flux de dictionnaire [dictionary], dont les données commencent en [data] dans
-     * [source], sans en décoder plus de [decodedBytes] octets : ce qu'il en a été, [XrefReading].
+     * [source], sans en décoder plus que ce qui reste à [budget] : ce qu'il en a été, [XrefReading].
      *
      * @throws java.io.IOException les octets de [source] ne se lisent pas.
      */
@@ -31,7 +32,7 @@ internal object XrefStreamEntries {
         dictionary: Map<String, PdfValue>,
         data: Long,
         entries: XrefEntries,
-        decodedBytes: Long,
+        budget: DecodingBudget,
     ): XrefReading {
         val widths = integers(dictionary[W])?.takeIf { it.size == FIELDS && it.all { width -> width in 0..MAX_WIDTH } }
             ?: return XrefReading.NOT_FOLLOWED
@@ -44,12 +45,15 @@ internal object XrefStreamEntries {
             ?: return XrefReading.NOT_FOLLOWED
         val decoding = decoding(dictionary) ?: return XrefReading.NOT_FOLLOWED
         val rows = decoding(SourceInput(source, data, length)).use { decoded ->
-            Rows(decoded, widths.map(Long::toInt), decodedBytes).apply { readInto(index, entries) }
+            Rows(decoded, widths.map(Long::toInt), budget).apply { readInto(index, entries) }
         }
         return if (rows.decodesTooMuch) XrefReading.DECODES_TOO_MUCH else XrefReading.READ
     }
 
-    /** Ce qui décode les données du flux, ou nul s'il ne le suit pas. */
+    /**
+     * Ce qui décode les données du flux, ou nul s'il ne le suit pas. La chaîne de filtres est celle de `/Filter` seul
+     * (`COSStream.getFilters`) ; le Flate se lit par blocs, pas une ligne par appel à l'`Inflater` (F3).
+     */
     private fun decoding(dictionary: Map<String, PdfValue>): ((InputStream) -> InputStream)? {
         val flate = when (val filter = dictionary[FILTER]) {
             null -> false
@@ -62,16 +66,30 @@ internal object XrefStreamEntries {
             else -> return null
         }
         if (!flate) return { it }
-        val predictor = Predictor.of(parameters(dictionary[DECODE_PARMS]) ?: return null) ?: return null
-        return { raw -> predictor.wrap(FlateInput(raw)) }
+        val predictor = Predictor.of(parameters(dictionary) ?: return null) ?: return null
+        return { raw -> predictor.wrap(FlateInput(raw).buffered(DECODED_BLOCK_BYTES)) }
     }
 
-    /** Les paramètres de `/DecodeParms`, direct ou seul d'un tableau ; vide sans eux, nul s'ils ne se lisent pas. */
-    private fun parameters(value: PdfValue?): Map<String, PdfValue>? = when (value) {
-        null -> emptyMap()
-        is PdfValue.Dictionary -> value.entries
-        is PdfValue.Array -> (value.items.singleOrNull() as? PdfValue.Dictionary)?.entries
-        else -> null
+    /**
+     * Les paramètres du seul filtre, comme `Filter.getDecodeParams` les prend (bytecode relu par `javap`) : la forme des
+     * filtres dans `/F`, sinon `/Filter` ; les paramètres dans `/DP`, sinon `/DecodeParms`. Un nom et un dictionnaire :
+     * ce dictionnaire ; deux tableaux : leur premier élément, s'il est un dictionnaire ; toute autre forme, et aucun
+     * paramètre : vide. Nul là où PdfBox lirait une valeur que la passe ne distingue pas ([PdfValue.Other] : une
+     * référence qu'il suivrait, un `null` qu'il sauterait).
+     */
+    private fun parameters(dictionary: Map<String, PdfValue>): Map<String, PdfValue>? {
+        val parameters = dictionary[DP] ?: dictionary[DECODE_PARMS] ?: return emptyMap()
+        val shape = dictionary[F] ?: dictionary[FILTER]
+        if (parameters == PdfValue.Other || shape == PdfValue.Other) return null
+        return when {
+            shape is PdfValue.Name && parameters is PdfValue.Dictionary -> parameters.entries
+            shape is PdfValue.Array && parameters is PdfValue.Array -> when (val first = parameters.items.firstOrNull()) {
+                is PdfValue.Dictionary -> first.entries
+                PdfValue.Other -> null
+                else -> emptyMap()
+            }
+            else -> emptyMap()
+        }
     }
 
     /** Les entiers directs de [value], un tableau ; nul si c'en est pas un, ou s'il porte autre chose. */
@@ -83,9 +101,14 @@ internal object XrefStreamEntries {
     private const val SIZE = "Size"
     private const val LENGTH = "Length"
     private const val FILTER = "Filter"
+    private const val F = "F"
     private const val FLATE = "FlateDecode"
     private const val DECODE_PARMS = "DecodeParms"
+    private const val DP = "DP"
     private const val FIELDS = 3
+
+    /** Ce que l'`Inflater` décode à chaque appel, au plus. */
+    private const val DECODED_BLOCK_BYTES = 64 * 1024
 
     /** Un champ d'entrée tient dans un `Long` : au-delà, aucun producteur, et PdfBox déborderait. */
     private const val MAX_WIDTH = 8L
@@ -99,19 +122,27 @@ internal enum class XrefReading {
     /** La passe ne le suit pas : un filtre ou des paramètres qu'elle ne décode pas. */
     NOT_FOLLOWED,
 
-    /** Il se décode au-delà de la borne donnée : la lecture s'est arrêtée là. */
+    /** Il se décode au-delà de ce qui restait à la borne : la lecture s'est arrêtée là. */
     DECODES_TOO_MUCH,
 }
 
 /**
- * Les lignes décodées d'un flux de références, de largeurs [widths] (`/W`), lues jusqu'à [decodedBytes] octets
- * décodés au plus.
+ * Les octets que la passe peut encore décoder des flux de références d'une chaîne : une borne pour toute la chaîne,
+ * décomptée flux après flux, et non pour chacun, une chaîne ayant jusqu'à 10 000 sections (D-060, F3).
  */
-private class Rows(private val data: InputStream, private val widths: List<Int>, private val decodedBytes: Long) {
-    private val row = ByteArray(widths.sum())
-    private var decoded = 0L
+internal class DecodingBudget(private var remaining: Long) {
+    /** Décompte [bytes] décodés ; faux s'ils franchissent la borne. */
+    fun spend(bytes: Int): Boolean {
+        remaining -= bytes
+        return remaining >= 0
+    }
+}
 
-    /** Une ligne a porté les octets décodés au-delà de [decodedBytes] : la lecture s'est arrêtée avant de la donner. */
+/** Les lignes décodées d'un flux de références, de largeurs [widths] (`/W`), lues tant que [budget] en permet. */
+private class Rows(private val data: InputStream, private val widths: List<Int>, private val budget: DecodingBudget) {
+    private val row = ByteArray(widths.sum())
+
+    /** Une ligne a franchi la borne de [budget] : la lecture s'est arrêtée avant de la donner. */
     var decodesTooMuch = false
         private set
 
@@ -143,8 +174,7 @@ private class Rows(private val data: InputStream, private val widths: List<Int>,
             if (count < 0) return false
             read += count
         }
-        decoded += row.size
-        decodesTooMuch = decoded > decodedBytes
+        decodesTooMuch = !budget.spend(row.size)
         return !decodesTooMuch
     }
 
