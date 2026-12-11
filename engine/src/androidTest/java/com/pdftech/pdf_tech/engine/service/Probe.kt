@@ -32,6 +32,8 @@ import com.pdftech.pdf_tech.engine.job.DocumentTool
 import com.pdftech.pdf_tech.engine.job.DocumentWork
 import com.pdftech.pdf_tech.engine.job.JobCancelledException
 import com.pdftech.pdf_tech.engine.job.ModifyScope
+import com.pdftech.pdf_tech.engine.job.Phase
+import com.pdftech.pdf_tech.engine.job.StepProgress
 import com.pdftech.pdf_tech.engine.write.AndroidDiskSpace
 import com.pdftech.pdf_tech.engine.write.Revision
 import com.pdftech.pdf_tech.engine.write.Workspace
@@ -82,6 +84,22 @@ internal enum class Probe {
         }
     },
 
+    /** Dépasse son total : l'étape, elle, se borne à sa part ; c'est l'adaptateur qui tient l'outil à son contrat. */
+    PROGRESS_BEYOND_ITS_TOTAL {
+        override fun act(scope: ModifyScope, workspace: File) {
+            scope.progress(4, 4)
+            scope.progress(5, 4)
+        }
+    },
+
+    /** Change de total en cours de route. */
+    PROGRESS_WITH_TWO_TOTALS {
+        override fun act(scope: ModifyScope, workspace: File) {
+            scope.progress(1, 4)
+            scope.progress(2, 5)
+        }
+    },
+
     /** Note ce que `scratch/` contient pendant que le document est ouvert, hors ce que la sonde y laisse. */
     LOOKS_IN_SCRATCH {
         override fun act(scope: ModifyScope, workspace: File) =
@@ -97,7 +115,7 @@ internal enum class Probe {
     /** S'arrête au premier `checkpoint()` qui suit l'annulation. */
     PATIENT {
         override fun act(scope: ModifyScope, workspace: File) {
-            scope.progress(0, 1)
+            sayInTheTool(scope)
             waitForCancel(scope)
         }
     },
@@ -105,7 +123,7 @@ internal enum class Probe {
     /** Ne lit jamais l'annulation : un appel natif bloqué. */
     STUCK {
         override fun act(scope: ModifyScope, workspace: File) {
-            scope.progress(0, 1)
+            sayInTheTool(scope)
             Thread.sleep(LONG_MILLIS)
         }
     },
@@ -113,7 +131,7 @@ internal enum class Probe {
     /** Annulée, elle manque de mémoire au lieu de s'arrêter. */
     OOM_WHEN_CANCELLED {
         override fun act(scope: ModifyScope, workspace: File) {
-            scope.progress(0, 1)
+            sayInTheTool(scope)
             try {
                 waitForCancel(scope)
             } catch (expected: JobCancelledException) {
@@ -439,6 +457,21 @@ private fun linkTarget(link: File): String? = try {
     null
 }
 
+/**
+ * Dit que la sonde est dans l'outil : la moitié de son unité, une progression au-delà du début de la modification
+ * ([isInTheTool]). Zéro se rapporterait à ce début, que l'étape a pu déjà envoyer (D-060, décision 8).
+ */
+private fun sayInTheTool(scope: ModifyScope) = scope.progress(1, 2)
+
+/** Où commence la modification dans la progression d'un `run` (D-060, décision 8). */
+private val MODIFYING = StepProgress.ofRun { _, _ -> }.startOf(Phase.MODIFY)
+
+/**
+ * Une progression entrée dans la modification : la tâche est dans l'outil, et le client peut l'y annuler. Celles d'avant
+ * (copie, ouverture, mesures) n'y vont pas.
+ */
+internal fun JobEvent<*>.isInTheTool(): Boolean = this is JobEvent.Progress && done > MODIFYING
+
 private fun pages(scope: ModifyScope, stepMillis: Long) {
     for (page in 0..ProbeTools.PAGES) {
         scope.checkpoint()
@@ -513,7 +546,7 @@ class OrphanService : Service() {
             val plan = jobs.check(request, inputs) as Outcome.Done
             // La collecte ne se quitte pas (elle annulerait la tâche) : elle dure jusqu'à ce qu'on tue ce processus.
             jobs.run(plan.value.accept(emptySet()), inputs).collect { event ->
-                if (event is JobEvent.Progress) startedMarker(this@OrphanService).createNewFile()
+                if (event.isInTheTool()) startedMarker(this@OrphanService).createNewFile()
             }
         }
         return Binder()

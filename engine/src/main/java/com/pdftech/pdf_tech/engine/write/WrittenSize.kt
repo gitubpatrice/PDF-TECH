@@ -181,14 +181,17 @@ internal class WrittenSize private constructor(
          * La réécriture complète de [document] par `PDDocument.save` : l'en-tête, les objets que `COSWriter` atteint du
          * trailer, le trailer et la table ; [encrypts] si l'écriture chiffre (un document chiffré se rechiffre).
          * [checkpoint] à chaque valeur, donc aussi à chaque objet, que seule une valeur met en file (hors les racines).
+         * Les objets mis en file sont ceux qu'il écrira : la progression de l'écriture les compte (D-060, décision 8).
          */
-        fun ofFullSave(document: COSDocument, encrypts: Boolean, checkpoint: () -> Unit): Long {
+        fun ofFullSave(document: COSDocument, encrypts: Boolean, checkpoint: () -> Unit): FullSaveSize {
             val size = WrittenSize(encrypts, existing = null, OBJECT_BYTES, checkpoint)
             val trailer = document.trailer
             // Mesuré d'abord : ce qu'il désigne entre dans la file avant les racines, que COSWriter y met de même.
             val trailerBytes = size.dictionaryBytes(trailer)
             val roots = ROOTS.mapNotNull(trailer::getCOSDictionary)
-            return HEADER_BYTES plusSaturated size.objects(roots) plusSaturated trailerBytes plusSaturated TRAILER_BYTES
+            val body = size.objects(roots)
+            val bytes = HEADER_BYTES plusSaturated body plusSaturated trailerBytes plusSaturated TRAILER_BYTES
+            return FullSaveSize(bytes, objects = size.queued.size.toLong())
         }
 
         /**
@@ -289,3 +292,6 @@ internal class WrittenSize private constructor(
         private const val TRAILER_BYTES = 2_048L
     }
 }
+
+/** Ce qu'écrira au plus une réécriture complète ([WrittenSize.ofFullSave]) : [bytes] octets, en [objects] objets. */
+internal class FullSaveSize(val bytes: Long, val objects: Long)

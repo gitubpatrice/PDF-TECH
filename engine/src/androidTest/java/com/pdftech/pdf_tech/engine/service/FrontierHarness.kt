@@ -4,10 +4,15 @@ import android.app.ActivityManager
 import android.content.ComponentName
 import android.content.Context
 import android.os.ParcelFileDescriptor
+import android.os.storage.StorageManager
 import androidx.test.platform.app.InstrumentationRegistry
 import com.pdftech.pdf_tech.engine.client.EngineJobs
+import com.pdftech.pdf_tech.engine.client.IJobListener
 import com.pdftech.pdf_tech.engine.client.InputOpener
 import com.pdftech.pdf_tech.engine.client.InputOpening
+import com.pdftech.pdf_tech.engine.client.InputSource
+import com.pdftech.pdf_tech.engine.client.JobRequest
+import com.pdftech.pdf_tech.engine.client.JobStage
 import com.pdftech.pdf_tech.engine.contract.AcceptedPlan
 import com.pdftech.pdf_tech.engine.contract.InputFingerprint
 import com.pdftech.pdf_tech.engine.contract.InputRef
@@ -20,6 +25,7 @@ import com.pdftech.pdf_tech.engine.contract.RotatePages
 import com.pdftech.pdf_tech.engine.contract.WorkspaceRef
 import com.pdftech.pdf_tech.engine.document.Corpus
 import com.pdftech.pdf_tech.engine.job.InputCopy
+import com.pdftech.pdf_tech.engine.write.AndroidDiskSpace
 import com.pdftech.pdf_tech.engine.write.Workspace
 import com.pdftech.pdf_tech.engine.write.Workspaces
 import kotlinx.coroutines.CoroutineScope
@@ -69,6 +75,19 @@ internal abstract class FrontierHarness {
     /** Un espace de travail neuf pour [probe], que [tearDown] supprime. */
     protected fun workspaceOf(probe: Probe): WorkspaceRef = probe.workspaceIn(context).also(::removedAtTheEnd)
 
+    /**
+     * Une tâche de la sonde faite dans ce processus, hors du service, pour voir ce que fait sa fin ; [time] est
+     * l'heure et les rendez-vous de sa progression.
+     */
+    protected fun jobInThisProcess(listener: IJobListener, time: ServiceTime = SystemServiceTime) = RunningJob(
+        JobRequest(id = 1, Probe.DONE.request(workspaceOf(Probe.DONE)), JobStage.Check),
+        InputSource(listOf(InputRef(0)), readsDocument),
+        listener,
+        Workspaces(Workspaces.rootIn(context), AndroidDiskSpace(context.getSystemService(StorageManager::class.java))),
+        time,
+        forget = {},
+    )
+
     /** [workspace], que [tearDown] supprimera s'il existe alors. */
     protected fun removedAtTheEnd(workspace: WorkspaceRef) {
         workspaces += workspace
@@ -109,7 +128,10 @@ internal abstract class FrontierHarness {
 
     protected fun Plan<Outputs>.acceptingAll(): AcceptedPlan<Outputs> = accept(terms.consequences)
 
-    /** Lance la tâche et quitte la collecte à sa première progression : la tâche tourne, et le client l'annule. */
+    /**
+     * Lance la tâche et quitte la collecte à sa première progression dans l'outil ([isInTheTool]) : la sonde tourne, et
+     * le client l'annule.
+     */
     protected fun leaveOnFirstProgress(
         probe: Probe,
         on: EngineJobs = jobs,
@@ -118,7 +140,7 @@ internal abstract class FrontierHarness {
         val plan = accepted(probe.request(workspace), on)
         runBlocking {
             withTimeout(TIMEOUT_MILLIS) {
-                on.run(plan, readsDocument).first { it is JobEvent.Progress }
+                on.run(plan, readsDocument).first { it.isInTheTool() }
             }
         }
     }

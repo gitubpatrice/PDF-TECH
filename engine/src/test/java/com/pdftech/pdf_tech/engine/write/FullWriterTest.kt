@@ -35,8 +35,28 @@ class FullWriterTest {
         assertThat(XrefFiles.lastSection(rewritten(input))).startsWith("xref")
     }
 
+    /**
+     * Il compte chaque objet qu'il écrit, par l'en-tête que `COSWriter` passe à la sortie (D-060, décision 8) : autant
+     * que la borne en a compté, et que la table en décrit. Sans ce compte, la progression de l'écriture resterait au
+     * début de sa phase.
+     */
+    @Test
+    fun `it counts each object it writes, as the bound counted them and as the table describes them`() {
+        val input = XrefFiles.pages(File(folder, "entree.pdf"), PAGES, streamTable = true)
+        val written = mutableListOf<Long>()
+
+        val (counted, output) = PDDocument.load(input).use { document ->
+            val counted = WrittenSize.ofFullSave(document.document, encrypts = false) {}.objects
+            counted to ByteArrayOutputStream().also { FullWriter.write(document, it, written::add) }.toByteArray()
+        }
+
+        assertThat(written).isEqualTo((1L..written.size).toList())
+        assertThat(written.last()).isEqualTo(counted)
+        assertThat(written.last()).isEqualTo(XrefFiles.highestObject(output).toLong())
+    }
+
     private fun rewritten(input: File): ByteArray = PDDocument.load(input).use { document ->
-        ByteArrayOutputStream().also { FullWriter.write(document, it) }.toByteArray()
+        ByteArrayOutputStream().also { FullWriter.write(document, it) {} }.toByteArray()
     }
 
     private companion object {

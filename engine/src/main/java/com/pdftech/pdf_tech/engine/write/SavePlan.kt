@@ -30,8 +30,8 @@ internal object SavePlan {
 
     /**
      * Applique la modification de [edit] à [opened], puis l'écrit dans [output] selon le mode et les termes que la garde
-     * lui a donnés ([verdict]). [checkpoint] est appelé pendant l'empreinte des objets, pour qu'un gros document
-     * s'annule.
+     * lui a donnés ([verdict]). [scope] est appelé pendant l'empreinte des objets, pour qu'un gros document s'annule, et
+     * reçoit les empreintes prises et l'écriture, dans les unités de [SaveSize.writeUnits].
      *
      * @throws IllegalStateException en incrémental, la modification a fait écrire plus que l'outil ne l'annonçait :
      *   un défaut de l'outil, rien n'est écrit.
@@ -42,16 +42,22 @@ internal object SavePlan {
      * @throws com.pdftech.pdf_tech.engine.document.TooLargeException la mémoire de travail a atteint son plafond, même
      *   avalé (D-060, décision 4) : de même. La sortie n'est donc jamais nommée avant que la place soit relevée.
      */
-    fun save(opened: OpenedDocument, verdict: Verdict.Allowed, edit: Edit, output: OutputStream, checkpoint: () -> Unit) {
+    fun save(opened: OpenedDocument, verdict: Verdict.Allowed, edit: Edit, output: OutputStream, scope: SaveScope) {
         when (verdict.mode) {
-            SaveMode.FULL -> full(opened, verdict.terms, edit.apply, output)
-            SaveMode.INCREMENTAL -> incremental(opened, edit, output, checkpoint)
+            SaveMode.FULL -> full(opened, verdict.terms, edit.apply, output, scope)
+            SaveMode.INCREMENTAL -> incremental(opened, edit, output, scope)
         }
         opened.checkReads()
         opened.checkRoom()
     }
 
-    private fun full(opened: OpenedDocument, terms: PlanTerms, modify: (PDDocument) -> Unit, output: OutputStream) {
+    private fun full(
+        opened: OpenedDocument,
+        terms: PlanTerms,
+        modify: (PDDocument) -> Unit,
+        output: OutputStream,
+        scope: SaveScope,
+    ) {
         val document = opened.document
         modify(document)
         if (Consequence.UsageRightsLost in terms.consequences) removeUsageRights(document)
@@ -61,18 +67,20 @@ internal object SavePlan {
             document.setEncryptionDictionary(PDEncryption())
             document.protect(reencryption.policy())
         }
-        FullWriter.write(document, output)
+        FullWriter.write(document, output, scope::written)
     }
 
-    private fun incremental(opened: OpenedDocument, edit: Edit, output: OutputStream, checkpoint: () -> Unit) {
+    private fun incremental(opened: OpenedDocument, edit: Edit, output: OutputStream, scope: SaveScope) {
         val document = opened.document
-        val before = ObjectGraph.of(document.document, edit.revision.touched, checkpoint)
+        val before = ObjectGraph.of(document.document, edit.revision.touched, scope::checkpoint)
         val predicted = ChangeTracker.predicted(before)
-        val tracker = ChangeTracker.snapshot(before, checkpoint)
+        val tracker = ChangeTracker.snapshot(before, scope::checkpoint)
+        scope.fingerprinted()
         edit.apply(document)
-        val changes = tracker.changes(ObjectGraph.of(document.document, emptyList(), checkpoint), checkpoint)
+        val changes = tracker.changes(ObjectGraph.of(document.document, emptyList(), scope::checkpoint), scope::checkpoint)
         check(predicted.covers(changes)) { "la modification fait écrire des objets que l'outil n'a pas annoncés" }
-        IncrementalWriter.write(document, opened.source, changes.dictionaries, output)
+        scope.compared()
+        IncrementalWriter.write(document, opened.source, changes.dictionaries, output, scope::written)
     }
 
     /**
@@ -95,8 +103,10 @@ internal object SavePlan {
                 val written = WrittenSize.ofRevision(document, graph, predicted, encrypts, checkpoint)
                 SaveSize.ofRevision(inputBytes, written plusSaturated revision.addedBytes)
             }
-            SaveMode.FULL ->
-                SaveSize.ofRewrite(WrittenSize.ofFullSave(document, encrypts, checkpoint) plusSaturated revision.addedBytes)
+            SaveMode.FULL -> {
+                val written = WrittenSize.ofFullSave(document, encrypts, checkpoint)
+                SaveSize.ofRewrite(written.bytes plusSaturated revision.addedBytes, written.objects)
+            }
         }
     }
 
@@ -115,14 +125,20 @@ internal object SavePlan {
  * Ce qu'un enregistrement écrira au plus ([SavePlan.measure]) : [outputBytes] en tout, dont [revisionBytes] que
  * `COSWriter` tient en mémoire avant de les écrire (la révision d'un ajout incrémental, qu'il écrit dans un
  * `ByteArrayOutputStream` puis recopie ; rien d'une réécriture complète). Le plafond de la révision le lit (R-13).
+ *
+ * [writeUnits] est le total de la progression de l'écriture (D-060, décision 8) : les octets d'un ajout, que l'entrée
+ * recopiée fait avancer peu à peu ; les objets d'une réécriture, dont une borne en octets, qui vaut jusqu'à trois fois
+ * l'écrit, figerait la progression vers son tiers.
  */
-internal class SaveSize private constructor(val outputBytes: Long, val revisionBytes: Long) {
+internal class SaveSize private constructor(val outputBytes: Long, val revisionBytes: Long, val writeUnits: Long) {
     companion object {
         /** Un ajout : les [inputBytes] octets de l'entrée, puis une révision de [revisionBytes] octets. */
-        fun ofRevision(inputBytes: Long, revisionBytes: Long) =
-            SaveSize(inputBytes plusSaturated revisionBytes, revisionBytes)
+        fun ofRevision(inputBytes: Long, revisionBytes: Long): SaveSize {
+            val outputBytes = inputBytes plusSaturated revisionBytes
+            return SaveSize(outputBytes, revisionBytes, writeUnits = outputBytes)
+        }
 
-        /** Une réécriture complète de [outputBytes] octets. */
-        fun ofRewrite(outputBytes: Long) = SaveSize(outputBytes, revisionBytes = 0)
+        /** Une réécriture complète de [outputBytes] octets, en [objects] objets. */
+        fun ofRewrite(outputBytes: Long, objects: Long) = SaveSize(outputBytes, revisionBytes = 0, writeUnits = objects)
     }
 }

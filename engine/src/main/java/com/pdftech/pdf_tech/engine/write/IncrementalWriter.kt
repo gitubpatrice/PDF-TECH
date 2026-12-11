@@ -49,16 +49,23 @@ internal object IncrementalWriter {
     /**
      * Écrit dans [output] les octets de [original], d'où [document] a été chargé, puis la révision de [objects].
      * [original] est la source même que l'analyse a lue (la copie jugée, D-057) : jamais un fichier rouvert par son
-     * chemin, qu'un autre aurait pu remplacer entre-temps. Elle reste à l'appelant, qui la ferme.
+     * chemin, qu'un autre aurait pu remplacer entre-temps. Elle reste à l'appelant, qui la ferme. [written] reçoit les
+     * octets écrits à chaque écriture (D-060, décision 8).
      *
      * @throws IllegalStateException PdfBox n'a pas écrit l'entrée suivie d'une révision : la sortie est incomplète.
      */
-    fun write(document: PDDocument, original: RandomAccessRead, objects: Set<COSDictionary>, output: OutputStream) {
+    fun write(
+        document: PDDocument,
+        original: RandomAccessRead,
+        objects: Set<COSDictionary>,
+        output: OutputStream,
+        written: (Long) -> Unit,
+    ) {
         val trailer = document.document.trailer
         val first = permanentId(document.document)
         // Le second élément, PdfBox le remplace par une empreinte neuve.
         if (first == null) trailer.removeItem(COSName.ID) else trailer.setItem(COSName.ID, pair(first, first))
-        val counted = CountedOutput(output)
+        val counted = CountedOutput(output, written)
         CorrectedWriter(counted, original, objects, document.document).use { it.write(document) }
         check(counted.count > original.length()) {
             "PdfBox n'a écrit que ${counted.count} octets pour une entrée de ${original.length()} : pas de révision"
@@ -98,19 +105,21 @@ internal object IncrementalWriter {
     /** Une empreinte MD5, le second élément que PdfBox donne à `/ID`. */
     private const val MD5_BYTES = 16
 
-    /** [output], dont on compte les octets écrits. */
-    private class CountedOutput(output: OutputStream) : FilterOutputStream(output) {
+    /** [output], dont on compte les octets écrits ; [written] reçoit leur compte à chaque écriture. */
+    private class CountedOutput(output: OutputStream, private val written: (Long) -> Unit) : FilterOutputStream(output) {
         var count = 0L
             private set
 
         override fun write(byte: Int) {
             out.write(byte)
             count++
+            written(count)
         }
 
         override fun write(bytes: ByteArray, offset: Int, length: Int) {
             out.write(bytes, offset, length)
             count += length
+            written(count)
         }
     }
 

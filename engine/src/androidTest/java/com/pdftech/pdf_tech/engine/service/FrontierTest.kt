@@ -9,6 +9,7 @@ import android.os.Process
 import com.google.common.truth.Truth.assertThat
 import com.pdftech.pdf_tech.engine.client.EngineConnection
 import com.pdftech.pdf_tech.engine.client.EngineJobs
+import com.pdftech.pdf_tech.engine.client.IJobListener
 import com.pdftech.pdf_tech.engine.client.JobEnd
 import com.pdftech.pdf_tech.engine.client.JobListener
 import com.pdftech.pdf_tech.engine.client.JobResult
@@ -19,6 +20,8 @@ import com.pdftech.pdf_tech.engine.contract.OutputFile
 import com.pdftech.pdf_tech.engine.contract.OutputKind
 import com.pdftech.pdf_tech.engine.contract.Outputs
 import com.pdftech.pdf_tech.engine.document.Corpus
+import com.pdftech.pdf_tech.engine.job.Phase
+import com.pdftech.pdf_tech.engine.job.StepProgress
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -79,20 +82,60 @@ internal class FrontierTest : FrontierHarness() {
         assertThat(pidOf(PROBE)).isEqualTo(pid)
     }
 
+    /**
+     * L'outil est tenu au contrat de la progression (R-09, D-060 décision 8) : la porte de l'étape ne le voit plus, la
+     * progression de l'outil n'étant qu'une phase de l'étape. Un recul, un total dépassé ou changé est une erreur de
+     * programmation.
+     */
     @Test
     fun aProgressThatGoesBackIsAProgrammingError() {
         assertThat(outcome(Probe.BAD_PROGRESS)).isEqualTo(Outcome.Failed(Failure.Internal))
     }
 
     @Test
+    fun aProgressBeyondItsTotalIsAProgrammingError() {
+        assertThat(outcome(Probe.PROGRESS_BEYOND_ITS_TOTAL)).isEqualTo(Outcome.Failed(Failure.Internal))
+    }
+
+    @Test
+    fun aProgressThatChangesItsTotalIsAProgrammingError() {
+        assertThat(outcome(Probe.PROGRESS_WITH_TWO_TOTALS)).isEqualTo(Outcome.Failed(Failure.Internal))
+    }
+
+    /**
+     * La progression d'un `run` se compte en millièmes de l'étape : monotone, sur ce total fixe, elle va au-delà du
+     * début de la modification (l'outil y dit ses pages), et un `Done` la donne entière, avant l'issue (R-09, D-060
+     * décision 8).
+     */
+    @Test
     fun progressIsMonotoneAndTheOutcomeComesLast() {
         val events = events(accepted(request(Probe.PROGRESS)))
 
         val progress = events.dropLast(1).map { it as JobEvent.Progress }
-        assertThat(progress).isNotEmpty()
-        assertThat(progress.map { it.total }.toSet()).containsExactly(ProbeTools.PAGES)
+        val steps = StepProgress.ofRun { _, _ -> }
+        val modifying = steps.startOf(Phase.MODIFY) + 1 until steps.startOf(Phase.AFTER)
+        assertThat(progress.map { it.total }.toSet()).containsExactly(StepProgress.TOTAL)
         assertThat(progress.map { it.done }).isInStrictOrder()
-        assertThat(events.last()).isInstanceOf(JobEvent.Finished::class.java)
+        assertThat(progress.count { it.done in modifying }).isAtLeast(1)
+        assertThat(progress.last().done).isEqualTo(StepProgress.TOTAL)
+        assertThat(finished(events)).isInstanceOf(Outcome.Done::class.java)
+    }
+
+    /**
+     * Le `Done` donne le total dans chaque mode d'enregistrement (R-09, D-060 décision 8). En incrémental, l'écriture
+     * compte ses octets sur une borne qui la dépasse, et ne finit pas sa phase : c'est la fin de l'étape qui la donne.
+     */
+    @Test
+    fun aDoneRunEndsAtItsTotalInEachSaveMode() {
+        for (file in listOf(PLAIN, APPEND_ONLY)) {
+            val inputs = opener(Corpus.file(file))
+            val plan = (plan(request(Probe.PROGRESS), inputs) as Outcome.Done).value.acceptingAll()
+
+            val events = events(plan, inputs)
+
+            assertThat(finished(events)).isInstanceOf(Outcome.Done::class.java)
+            assertThat(events.dropLast(1).last()).isEqualTo(JobEvent.Progress(StepProgress.TOTAL, StepProgress.TOTAL))
+        }
     }
 
     /** Une collecte qui traîne perd des progressions, jamais la dernière, ni l'issue qui la suit. */
@@ -105,8 +148,44 @@ internal class FrontierTest : FrontierHarness() {
             }
         }
 
-        assertThat(events.dropLast(1).last()).isEqualTo(JobEvent.Progress(ProbeTools.PAGES, ProbeTools.PAGES))
+        assertThat(events.dropLast(1).last()).isEqualTo(JobEvent.Progress(StepProgress.TOTAL, StepProgress.TOTAL))
         assertThat(events.last()).isInstanceOf(JobEvent.Finished::class.java)
+    }
+
+    /**
+     * Une progression que la porte retient encore quand la tâche finit ne part jamais après l'issue (§4) : la fin de
+     * la tâche ferme la porte. Vu dans ce processus, sur un écouteur qui note tout ; l'heure est figée, et le test tient
+     * le rendez-vous de la porte.
+     */
+    @Test
+    fun aProgressHeldBackIsNeverSentAfterTheOutcome() {
+        val heard = CopyOnWriteArrayList<String>()
+        val pending = CopyOnWriteArrayList<() -> Unit>()
+        val listener = object : IJobListener.Stub() {
+            override fun progress(done: Int, total: Int) {
+                heard += "progression $done"
+            }
+
+            override fun finished(result: JobResult) {
+                heard += "issue"
+            }
+        }
+        val frozen = object : ServiceTime {
+            override fun now() = 0L
+
+            override fun later(delayMillis: Long, action: () -> Unit) {
+                pending += action
+            }
+        }
+        val job = jobInThisProcess(listener, frozen)
+
+        job.progress(1, 10)
+        job.progress(2, 10)
+        job.finish(JobEnd.Cancelled)
+        pending.forEach { it() }
+
+        assertThat(pending).hasSize(1)
+        assertThat(heard).containsExactly("progression 1", "issue").inOrder()
     }
 
     /** Une fin, que `:pdf` l'envoie ou que le client la constate (`:pdf` arrêté), est la dernière chose qui passe. */
@@ -300,12 +379,15 @@ internal class FrontierTest : FrontierHarness() {
         assertThrows(IllegalStateException::class.java) { outcome(Probe.DONE) }
     }
 
-    /** Fait le plan de la tâche, l'exécute dans [CoroutineScope], et rend la main quand elle tourne dans `:probe`. */
+    /**
+     * Fait le plan de la tâche, l'exécute dans [CoroutineScope], et rend la main quand elle tourne dans `:probe`, dans
+     * l'outil ([isInTheTool]).
+     */
     private suspend fun CoroutineScope.runningInBackground(probe: Probe, on: EngineJobs): Deferred<List<JobEvent<Outputs>>> {
         val plan = (on.check(request(probe), readsDocument) as Outcome.Done).value.acceptingAll()
         val running = CompletableDeferred<Unit>()
         val collected = async(Dispatchers.IO) {
-            on.run(plan, readsDocument).onEach { if (it is JobEvent.Progress) running.complete(Unit) }.toList()
+            on.run(plan, readsDocument).onEach { if (it.isInTheTool()) running.complete(Unit) }.toList()
         }
         running.await()
         return collected

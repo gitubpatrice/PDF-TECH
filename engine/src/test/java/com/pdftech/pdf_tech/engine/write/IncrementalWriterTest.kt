@@ -176,7 +176,7 @@ class IncrementalWriterTest {
 
     private fun added(document: PDDocument, input: File, objects: Set<COSDictionary>): ByteArray =
         RandomAccessBufferedFileInputStream(input).use { source ->
-            ByteArrayOutputStream().also { IncrementalWriter.write(document, source, objects, it) }.toByteArray()
+            ByteArrayOutputStream().also { IncrementalWriter.write(document, source, objects, it) {} }.toByteArray()
         }
 
     private companion object {

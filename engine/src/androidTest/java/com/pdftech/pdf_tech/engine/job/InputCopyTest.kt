@@ -103,14 +103,41 @@ class InputCopyTest {
         val (read, write) = ParcelFileDescriptor.createReliablePipe()
         val written = AtomicLong()
         val feeder = endless(write, written)
+        val counted = mutableListOf<Long>()
+        val limits = tightened(inputBytes = SMALL_BYTES.toLong())
 
-        val copying = read.use { InputCopy.copy(it, workspace, tightened(inputBytes = SMALL_BYTES.toLong())) {} }
+        val copying = read.use { InputCopy.copy(it, workspace, limits, { done, _ -> counted += done }) {} }
 
         assertThat(copying).isEqualTo(tooLarge(Refusal.TooLarge(LimitKind.INPUT_BYTES, SMALL_BYTES.toLong())))
         assertThat(inputOf(workspace)).isEmpty()
+        // Sa taille n'étant pas dite, il ne compte rien : sa phase se donne à sa fin (D-060, décision 8).
+        assertThat(counted).isEmpty()
         feeder.join(JOIN_MILLIS)
         assertThat(feeder.isAlive).isFalse()
         assertThat(written.get()).isAtMost(SMALL_BYTES + 2L * CHUNK_BYTES + PIPE_BYTES)
+    }
+
+    /**
+     * La copie d'un fichier ordinaire compte ses octets sur sa taille, jusqu'au dernier ; la relecture de la copie, à
+     * `run`, de même (D-060, décision 8).
+     */
+    @Test
+    fun aCopyAndItsRereadingCountTheirBytesUpToTheLast() {
+        document.writeBytes(Random(SEED).nextBytes(SMALL_BYTES))
+        val workspace = workspace()
+        val copied = mutableListOf<Pair<Long, Long>>()
+        val reread = mutableListOf<Pair<Long, Long>>()
+
+        val copying = copyOf(document, workspace, Limits.ROTATE) { done, total -> copied += done to total }
+        val fingerprint = (copying as Copying.Copied).input.fingerprint
+        InputCopy.reopen(workspace, fingerprint, { done, total -> reread += done to total }) {}?.channel?.close()
+
+        for (counts in listOf(copied, reread)) {
+            assertThat(counts.size).isGreaterThan(1)
+            assertThat(counts.map { it.second }.toSet()).containsExactly(SMALL_BYTES.toLong())
+            assertThat(counts.map { it.first }).isInStrictOrder()
+            assertThat(counts.last().first).isEqualTo(SMALL_BYTES.toLong())
+        }
     }
 
     /**
@@ -158,10 +185,10 @@ class InputCopyTest {
         is Copying.TooLarge -> error("refusé par un plafond : $copying")
     }
 
-    /** [InputCopy.copy] de [file], la copie refermée aussitôt faite. */
-    private fun copyOf(file: File, workspace: Workspace, limits: ToolLimits): Copying =
+    /** [InputCopy.copy] de [file], comptée par [meter], la copie refermée aussitôt faite. */
+    private fun copyOf(file: File, workspace: Workspace, limits: ToolLimits, meter: Meter = Meter { _, _ -> }): Copying =
         ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { source ->
-            InputCopy.copy(source, workspace, limits) {}.also { (it as? Copying.Copied)?.input?.channel?.close() }
+            InputCopy.copy(source, workspace, limits, meter) {}.also { (it as? Copying.Copied)?.input?.channel?.close() }
         }
 
     private fun inputOf(workspace: Workspace): List<String> = workspace.inputDirectory().list().orEmpty().toList()

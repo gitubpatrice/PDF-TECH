@@ -31,18 +31,20 @@ import java.util.concurrent.atomic.AtomicReference
  * drapeau que lève l'annulation, et où elle en est (en attente de la voie, en cours, finie). C'est aussi le [JobScope]
  * que reçoit l'outil, avec l'espace de travail de la demande, résolu dans [workspaces]. Elle finit une fois, par la
  * voie ou par une annulation reçue pendant qu'elle attendait ; [forget] est alors appelé.
+ *
+ * Sa progression passe par une [ProgressGate], au [time] du service.
  */
 internal class RunningJob(
     private val envelope: JobRequest,
     private val inputs: IInputSource,
     private val listener: IJobListener,
     workspaces: Workspaces,
-    clock: () -> Long,
+    time: ServiceTime,
     private val forget: (RunningJob) -> Unit,
 ) : JobScope, JobTable.Entry {
     private val cancelled = AtomicBoolean(false)
     private val state = AtomicReference(State.WAITING)
-    private val progress = ProgressGate(clock)
+    private val progress = ProgressGate(time, send = { done, total -> send { listener.progress(done, total) } })
     private val opened = ArrayList<ParcelFileDescriptor>()
     private val resolvedWorkspace = lazy { workspaces.resolve(request.workspace) }
 
@@ -79,9 +81,7 @@ internal class RunningJob(
         if (cancelled.get()) throw JobCancelledException()
     }
 
-    override fun progress(done: Int, total: Int) {
-        if (progress.admit(done, total)) send { listener.progress(done, total) }
-    }
+    override fun progress(done: Int, total: Int) = progress.offer(done, total)
 
     override fun openInput(input: InputRef): ParcelFileDescriptor {
         checkpoint()
@@ -123,12 +123,13 @@ internal class RunningJob(
     }
 
     /**
-     * Ferme ce que l'outil aurait laissé ouvert, vide le `scratch/` de l'étape, oublie la tâche, et dit [end] à
-     * l'appli. Une issue qui ne passe pas chez une appli vivante (trop grosse pour un appel `oneway`) devient
-     * `Failed(Internal)` : sans issue, la collecte attendrait toujours, puis son chien de garde arrêterait un `:pdf`
-     * sain.
+     * Ferme la porte de la progression (l'issue reste le dernier événement), ferme ce que l'outil aurait laissé ouvert,
+     * vide le `scratch/` de l'étape, oublie la tâche, et dit [end] à l'appli. Une issue qui ne passe pas chez une appli
+     * vivante (trop grosse pour un appel `oneway`) devient `Failed(Internal)` : sans issue, la collecte attendrait
+     * toujours, puis son chien de garde arrêterait un `:pdf` sain.
      */
     private fun report(end: JobEnd) {
+        progress.close()
         clientDeath?.let { listener.asBinder().unlinkToDeath(it, 0) }
         opened.forEach { it.closeQuietly() }
         opened.clear()

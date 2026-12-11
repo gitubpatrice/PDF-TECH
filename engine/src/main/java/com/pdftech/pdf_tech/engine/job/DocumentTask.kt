@@ -27,6 +27,7 @@ import com.pdftech.pdf_tech.engine.document.Verdict
 import com.pdftech.pdf_tech.engine.write.Edit
 import com.pdftech.pdf_tech.engine.write.Revision
 import com.pdftech.pdf_tech.engine.write.SavePlan
+import com.pdftech.pdf_tech.engine.write.SaveScope
 import com.pdftech.pdf_tech.engine.write.SaveSize
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 
@@ -101,24 +102,25 @@ internal data class JudgedPlan(val terms: PlanTerms, val fingerprint: InputFinge
  * document jugé, contre la sortie estimée, à `check` après les refus de la garde, à `run` juste avant d'écrire, où elle
  * se libère (caches des autres applis). Les deux disent `NotEnoughSpace`. Un disque qui se remplit malgré tout en cours
  * de route est l'échec `StorageFull` (§7).
+ *
+ * La progression se compte en millièmes de l'étape, répartis entre ses phases ([StepProgress], R-09, D-060 décision
+ * 8) : celle de l'outil n'en est qu'une, tenue à son contrat ([ProgressRule]). Un `Done` donne le total.
  */
 internal class DocumentTask(private val work: DocumentWork, private val scope: JobScope) {
-    private val modifyScope = object : ModifyScope {
-        override fun checkpoint() = scope.checkpoint()
-
-        override fun progress(done: Int, total: Int) = scope.progress(done, total)
-    }
-
     /** Les termes du plan et l'empreinte de l'entrée jugée ; aucune sortie. */
-    fun check(): Outcome<JudgedPlan> = readingInput {
-        withCopy(freshCopy()) { copy ->
-            judged(copy) { document, allowed ->
-                val revision = work.tool.revision(document.document, scope::checkpoint)
-                val size = measure(document, allowed, copy, revision)
-                refusedBySize(size, scope.workspace::missingBytes)
-                    ?: Outcome.Done(JudgedPlan(allowed.terms, copy.fingerprint))
+    fun check(): Outcome<JudgedPlan> {
+        val progress = StepProgress.ofCheck(scope::progress)
+        return readingInput {
+            withCopy(freshCopy(progress), progress) { copy ->
+                judged(copy, progress) { document, allowed ->
+                    val revision = work.tool.revision(document.document, scope::checkpoint)
+                    val size = measure(document, allowed, copy, revision)
+                    progress.finish(Phase.MEASURE)
+                    refusedBySize(size, scope.workspace::missingBytes)
+                        ?: Outcome.Done(JudgedPlan(allowed.terms, copy.fingerprint))
+                }
             }
-        }
+        }.completing(progress)
     }
 
     /**
@@ -126,13 +128,15 @@ internal class DocumentTask(private val work: DocumentWork, private val scope: J
      * conséquences toutes dans [consented] (D-052). L'accord peut dépasser les termes : ce qu'il porte de plus, la
      * porte le lit.
      */
-    fun run(seen: PlanTerms, fingerprint: InputFingerprint, consented: Set<Consequence>): Outcome<Outputs> =
-        readingInput {
+    fun run(seen: PlanTerms, fingerprint: InputFingerprint, consented: Set<Consequence>): Outcome<Outputs> {
+        val progress = StepProgress.ofRun(scope::progress)
+        return readingInput {
             // Une sortie restée d'un essai précédent du même plan ne fait pas échouer celui-ci.
             scope.workspace.clearOutputs()
-            val kept = InputCopy.reopen(scope.workspace, fingerprint, scope::checkpoint)
-            withCopy(kept?.let(Copying::Copied) ?: freshCopy()) { copy ->
-                judged(copy) { document, allowed ->
+            val kept = InputCopy.reopen(scope.workspace, fingerprint, progress.meter(Phase.REREAD), scope::checkpoint)
+            progress.finish(Phase.REREAD)
+            withCopy(kept?.let(Copying::Copied) ?: freshCopy(progress), progress) { copy ->
+                judged(copy, progress) { document, allowed ->
                     val missing = allowed.terms.consequences - consented
                     when {
                         copy.fingerprint != fingerprint || allowed.terms != seen ->
@@ -141,34 +145,40 @@ internal class DocumentTask(private val work: DocumentWork, private val scope: J
                         else -> {
                             val revision = work.tool.revision(document.document, scope::checkpoint)
                             val size = measure(document, allowed, copy, revision)
+                            progress.finish(Phase.MEASURE)
                             refusedBySize(size, scope.workspace::makeRoom)
-                                ?: Outcome.Done(save(document, allowed, revision, size.outputBytes))
+                                ?: Outcome.Done(save(document, allowed, revision, size, progress))
                         }
                     }
                 }
             }
-        }
+        }.completing(progress)
+    }
 
     /**
      * La copie de l'entrée, faite à cet instant. L'espace de travail d'abord : sans lui, l'appli n'a pas à ouvrir le
      * fichier, peut-être à le télécharger. Le descripteur de l'entrée est fermé dès la copie faite.
      */
-    private fun freshCopy(): Copying {
+    private fun freshCopy(progress: StepProgress): Copying {
         val workspace = scope.workspace
         return scope.openInput(work.request.input).use { input ->
-            InputCopy.copy(input, workspace, work.limits, scope::checkpoint)
+            InputCopy.copy(input, workspace, work.limits, progress.meter(Phase.COPY), scope::checkpoint)
         }
     }
 
     /**
-     * [then] sur la copie ; si la taille de l'entrée dépasse son plafond, ou si la place manque pour la copier, ce refus
-     * seul : rien n'a été jugé (D-057, D-060).
+     * [then] sur la copie, faite ou gardée ; si la taille de l'entrée dépasse son plafond, ou si la place manque pour
+     * la copier, ce refus seul : rien n'a été jugé (D-057, D-060).
      */
-    private inline fun <T> withCopy(copying: Copying, then: (CopiedInput) -> Outcome<T>): Outcome<T> = when (copying) {
-        is Copying.TooLarge -> Outcome.Refused(copying.reasons)
-        is Copying.NoRoom -> Outcome.Refused(listOf(Refusal.NotEnoughSpace(copying.missingBytes)))
-        is Copying.Copied -> then(copying.input)
-    }
+    private inline fun <T> withCopy(copying: Copying, progress: StepProgress, then: (CopiedInput) -> Outcome<T>): Outcome<T> =
+        when (copying) {
+            is Copying.TooLarge -> Outcome.Refused(copying.reasons)
+            is Copying.NoRoom -> Outcome.Refused(listOf(Refusal.NotEnoughSpace(copying.missingBytes)))
+            is Copying.Copied -> {
+                progress.finish(Phase.COPY)
+                then(copying.input)
+            }
+        }
 
     /**
      * Ce qu'écrira au plus l'enregistrement de [opened], qui fera [revision] (R-20). Il se mesure document ouvert : la
@@ -196,14 +206,18 @@ internal class DocumentTask(private val work: DocumentWork, private val scope: J
      * mémoire de travail ; et, s'il n'est pas refusé, [then]. Une mémoire de travail qui dépasse son plafond, à
      * l'ouverture ou après, en est le seul refus : la sortie d'un `run`, jamais nommée, est effacée.
      */
-    private fun <T> judged(copy: CopiedInput, then: (OpenedDocument, Verdict.Allowed) -> Outcome<T>): Outcome<T> {
+    private fun <T> judged(
+        copy: CopiedInput,
+        progress: StepProgress,
+        then: (OpenedDocument, Verdict.Allowed) -> Outcome<T>,
+    ): Outcome<T> {
         val bytes = ChannelBytes(copy.channel, ChannelReads(), scope::checkpoint)
         val working = when (val admission = work.limits.admission(bytes, scope::checkpoint)) {
             is Admission.Refused -> return Outcome.Refused(admission.reasons)
             is Admission.Admitted -> admission.working
         }
         return try {
-            opened(copy, working, then)
+            opened(copy, working, progress, then)
         } catch (exceeded: TooLargeException) {
             Outcome.Refused(listOf(exceeded.exceeded))
         }
@@ -214,12 +228,18 @@ internal class DocumentTask(private val work: DocumentWork, private val scope: J
      * plafond refusées avec ce qu'elle refuse (R-11) ; puis [then]. Tout ce qui suit l'ouverture relève ce que PdfBox a
      * avalé ([OpenedDocument.checked]) ; le document est fermé au retour.
      */
-    private fun <T> opened(copy: CopiedInput, working: Limit, then: (OpenedDocument, Verdict.Allowed) -> Outcome<T>): Outcome<T> {
+    private fun <T> opened(
+        copy: CopiedInput,
+        working: Limit,
+        progress: StepProgress,
+        then: (OpenedDocument, Verdict.Allowed) -> Outcome<T>,
+    ): Outcome<T> {
         val memory = scope.workspace.memory(working)
         val document = when (val opening = DocumentOpener.open(copy.channel, work.request.password, memory, scope::checkpoint)) {
             is Opening.Refused -> return Outcome.Refused(listOf(opening.reason))
             is Opening.Opened -> opening.document
         }
+        progress.finish(Phase.OPEN)
         return document.use {
             document.checked {
                 val guarded = Guard.judge(document.facts, work.modification)
@@ -233,14 +253,47 @@ internal class DocumentTask(private val work: DocumentWork, private val scope: J
 
     /**
      * La modification de l'outil, qui a annoncé [revision], enregistrée selon la garde dans la sortie de l'étape, en au
-     * plus [bytes] octets.
+     * plus les octets de [size].
      */
-    private fun save(document: OpenedDocument, allowed: Verdict.Allowed, revision: Revision, bytes: Long): Outputs =
-        scope.workspace.newOutput(OUTPUT, bytes).use { output ->
-            val edit = Edit(revision) { pdf -> work.tool.modify(pdf, modifyScope) }
-            SavePlan.save(document, allowed, edit, output.stream, scope::checkpoint)
-            Outputs(listOf(output.commit()))
+    private fun save(
+        document: OpenedDocument,
+        allowed: Verdict.Allowed,
+        revision: Revision,
+        size: SaveSize,
+        progress: StepProgress,
+    ): Outputs = scope.workspace.newOutput(OUTPUT, size.outputBytes).use { output ->
+        val edit = Edit(revision) { pdf -> work.tool.modify(pdf, ToolScope(progress)) }
+        SavePlan.save(document, allowed, edit, output.stream, Saving(progress, size))
+        Outputs(listOf(output.commit()))
+    }
+
+    /**
+     * Ce que l'outil reçoit pendant sa modification (D-057) : sa progression, tenue au contrat de [ProgressRule], est
+     * rapportée à la phase de la modification. Un total nul la donne entière.
+     */
+    private inner class ToolScope(private val progress: StepProgress) : ModifyScope {
+        private val rule = ProgressRule()
+
+        override fun checkpoint() = scope.checkpoint()
+
+        override fun progress(done: Int, total: Int) {
+            if (rule.admit(done, total)) progress.advance(Phase.MODIFY, done.toLong(), total.toLong())
         }
+    }
+
+    /**
+     * Ce que l'enregistrement reçoit de l'étape : son annulation, et son avancée rapportée aux phases de l'étape,
+     * l'écriture sur [size].
+     */
+    private inner class Saving(private val progress: StepProgress, private val size: SaveSize) : SaveScope {
+        override fun checkpoint() = scope.checkpoint()
+
+        override fun fingerprinted() = progress.finish(Phase.BEFORE)
+
+        override fun compared() = progress.finish(Phase.AFTER)
+
+        override fun written(units: Long) = progress.advance(Phase.WRITE, units, size.writeUnits)
+    }
 
     /**
      * [step], où une entrée qui ne se lit pas est l'échec `InputUnavailable(READ_FAILED)`, jamais un refus. Sa cause
@@ -257,3 +310,7 @@ internal class DocumentTask(private val work: DocumentWork, private val scope: J
         val OUTPUT = OutputFile("document.pdf", OutputKind.PDF)
     }
 }
+
+/** Un `Done` donne le total de l'étape (R-09) ; un refus ou un échec n'y ajoute rien. */
+private fun <T> Outcome<T>.completing(progress: StepProgress): Outcome<T> =
+    also { if (it is Outcome.Done) progress.complete() }

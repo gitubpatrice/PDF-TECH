@@ -11,6 +11,7 @@ import com.pdftech.pdf_tech.engine.document.Verdict
 import com.pdftech.pdf_tech.engine.job.JobCancelledException
 import com.pdftech.pdf_tech.engine.job.RecordingScope
 import com.pdftech.pdf_tech.engine.write.Edit
+import com.pdftech.pdf_tech.engine.write.RecordedSaveScope
 import com.pdftech.pdf_tech.engine.write.SavePlan
 import com.tom_roush.pdfbox.cos.COSArray
 import com.tom_roush.pdfbox.cos.COSDictionary
@@ -176,7 +177,7 @@ class RotateTest {
         TestOpenings.opened(input, folder).use { opened ->
             val tool = Rotate(Rotation.QUARTER)
             val edit = Edit(tool.revision(opened.document) {}) { tool.modify(it, RecordingScope()) }
-            SavePlan.save(opened, Verdict.Allowed(SaveMode.INCREMENTAL, PlanTerms()), edit, output) {}
+            SavePlan.save(opened, Verdict.Allowed(SaveMode.INCREMENTAL, PlanTerms()), edit, output, RecordedSaveScope())
         }
 
         PDDocument.load(output.toByteArray()).use { saved ->

@@ -172,10 +172,49 @@ class SavePlanTest {
             val revision = firstPageRotation(document)
             val rotateBoth = Edit(revision) { pdf -> pdf.pages.forEach { it.rotation = QUARTER } }
             assertThrows<IllegalStateException> {
-                SavePlan.save(document, Verdict.Allowed(SaveMode.INCREMENTAL, PlanTerms()), rotateBoth, output) {}
+                SavePlan.save(document, Verdict.Allowed(SaveMode.INCREMENTAL, PlanTerms()), rotateBoth, output, RecordedSaveScope())
             }
         }
         assertThat(output.size()).isEqualTo(0)
+    }
+
+    /**
+     * En incrémental, l'enregistrement dit ses deux empreintes, puis les octets qu'il écrit, jusqu'au dernier : la
+     * progression de l'écriture va au bout de sa phase (D-060, décision 8), dans l'unité de sa borne, qui les majore.
+     */
+    @Test
+    fun `an incremental save reports its fingerprints, then the bytes it writes up to the last`() {
+        val input = plain()
+        val progress = RecordedSaveScope()
+        val counted = TestOpenings.opened(input, folder).use { document ->
+            SavePlan.measure(document, SaveMode.INCREMENTAL, input.length(), firstPageRotation(document), checkpoint = {})
+                .writeUnits
+        }
+
+        val output = saved(input, SaveMode.INCREMENTAL, progress = progress)
+
+        assertThat(progress.steps)
+            .containsExactly(RecordedSaveScope.FINGERPRINTED, RecordedSaveScope.COMPARED, RecordedSaveScope.WRITING)
+            .inOrder()
+        assertThat(progress.units).isInOrder()
+        assertThat(progress.units.last()).isEqualTo(output.size.toLong())
+        assertThat(progress.units.last()).isAtMost(counted)
+    }
+
+    /** En complet, il dit les objets qu'il écrit, jusqu'à ceux que sa borne a comptés ; il n'a pas d'empreintes. */
+    @Test
+    fun `a full save reports the objects it writes, up to those its bound counted`() {
+        val input = plain()
+        val progress = RecordedSaveScope()
+        val counted = TestOpenings.opened(input, folder).use { document ->
+            SavePlan.measure(document, SaveMode.FULL, input.length(), firstPageRotation(document), checkpoint = {}).writeUnits
+        }
+
+        saved(input, SaveMode.FULL, progress = progress)
+
+        assertThat(progress.steps).containsExactly(RecordedSaveScope.WRITING)
+        assertThat(progress.units).isInStrictOrder()
+        assertThat(progress.units.last()).isEqualTo(counted)
     }
 
     /**
@@ -187,7 +226,7 @@ class SavePlanTest {
         val input = plain()
 
         TestOpenings.opened(input, folder).use { document ->
-            val written = WrittenSize.ofFullSave(document.document.document, encrypts = false) {}
+            val written = WrittenSize.ofFullSave(document.document.document, encrypts = false) {}.bytes
             val counted = SavePlan.measure(document, SaveMode.FULL, input.length(), ADDING, checkpoint = {})
 
             assertThat(counted.outputBytes).isEqualTo(written + REVISION_BYTES)
@@ -204,8 +243,8 @@ class SavePlanTest {
         val input = encrypted()
 
         TestOpenings.opened(input, folder, OWNER).use { document ->
-            val encrypted = WrittenSize.ofFullSave(document.document.document, encrypts = true) {}
-            val clear = WrittenSize.ofFullSave(document.document.document, encrypts = false) {}
+            val encrypted = WrittenSize.ofFullSave(document.document.document, encrypts = true) {}.bytes
+            val clear = WrittenSize.ofFullSave(document.document.document, encrypts = false) {}.bytes
             val counted = SavePlan.measure(document, SaveMode.FULL, input.length(), ADDING, checkpoint = {})
 
             assertThat(encrypted).isNotEqualTo(clear)
@@ -226,7 +265,7 @@ class SavePlanTest {
         (opening as Opening.Opened).document.use { document ->
             assertThrows<DiskFullException> {
                 val allowed = Verdict.Allowed(SaveMode.FULL, PlanTerms())
-                SavePlan.save(document, allowed, Edit(ADDING, ::swallowALackOfRoom), ByteArrayOutputStream()) {}
+                SavePlan.save(document, allowed, Edit(ADDING, ::swallowALackOfRoom), ByteArrayOutputStream(), RecordedSaveScope())
             }
         }
     }
@@ -244,7 +283,7 @@ class SavePlanTest {
         (opening as Opening.Opened).document.use { document ->
             val refused = assertThrows<TooLargeException> {
                 val allowed = Verdict.Allowed(SaveMode.FULL, PlanTerms())
-                SavePlan.save(document, allowed, Edit(ADDING, ::swallowALackOfRoom), ByteArrayOutputStream()) {}
+                SavePlan.save(document, allowed, Edit(ADDING, ::swallowALackOfRoom), ByteArrayOutputStream(), RecordedSaveScope())
             }
             assertThat(refused.exceeded).isEqualTo(ceiling.exceeded)
         }
@@ -259,16 +298,21 @@ class SavePlanTest {
         }
     }
 
-    /** Ouvre [input] par la vraie ouverture, l'enregistre selon [mode] et [terms], et rend la sortie. */
+    /**
+     * Ouvre [input] par la vraie ouverture, l'enregistre selon [mode] et [terms], et rend la sortie ; [progress] note ce
+     * que l'enregistrement dit de son avancée.
+     */
     private fun saved(
         input: File,
         mode: SaveMode,
         terms: PlanTerms = PlanTerms(),
         password: String? = null,
+        progress: RecordedSaveScope = RecordedSaveScope(),
     ): ByteArray = TestOpenings.opened(input, folder, password).use { document ->
         ByteArrayOutputStream().also { output ->
             val revision = firstPageRotation(document)
-            SavePlan.save(document, Verdict.Allowed(mode, terms), Edit(revision, ::rotateFirstPage), output, checkpoint = {})
+            val edit = Edit(revision, ::rotateFirstPage)
+            SavePlan.save(document, Verdict.Allowed(mode, terms), edit, output, progress)
         }.toByteArray()
     }
 

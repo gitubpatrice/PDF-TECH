@@ -113,7 +113,7 @@ class RevisionSizeTest {
             val cipher = cipherBytes(document, page) - before
             val output = ByteArrayOutputStream()
             val graph = ObjectGraph.of(document, listOf(page)) {}
-            IncrementalWriter.write(opened.document, opened.source, ChangeTracker.predicted(graph).dictionaries, output)
+            IncrementalWriter.write(opened.document, opened.source, ChangeTracker.predicted(graph).dictionaries, output) {}
             val revision = output.toByteArray().copyOfRange(input.length().toInt(), output.size())
             val marked = checkNotNull(MARKED_STREAM.find(revision.toString(Charsets.ISO_8859_1))) { "flux marqué absent" }
             val added = checkNotNull(LENGTH.find(marked.value)).groupValues[1].toLong() - STREAM_BYTES
@@ -247,7 +247,7 @@ class RevisionSizeTest {
         val counted = SavePlan.measure(document, SaveMode.INCREMENTAL, input.length(), revision) {}.revisionBytes
         val output = ByteArrayOutputStream()
         val edit = Edit(revision, change.apply)
-        SavePlan.save(document, Verdict.Allowed(SaveMode.INCREMENTAL, PlanTerms()), edit, output) {}
+        SavePlan.save(document, Verdict.Allowed(SaveMode.INCREMENTAL, PlanTerms()), edit, output, RecordedSaveScope())
         val written = output.size() - input.length()
 
         assertThat(written).isAtMost(counted)

@@ -1,7 +1,6 @@
 package com.pdftech.pdf_tech.engine.service
 
 import android.os.ParcelFileDescriptor
-import android.os.storage.StorageManager
 import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
@@ -11,16 +10,12 @@ import com.pdftech.pdf_tech.engine.client.InputOpening
 import com.pdftech.pdf_tech.engine.client.InputSource
 import com.pdftech.pdf_tech.engine.client.JobEnd
 import com.pdftech.pdf_tech.engine.client.JobListener
-import com.pdftech.pdf_tech.engine.client.JobRequest
-import com.pdftech.pdf_tech.engine.client.JobStage
 import com.pdftech.pdf_tech.engine.contract.Failure
 import com.pdftech.pdf_tech.engine.contract.InputProblem
 import com.pdftech.pdf_tech.engine.contract.InputRef
 import com.pdftech.pdf_tech.engine.contract.Outcome
 import com.pdftech.pdf_tech.engine.job.InputCopy
-import com.pdftech.pdf_tech.engine.write.AndroidDiskSpace
 import com.pdftech.pdf_tech.engine.write.Workspace
-import com.pdftech.pdf_tech.engine.write.Workspaces
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
@@ -163,15 +158,7 @@ internal class InputsTest : FrontierHarness() {
     /** Ce qu'une tâche a ouvert et pas refermé, sa fin le ferme : le filet de [RunningJob], vu dans ce processus. */
     @Test
     fun aJobClosesAtItsEndTheInputsLeftOpen() {
-        val space = AndroidDiskSpace(context.getSystemService(StorageManager::class.java))
-        val job = RunningJob(
-            JobRequest(id = 1, Probe.DONE.request(workspaceOf(Probe.DONE)), JobStage.Check),
-            InputSource(listOf(InputRef(0)), readsDocument),
-            JobListener(onProgress = { _, _ -> }, onFinished = {}),
-            Workspaces(Workspaces.rootIn(context), space),
-            clock = System::nanoTime,
-            forget = {},
-        )
+        val job = jobInThisProcess(JobListener(onProgress = { _, _ -> }, onFinished = {}))
         val input = job.openInput(InputRef(0))
         assertThat(input.fileDescriptor.valid()).isTrue()
 

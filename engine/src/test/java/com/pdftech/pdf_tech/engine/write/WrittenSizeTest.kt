@@ -161,11 +161,11 @@ class WrittenSizeTest {
         }
 
     private fun fullSaveBytes(document: OpenedDocument): Long =
-        WrittenSize.ofFullSave(document.document.document, encrypts = document.facts.encryption != null) {}
+        WrittenSize.ofFullSave(document.document.document, encrypts = document.facts.encryption != null) {}.bytes
 
     /** La réécriture complète de [document] par [SavePlan], rechiffrée s'il était chiffré : ses octets. */
     private fun rewrite(document: OpenedDocument): Int = ByteArrayOutputStream().also { output ->
-        SavePlan.save(document, Verdict.Allowed(SaveMode.FULL, PlanTerms()), NOTHING, output, checkpoint = {})
+        SavePlan.save(document, Verdict.Allowed(SaveMode.FULL, PlanTerms()), NOTHING, output, RecordedSaveScope())
     }.size()
 
     /** Un tableau de [LARGE_ARRAY] entiers. */

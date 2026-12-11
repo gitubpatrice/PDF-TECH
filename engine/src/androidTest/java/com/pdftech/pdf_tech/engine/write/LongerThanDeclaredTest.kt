@@ -59,7 +59,7 @@ class LongerThanDeclaredTest {
             val revision = Revision(emptyList(), addedBytes = 0)
             val counted = SavePlan.measure(document, SaveMode.FULL, input.length(), revision) {}.outputBytes
             val output = ByteArrayOutputStream()
-            SavePlan.save(document, Verdict.Allowed(SaveMode.FULL, PlanTerms()), Edit(revision) {}, output) {}
+            SavePlan.save(document, Verdict.Allowed(SaveMode.FULL, PlanTerms()), Edit(revision) {}, output, RecordedSaveScope())
 
             assertBounds(counted, written = output.size().toLong())
         }
@@ -72,7 +72,7 @@ class LongerThanDeclaredTest {
             val counted = SavePlan.measure(document, SaveMode.INCREMENTAL, input.length(), revision) {}.revisionBytes
             val output = ByteArrayOutputStream()
             val edit = Edit(revision) { pdf -> dataOf(pdf).setItem(MARK, MARK) }
-            SavePlan.save(document, Verdict.Allowed(SaveMode.INCREMENTAL, PlanTerms()), edit, output) {}
+            SavePlan.save(document, Verdict.Allowed(SaveMode.INCREMENTAL, PlanTerms()), edit, output, RecordedSaveScope())
 
             assertBounds(counted, written = output.size() - input.length())
         }

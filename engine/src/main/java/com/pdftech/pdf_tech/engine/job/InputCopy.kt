@@ -91,12 +91,19 @@ internal object InputCopy {
     /**
      * Copie [source] dans `input/` de [workspace], en remplaçant une copie antérieure, et en calcule l'empreinte ; ou
      * dit ce que les plafonds de [limits] en refusent, ou la place qui manque pour la faire. [source] reste à
-     * l'appelant. [checkpoint] est appelé à chaque morceau, et pendant l'attente d'un tube.
+     * l'appelant. [checkpoint] est appelé à chaque morceau, et pendant l'attente d'un tube ; [meter] reçoit les octets
+     * copiés d'un fichier ordinaire sur sa taille (D-060, décision 8), rien d'un tube, dont la taille n'est pas dite.
      *
      * @throws InputReadException [source] ne s'est pas lu en entier.
      * @throws IOException la copie ne s'écrit pas.
      */
-    fun copy(source: ParcelFileDescriptor, workspace: Workspace, limits: ToolLimits, checkpoint: () -> Unit): Copying {
+    fun copy(
+        source: ParcelFileDescriptor,
+        workspace: Workspace,
+        limits: ToolLimits,
+        meter: Meter,
+        checkpoint: () -> Unit,
+    ): Copying {
         val directory = workspace.inputDirectory()
         val copy = File(directory, NAME)
         val part = File(directory, PART_NAME)
@@ -106,7 +113,7 @@ internal object InputCopy {
         var named: Copying.Copied? = null
         try {
             file.setLength(0)
-            val transfer = Transfer(source, file, checkpoint)
+            val transfer = Transfer(source, file, meter, checkpoint)
             val copying = transfer.refused(workspace, limits) ?: transfer.copied(limits.inputBytes)
             if (copying is Copying.Copied) {
                 if (!part.renameTo(copy)) throw IOException("copie de l'entrée impossible à nommer")
@@ -124,13 +131,15 @@ internal object InputCopy {
     /**
      * La copie de `input/` de [workspace], si elle a l'empreinte [expected] ; nul si elle manque (l'appli a recréé
      * l'espace, ou une mort de `:pdf` a interrompu la copie), ne se lit pas, ou en a une autre (un `check` plus récent
-     * l'a remplacée). L'appelant recopie alors l'entrée.
+     * l'a remplacée). L'appelant recopie alors l'entrée. [meter] reçoit les octets relus sur la taille de la copie.
      */
-    fun reopen(workspace: Workspace, expected: InputFingerprint, checkpoint: () -> Unit): CopiedInput? {
+    fun reopen(workspace: Workspace, expected: InputFingerprint, meter: Meter, checkpoint: () -> Unit): CopiedInput? {
         val file = openRegular(File(workspace.inputDirectory(), NAME)) ?: return null
         var reopened: CopiedInput? = null
         try {
-            reopened = fingerprintOf(file, checkpoint)?.takeIf { it == expected }?.let { CopiedInput(it, file.channel) }
+            reopened = fingerprintOf(file, meter, checkpoint)
+                ?.takeIf { it == expected }
+                ?.let { CopiedInput(it, file.channel) }
             return reopened
         } finally {
             if (reopened == null) file.close()
@@ -148,17 +157,19 @@ internal object InputCopy {
     }
 
     /** L'empreinte de [file], lu depuis son début ; nul s'il ne se lit pas. */
-    private fun fingerprintOf(file: RandomAccessFile, checkpoint: () -> Unit): InputFingerprint? {
+    private fun fingerprintOf(file: RandomAccessFile, meter: Meter, checkpoint: () -> Unit): InputFingerprint? {
         val digest = MessageDigest.getInstance(SHA_256)
         val buffer = ByteArray(CHUNK_BYTES)
         var size = 0L
         try {
+            val length = file.length()
             while (true) {
                 checkpoint()
                 val read = file.read(buffer)
                 if (read < 0) break
                 digest.update(buffer, 0, read)
                 size += read
+                meter.advance(size, length)
             }
         } catch (expected: IOException) {
             return null
@@ -170,6 +181,7 @@ internal object InputCopy {
     private class Transfer(
         private val source: ParcelFileDescriptor,
         private val target: RandomAccessFile,
+        private val meter: Meter,
         private val checkpoint: () -> Unit,
     ) {
         private val descriptor: FileDescriptor = source.fileDescriptor
@@ -253,6 +265,7 @@ internal object InputCopy {
                 if (size > limit) return false
                 digest.update(buffer, 0, count)
                 target.write(buffer, 0, count)
+                if (regular) meter.advance(size, status.st_size)
             }
         }
 
