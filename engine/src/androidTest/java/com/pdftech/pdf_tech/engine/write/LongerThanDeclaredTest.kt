@@ -78,11 +78,10 @@ class LongerThanDeclaredTest {
         }
     }
 
-    /** L'écrit tient dans la borne, et contient le flux entier ; la borne ne dépasse pas trois fois l'écrit, plus 8 Kio. */
+    /** L'écrit contient le flux entier, et sa borne et lui se tiennent ([SizeBound]). */
     private fun assertBounds(counted: Long, written: Long) {
         assertThat(written).isGreaterThan(IrregularFiles.HELD_BYTES.toLong())
-        assertThat(written).isAtMost(counted)
-        assertThat(counted).isAtMost(written * LOOSENESS + SLACK_BYTES)
+        assertThat(SizeBound.problem(counted, written)).isNull()
     }
 
     private fun opened(): OpenedDocument {
@@ -99,8 +98,6 @@ class LongerThanDeclaredTest {
 
         /** Ce que `/Marque /Marque` ajoute au dictionnaire du flux, et sa marge. */
         const val MARK_BYTES = 32L
-        const val LOOSENESS = 3
-        const val SLACK_BYTES = 8L * 1024
         val MARK: COSName = COSName.getPDFName("Marque")
     }
 }

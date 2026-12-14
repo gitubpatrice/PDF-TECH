@@ -233,8 +233,8 @@ class RevisionSizeTest {
 
     /**
      * La révision de [change] sur [input], ouvert avec [password] et vu par [opened] : mesurée au plan, puis écrite par
-     * [SavePlan], qui vérifie aussi que la prévision contient les changements. L'écrit tient dans la borne, et la borne ne
-     * dépasse pas [LOOSENESS] fois l'écrit, plus [SLACK_BYTES]. Rend les octets de la révision écrite.
+     * [SavePlan], qui vérifie aussi que la prévision contient les changements. La révision écrite et sa borne se tiennent
+     * ([SizeBound]). Rend les octets de la révision écrite.
      */
     private fun assertBounds(
         input: File,
@@ -250,8 +250,7 @@ class RevisionSizeTest {
         SavePlan.save(document, Verdict.Allowed(SaveMode.INCREMENTAL, PlanTerms()), edit, output, RecordedSaveScope())
         val written = output.size() - input.length()
 
-        assertThat(written).isAtMost(counted)
-        assertThat(counted).isAtMost(written * LOOSENESS + SLACK_BYTES)
+        assertThat(SizeBound.problem(counted, written)).isNull()
         written
     }
 
@@ -310,8 +309,6 @@ class RevisionSizeTest {
         /** Ce qu'AES ajoute à un flux : son vecteur de seize octets, et un bourrage d'un à seize. */
         const val AES_LEAST_BYTES = 17L
         const val AES_MOST_BYTES = 32L
-        const val LOOSENESS = 3
-        const val SLACK_BYTES = 8L * 1024
         const val OWNER = "proprio"
         const val USER = "lecteur"
         const val PAGE_BODY = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>"

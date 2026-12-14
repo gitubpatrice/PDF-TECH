@@ -57,6 +57,9 @@ Suites :
   - `coeur` : l'annulation au cœur de chaque phase (D-061, E1, point 4 ; `CancelledInEachPhaseTest`), la tâche dans
     le processus du test : sortie par l'annulation, ni `.part`, ni fichier de PdfBox, ni descripteur laissé ouvert,
     l'empreinte d'un gros flux annulée en son milieu.
+  - `revision` : la révision et sa prévision sur tout le corpus (D-061, E1, point 7 ; `SaveSizeOnTheCorpusTest`),
+    dans le processus du test : chaque enregistrement que l'oracle dit fait tient dans sa borne, et sa borne n'est
+    pas démesurée, en complet comme en ajout ; chaque ajout passe par la prévision de Pivoter.
 
 Une garde contre une course que l'émulateur ne montre pas (le système y traite une mort avant que le client la
 voie) porte où elle a été vue échouer : le banc la nomme sans la jouer, son témoin passe ici comme les autres, et
@@ -156,6 +159,7 @@ TESTS = {
     "PivoterMatrixTest": ("service.PivoterMatrixTest", INSTRUMENTED),
     "PivoterFamiliesTest": ("service.PivoterFamiliesTest", INSTRUMENTED),
     "CancelledInEachPhaseTest": ("job.CancelledInEachPhaseTest", INSTRUMENTED),
+    "SaveSizeOnTheCorpusTest": ("write.SaveSizeOnTheCorpusTest", INSTRUMENTED),
 }
 
 
@@ -2084,6 +2088,31 @@ COEUR = [Sabotage(*entry) for entry in [
      "WorkspaceTest#an output checks for cancellation before each write and its count"),
 ]]
 
+CORPUS_SIZES = "SaveSizeOnTheCorpusTest"
+
+REVISION = [Sabotage(*entry) for entry in [
+    ("révision comptée sans les objets qu'elle récrit", "write/SavePlan.kt",
+     "SaveSize.ofRevision(inputBytes, written plusSaturated revision.addedBytes)",
+     "SaveSize.ofRevision(inputBytes, revision.addedBytes)",
+     CORPUS_SIZES),
+    ("révision comptée comme une réécriture complète", "write/SavePlan.kt",
+     "val written = WrittenSize.ofRevision(document, graph, predicted, encrypts, checkpoint)",
+     "val written = WrittenSize.ofFullSave(document, encrypts, checkpoint).bytes",
+     CORPUS_SIZES),
+    ("flux compté sans ses données", "write/WrittenSize.kt",
+     "dictionaryBytes(base) plusSaturated STREAM_BYTES plusSaturated rawBytes(base) plusSaturated streamCipherBytes",
+     "dictionaryBytes(base) plusSaturated STREAM_BYTES plusSaturated streamCipherBytes",
+     CORPUS_SIZES),
+    ("marge d'un objet décuplée", "write/WrittenSize.kt",
+     "private const val OBJECT_BYTES = 104L",
+     "private const val OBJECT_BYTES = 1_040L",
+     CORPUS_SIZES),
+    ("annonce de Pivoter vide", "pages/Rotate.kt",
+     "return Revision(pages, ROTATE_BYTES * pages.size)",
+     "return Revision(emptyList(), ROTATE_BYTES * pages.size)",
+     CORPUS_SIZES),
+]]
+
 SUITES = {
     "frontiere": ("FrontierTest", FRONTIER),
     "document": ("DocumentOpenerTest", DOCUMENT),
@@ -2097,6 +2126,7 @@ SUITES = {
     "matrice": ("PivoterMatrixTest", MATRICE),
     "familles": ("PivoterFamiliesTest", FAMILLES),
     "coeur": ("CancelledInEachPhaseTest", COEUR),
+    "revision": (CORPUS_SIZES, REVISION),
 }
 
 

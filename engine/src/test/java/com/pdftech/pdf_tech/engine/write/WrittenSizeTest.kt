@@ -147,17 +147,13 @@ class WrittenSizeTest {
         }
     }
 
-    /**
-     * La réécriture complète de [input], ouvert avec [password], tient dans la borne, et la borne ne dépasse pas
-     * [LOOSENESS] fois ce qu'elle écrit, plus [SLACK_BYTES] : une borne démesurée refuserait des documents qui tiennent.
-     */
+    /** La réécriture complète de [input], ouvert avec [password], et sa borne se tiennent ([SizeBound]). */
     private fun assertBounds(input: File, password: String? = null) =
         TestOpenings.opened(input, folder, password).use { document ->
             val counted = fullSaveBytes(document)
             val written = rewrite(document).toLong()
 
-            assertThat(written).isAtMost(counted)
-            assertThat(counted).isAtMost(written * LOOSENESS + SLACK_BYTES)
+            assertThat(SizeBound.problem(counted, written)).isNull()
         }
 
     private fun fullSaveBytes(document: OpenedDocument): Long =
@@ -223,8 +219,6 @@ class WrittenSizeTest {
          * mesurer à chaque référent en ferait plus de soixante mille.
          */
         const val LINEAR_CHECKPOINTS = 5_000
-        const val LOOSENESS = 3
-        const val SLACK_BYTES = 8L * 1024
         const val AES_128_BITS = 128
         const val OWNER = "proprio"
         const val USER = "lecteur"
