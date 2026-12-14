@@ -145,6 +145,23 @@ class ChangeTrackerTest {
         assertThat(tracker.changes(graph(), uncancelled).keys).isEmpty()
     }
 
+    /**
+     * `COSWriter` écrit les dictionnaires passés dans l'ordre où l'ensemble les rend : celui de leurs numéros, pour
+     * qu'une même demande écrive deux fois la même révision. Des pages numérotées à rebours de leur ajout.
+     */
+    @Test
+    fun `passes the changed dictionaries in the order of their numbers`() {
+        val kids = pages.getDictionaryObject(COSName.KIDS) as COSArray
+        val added = (MANY_PAGES downTo 1).map { index ->
+            dictionary(COSName.TYPE to COSName.PAGE).also { kids.add(numbered(it, objects.size + index.toLong())) }
+        }
+        val tracker = ChangeTracker.snapshot(graph(), uncancelled)
+        added.forEach { it.setInt(COSName.ROTATE, 90) }
+
+        assertThat(tracker.changes(graph(), uncancelled).dictionaries.toList())
+            .containsExactlyElementsIn(added.reversed()).inOrder()
+    }
+
     @Test
     fun `the order of the keys does not matter`() {
         val tracker = ChangeTracker.snapshot(graph(), uncancelled)
@@ -315,6 +332,9 @@ class ChangeTrackerTest {
         /** Plus de deux morceaux de lecture de [ChangeTracker], et pas un multiple de leur taille. */
         const val LONG_STREAM_BYTES = 150_001
         const val LONG_STREAM_PIECES = 3
+
+        /** Assez de pages pour qu'un ordre de hasard ne tombe pas sur celui des numéros. */
+        const val MANY_PAGES = 12
 
         val SCALE: COSName = COSName.getPDFName("Echelle")
 

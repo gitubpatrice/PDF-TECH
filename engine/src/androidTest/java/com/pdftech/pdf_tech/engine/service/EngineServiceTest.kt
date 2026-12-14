@@ -66,6 +66,5 @@ internal class EngineServiceTest : FrontierHarness(EngineService::class.java) {
         const val NO_ASSEMBLY = "chiffre-proprietaire-seul.pdf"
 
         const val FULL_TURN = 360
-        const val PDF = ":pdf"
     }
 }

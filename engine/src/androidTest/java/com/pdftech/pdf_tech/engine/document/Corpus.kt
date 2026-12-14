@@ -1,5 +1,6 @@
 package com.pdftech.pdf_tech.engine.document
 
+import android.content.Context
 import androidx.test.platform.app.InstrumentationRegistry
 import com.pdftech.pdf_tech.engine.contract.DocumentRight
 import org.json.JSONArray
@@ -15,8 +16,13 @@ import java.io.File
 internal object Corpus {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
 
-    /** Où [file] copie les assets : un dossier du test, que les photographies de l'espace de l'appli laissent hors champ. */
-    val copies = File(instrumentation.targetContext.cacheDir, "corpus")
+    /**
+     * Où [file] copie les assets : un dossier du test, que les photographies de l'espace de l'appli laissent hors champ.
+     * Pas dans le cache : Android le vide quand le disque se remplit, ce que font les tests de la place, et une copie
+     * effacée en cours d'exécution rendrait l'entrée de chaque test suivant illisible (vu sur l'API 34, reproduit par
+     * `pm trim-caches`).
+     */
+    val copies: File = instrumentation.targetContext.getDir("corpus", Context.MODE_PRIVATE)
 
     /** Les faits de chaque fichier, par chemin relatif à `corpus/` (`p6/…` pour le corpus de P6). */
     val facts: Map<String, FileFacts> by lazy {
@@ -28,7 +34,7 @@ internal object Corpus {
     private val copied = HashSet<String>()
 
     /**
-     * [name], copié de l'asset dans le cache, une fois par exécution (une copie d'une exécution précédente peut venir
+     * [name], copié de l'asset dans [copies], une fois par exécution (une copie d'une exécution précédente peut venir
      * d'un autre corpus) : PdfBox lit un descripteur, pas un flux.
      */
     @Synchronized

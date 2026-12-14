@@ -1,6 +1,6 @@
 package com.pdftech.pdf_tech.engine.write
 
-import com.pdftech.pdf_tech.engine.document.identitySet
+import com.pdftech.pdf_tech.engine.document.orderedIdentitySet
 import com.tom_roush.pdfbox.cos.COSArray
 import com.tom_roush.pdfbox.cos.COSBase
 import com.tom_roush.pdfbox.cos.COSDictionary
@@ -18,6 +18,10 @@ import java.util.IdentityHashMap
  * Ce qu'un changement fait écrire à un ajout incrémental, par la règle de [ChangeTracker] : les objets numérotés
  * changés ([keys]), les dictionnaires à passer à `saveIncremental` ([dictionaries], un ensemble par identité, comme
  * PdfBox les retrouve) et les objets à marquer `needToBeUpdated` ([flagged]).
+ *
+ * [dictionaries] suit l'ordre des numéros des objets changés : `COSWriter` les met dans sa file dans l'ordre où
+ * l'ensemble les rend (`objectsToWrite.addAll`), et les écrit ainsi. Deux exécutions d'une même demande écrivent
+ * donc la même révision, au second élément de `/ID` près, que PdfBox tire de l'heure.
  */
 internal class Changes(
     val keys: Set<COSObjectKey>,
@@ -76,9 +80,9 @@ internal class ChangeTracker private constructor(private val before: Map<COSObje
 
         /** La règle : ce que [keys], des objets numérotés de [graph] à écrire, font passer et marquer. */
         private fun carried(graph: ObjectGraph, keys: Set<COSObjectKey>): Changes {
-            val dictionaries = identitySet<COSDictionary>()
+            val dictionaries = orderedIdentitySet<COSDictionary>()
             val flagged = HashSet<COSObjectKey>()
-            for (key in keys) {
+            for (key in keys.sorted()) {
                 val dictionary = graph.dictionary(key)
                 if (dictionary != null) {
                     dictionaries += dictionary

@@ -5,9 +5,14 @@ import android.app.Service
 import android.content.ComponentName
 import android.content.Context
 import android.os.ParcelFileDescriptor
+import android.os.Process
+import android.os.SystemClock
 import android.os.storage.StorageManager
+import android.system.ErrnoException
+import android.system.Os
 import androidx.test.platform.app.InstrumentationRegistry
 import com.pdftech.pdf_tech.engine.client.EngineJobs
+import com.pdftech.pdf_tech.engine.client.Frontier
 import com.pdftech.pdf_tech.engine.client.IJobListener
 import com.pdftech.pdf_tech.engine.client.InputOpener
 import com.pdftech.pdf_tech.engine.client.InputOpening
@@ -22,6 +27,7 @@ import com.pdftech.pdf_tech.engine.contract.Outcome
 import com.pdftech.pdf_tech.engine.contract.Outputs
 import com.pdftech.pdf_tech.engine.contract.Password
 import com.pdftech.pdf_tech.engine.contract.Plan
+import com.pdftech.pdf_tech.engine.contract.PlanTerms
 import com.pdftech.pdf_tech.engine.contract.RotatePages
 import com.pdftech.pdf_tech.engine.contract.WorkspaceRef
 import com.pdftech.pdf_tech.engine.document.Corpus
@@ -39,10 +45,13 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import java.io.File
+import java.io.IOException
+import java.io.InterruptedIOException
 import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.concurrent.thread
 
 /**
  * Ce que partagent les tests de la frontière (docs/03-ARCHITECTURE.md §3, §5, §6, §13, §18 étapes 2, 2.3 et 2.4) :
@@ -113,10 +122,25 @@ internal abstract class FrontierHarness(serviceClass: Class<out Service> = Probe
         request: RotatePages,
         inputs: InputOpener = readsDocument,
         on: EngineJobs = jobs,
-    ): Outcome<Outputs> = when (val plan = plan(request, inputs, on)) {
-        is Outcome.Done -> finished(events(plan.value.acceptingAll(), inputs, on))
-        is Outcome.Refused -> plan
-        is Outcome.Failed -> plan
+    ): Outcome<Outputs> = played(request, inputs, on).outcome
+
+    /** Le plan de [request], puis, s'il tient, son exécution, ses conséquences acceptées ; chaque étape a [timeoutMillis]. */
+    protected fun played(
+        request: RotatePages,
+        inputs: InputOpener = readsDocument,
+        on: EngineJobs = jobs,
+        timeoutMillis: Long = TIMEOUT_MILLIS,
+    ): Played {
+        val started = SystemClock.elapsedRealtime()
+        val plan = plan(request, inputs, on, timeoutMillis)
+        val planned = SystemClock.elapsedRealtime()
+        val events = if (plan is Outcome.Done) events(plan.value.acceptingAll(), inputs, on, timeoutMillis) else emptyList()
+        val outcome = when (plan) {
+            is Outcome.Done -> finished(events)
+            is Outcome.Refused -> plan
+            is Outcome.Failed -> plan
+        }
+        return Played(plan, events, outcome, planned - started, SystemClock.elapsedRealtime() - planned)
     }
 
     protected fun plan(
@@ -167,6 +191,34 @@ internal abstract class FrontierHarness(serviceClass: Class<out Service> = Probe
         InputOpening.Opened(ParcelFileDescriptor.open(file, mode))
     }
 
+    /** Un fournisseur sans fichier : chaque ouverture donne un tube neuf, que [feed] remplit de [bytes]. */
+    protected fun pipeOf(bytes: ByteArray) = InputOpener {
+        val (read, write) = ParcelFileDescriptor.createReliablePipe()
+        feed(write, bytes)
+        InputOpening.Opened(read)
+    }
+
+    /**
+     * Écrit [bytes] dans [sink] sur un fil à part, comme un fournisseur, puis le ferme, avec [error] s'il en dit une.
+     * Un moteur qui cesse de lire fait échouer l'écriture : seule compte alors la fin du tube.
+     */
+    protected fun feed(sink: ParcelFileDescriptor, bytes: ByteArray, error: String? = null) = thread {
+        try {
+            var written = 0
+            while (written < bytes.size) written += Os.write(sink.fileDescriptor, bytes, written, bytes.size - written)
+        } catch (expected: ErrnoException) {
+            // Plus de lecteur.
+        } catch (expected: InterruptedIOException) {
+            // Idem.
+        } finally {
+            try {
+                if (error == null) sink.close() else sink.closeWithError(error)
+            } catch (expected: IOException) {
+                // Le lecteur est parti avant la fin : rien à lui dire.
+            }
+        }
+    }
+
     /** [opener], et le nombre de fois que le moteur le fait appeler. */
     protected fun counting(opener: InputOpener): Pair<AtomicInteger, InputOpener> {
         val asked = AtomicInteger()
@@ -179,9 +231,6 @@ internal abstract class FrontierHarness(serviceClass: Class<out Service> = Probe
     protected fun fingerprintOf(bytes: ByteArray) =
         InputFingerprint(bytes.size.toLong(), MessageDigest.getInstance("SHA-256").digest(bytes).toHexString())
 
-    protected fun ByteArray.startsWith(prefix: ByteArray) =
-        size >= prefix.size && copyOf(prefix.size).contentEquals(prefix)
-
     protected fun directoryOf(workspace: WorkspaceRef) = File(Workspaces.rootIn(context), workspace.name)
 
     protected fun contentsOf(workspace: WorkspaceRef): List<String> = directoryOf(workspace).list().orEmpty().toList()
@@ -193,9 +242,11 @@ internal abstract class FrontierHarness(serviceClass: Class<out Service> = Probe
     protected fun copyIn(workspace: WorkspaceRef) =
         File(directoryOf(workspace), "${Workspace.INPUT}/${InputCopy.NAME}")
 
+    /** Le document que l'étape `run` écrit, qu'il existe ou non. */
+    protected fun outputFileIn(workspace: WorkspaceRef) = File(directoryOf(workspace), "${Workspace.OUT}/$OUTPUT")
+
     /** Le document que l'étape `run` a écrit. */
-    protected fun outputIn(workspace: WorkspaceRef): ByteArray =
-        File(directoryOf(workspace), "${Workspace.OUT}/$OUTPUT").readBytes()
+    protected fun outputIn(workspace: WorkspaceRef): ByteArray = outputFileIn(workspace).readBytes()
 
     /** Les sorties de [workspace], finies ou en cours ; aucune si `out/` n'existe pas. */
     protected fun outputsIn(workspace: WorkspaceRef): List<String> =
@@ -212,6 +263,12 @@ internal abstract class FrontierHarness(serviceClass: Class<out Service> = Probe
         ?.firstOrNull { it.processName == context.packageName + suffix }
         ?.pid
 
+    /** Arrête `:pdf`, qui a dépassé son délai, et attend sa mort : il ne travaille pas pendant le cas suivant. */
+    protected fun stopEngine() {
+        pidOf(PDF)?.let(Process::killProcess)
+        check(waitUntil(Frontier.GRACE_MILLIS) { pidOf(PDF) == null }) { ":pdf survit à son arrêt" }
+    }
+
     protected fun waitUntil(timeoutMillis: Long, condition: () -> Boolean): Boolean {
         val until = System.nanoTime() + timeoutMillis * 1_000_000
         while (System.nanoTime() < until) {
@@ -221,16 +278,31 @@ internal abstract class FrontierHarness(serviceClass: Class<out Service> = Probe
         return condition()
     }
 
+    /** Le délai d'une demande sur [input], qui suit sa taille : 20 s, plus une seconde par Mio. */
+    protected fun timeoutFor(input: File): Long = TIMEOUT_MILLIS + input.length() / MIB * MILLIS_PER_MIB
+
     companion object {
         const val PROBE = ":probe"
+        const val PDF = ":pdf"
         const val GRACE_MILLIS = 1_000L
         const val MARGIN_MILLIS = 1_000L
         const val WAITING_MILLIS = 300L
         const val TIMEOUT_MILLIS = 20_000L
         const val POLL_MILLIS = 50L
+        private const val MIB = 1024 * 1024
+        private const val MILLIS_PER_MIB = 1_000L
 
         /** Le nom de la sortie d'un outil sur un document. */
         const val OUTPUT = "document.pdf"
+
+        /** Ce que l'espace d'une tâche finie peut garder : la copie de l'entrée, `scratch/` vide, la sortie. */
+        val LEFT_BY_A_TASK = setOf(
+            Workspace.INPUT,
+            "${Workspace.INPUT}/${InputCopy.NAME}",
+            Workspace.SCRATCH,
+            Workspace.OUT,
+            "${Workspace.OUT}/$OUTPUT",
+        )
 
         // Les documents du corpus (corpus/README.md), et ce que Pivoter leur fait (corpus/p6/plan.json).
         /** Ni signé ni chiffré : réécrit, rien à accepter. */
@@ -255,3 +327,24 @@ internal abstract class FrontierHarness(serviceClass: Class<out Service> = Probe
         const val ALL_FIELDS_LOCKED = "limites/verrous-multiples.pdf"
     }
 }
+
+/**
+ * Une demande faite de bout en bout ([FrontierHarness.played]) : son plan, les événements de son exécution (aucun si le
+ * plan ne tient pas), l'issue de sa dernière étape, la durée de chacune.
+ */
+internal class Played(
+    val plan: Outcome<Plan<Outputs>>,
+    val events: List<JobEvent<Outputs>>,
+    val outcome: Outcome<Outputs>,
+    val checkMillis: Long,
+    val runMillis: Long,
+) {
+    /** Les termes du plan, s'il tient. */
+    val terms: PlanTerms? get() = (plan as? Outcome.Done)?.value?.terms
+
+    /** L'empreinte de l'entrée jugée, si le plan tient. */
+    val fingerprint: InputFingerprint? get() = (plan as? Outcome.Done)?.value?.fingerprint
+}
+
+/** Ces octets commencent par [prefix] : un ajout incrémental commence par son entrée, octet pour octet. */
+internal fun ByteArray.startsWith(prefix: ByteArray) = size >= prefix.size && copyOf(prefix.size).contentEquals(prefix)

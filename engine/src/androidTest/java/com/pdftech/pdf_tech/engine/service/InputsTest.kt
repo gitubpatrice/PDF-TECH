@@ -1,7 +1,6 @@
 package com.pdftech.pdf_tech.engine.service
 
 import android.os.ParcelFileDescriptor
-import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
 import com.google.common.truth.Truth.assertThat
@@ -26,11 +25,8 @@ import org.junit.Assert.assertThrows
 import org.junit.Test
 import java.io.File
 import java.io.FileNotFoundException
-import java.io.IOException
-import java.io.InterruptedIOException
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
-import kotlin.concurrent.thread
 
 /**
  * Les entrées de l'appli et leur copie (docs/03-ARCHITECTURE.md §3 et §6, D-057) : la source n'ouvre que ce que la
@@ -201,13 +197,7 @@ internal class InputsTest : FrontierHarness() {
     @Test
     fun aPipeIsCopiedAsAFileIs() {
         val bytes = document.readBytes()
-        val (asked, pipe) = counting(
-            InputOpener {
-                val (read, write) = ParcelFileDescriptor.createReliablePipe()
-                feed(write, bytes)
-                InputOpening.Opened(read)
-            },
-        )
+        val (asked, pipe) = counting(pipeOf(bytes))
         val plan = (plan(request(Probe.DONE), pipe) as Outcome.Done).value
 
         assertThat(plan.fingerprint).isEqualTo(fingerprintOf(bytes))
@@ -278,27 +268,6 @@ internal class InputsTest : FrontierHarness() {
             assertThat(pidOf(PROBE)).isEqualTo(pid)
         } finally {
             write.close()
-        }
-    }
-
-    /**
-     * Écrit [bytes] dans [sink] sur un fil à part, comme un fournisseur, puis le ferme, avec [error] s'il en dit une.
-     * Un moteur qui cesse de lire fait échouer l'écriture : seule compte alors la fin du tube.
-     */
-    private fun feed(sink: ParcelFileDescriptor, bytes: ByteArray, error: String? = null) = thread {
-        try {
-            var written = 0
-            while (written < bytes.size) written += Os.write(sink.fileDescriptor, bytes, written, bytes.size - written)
-        } catch (expected: ErrnoException) {
-            // Plus de lecteur.
-        } catch (expected: InterruptedIOException) {
-            // Idem.
-        } finally {
-            try {
-                if (error == null) sink.close() else sink.closeWithError(error)
-            } catch (expected: IOException) {
-                // Le lecteur est parti avant la fin : rien à lui dire.
-            }
         }
     }
 

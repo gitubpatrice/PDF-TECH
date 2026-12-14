@@ -50,6 +50,9 @@ Suites :
     ses jugements trompé : le mode et les termes que la garde choisit, l'ordre des refus, les dimensions des pages
     tournées, la progression totale, l'espace laissé propre et rien d'écrit hors de lui, le manque de place jamais
     vert, le délai d'un cas dépassé (le cas suivant joué par un `:pdf` neuf). Une demi-heure environ.
+  - `familles` : un cas par famille de Pivoter (D-061, E1 ; `PivoterFamiliesTest`) : par un tube, la même chose que
+    par un fichier ; annulé par le binder du service dès son admission et dans chaque phase, une issue sous la
+    seconde, le même `:pdf`, rien de laissé.
 
 Une garde contre une course que l'émulateur ne montre pas (le système y traite une mort avant que le client la
 voie) porte où elle a été vue échouer : le banc la nomme sans la jouer, son témoin passe ici comme les autres, et
@@ -147,6 +150,7 @@ TESTS = {
     "EngineServiceTest": ("service.EngineServiceTest", INSTRUMENTED),
     "ToolsTest": ("service.ToolsTest", JVM),
     "PivoterMatrixTest": ("service.PivoterMatrixTest", INSTRUMENTED),
+    "PivoterFamiliesTest": ("service.PivoterFamiliesTest", INSTRUMENTED),
 }
 
 
@@ -994,6 +998,14 @@ ECRITURE = [Sabotage(*entry) for entry in [
      "BufferedOutputStream(FileOutputStream(part), BUFFER_BYTES)",
      "BufferedOutputStream(FileOutputStream(part, true), BUFFER_BYTES)",
      "WorkspaceTest"),
+    ("dictionnaires passés dans l'ordre de leurs adresses", "write/ChangeTracker.kt",
+     "            val dictionaries = orderedIdentitySet<COSDictionary>()",
+     "            val dictionaries = com.pdftech.pdf_tech.engine.document.identitySet<COSDictionary>()",
+     "passes the changed dictionaries in the order of their numbers"),
+    ("objets changés pris dans l'ordre du dépôt de PdfBox", "write/ChangeTracker.kt",
+     "            for (key in keys.sorted()) {",
+     "            for (key in keys) {",
+     "passes the changed dictionaries in the order of their numbers"),
 ]]
 
 PLACE = [Sabotage(*entry) for entry in [
@@ -1968,6 +1980,37 @@ MATRICE = [Sabotage(*entry) for entry in [
      MATRIX),
 ]]
 
+# Les familles (D-061, E1) : le tube, puis l'annulation par le binder du service, chacune son test.
+PIPES = "throughAPipeEachFamilyEndsAsThroughAFile"
+CANCELS = "eachFamilyCancelledAtEachPhaseEndsWithinASecondAndLeavesNothingBehind"
+FAMILLES = [Sabotage(*entry) for entry in [
+    ("tube amputé du dernier octet de chaque morceau plein", "job/InputCopy.kt",
+     "            return reading { Os.read(descriptor, buffer, 0, buffer.size) }",
+     "            return reading { Os.read(descriptor, buffer, 0, buffer.size) }"
+     ".let { if (it == buffer.size) it - 1 else it }",
+     PIPES),
+    ("annulation ignorée par le service", "service/EngineBinder.kt",
+     "    override fun cancel(id: Long) = table.cancel(id)",
+     "    override fun cancel(id: Long) = Unit",
+     CANCELS),
+    ("annulation qui arrête :pdf", "service/EngineBinder.kt",
+     "    override fun cancel(id: Long) = table.cancel(id)",
+     "    override fun cancel(id: Long) = Process.killProcess(Process.myPid())",
+     CANCELS),
+    ("issue d'une annulation retardée", "service/ToolLane.kt",
+     "        if (job.isCancelled && !end.exhaustsEngine) JobEnd.Cancelled else end",
+     "        if (job.isCancelled && !end.exhaustsEngine) JobEnd.Cancelled.also { Thread.sleep(1_500) } else end",
+     CANCELS),
+    ("point d'annulation muet", "service/RunningJob.kt",
+     "        if (cancelled.get()) throw JobCancelledException()",
+     "        cancelled.get()",
+     CANCELS),
+    ("partie de la sortie laissée par une annulation", "write/PendingOutput.kt",
+     "            if (!committed) part.delete()",
+     "            if (!committed) part.exists()",
+     CANCELS),
+]]
+
 SUITES = {
     "frontiere": ("FrontierTest", FRONTIER),
     "document": ("DocumentOpenerTest", DOCUMENT),
@@ -1979,6 +2022,7 @@ SUITES = {
     "progression": ("StepProgressTest", PROGRESSION),
     "service": ("EngineServiceTest", SERVICE),
     "matrice": ("PivoterMatrixTest", MATRICE),
+    "familles": ("PivoterFamiliesTest", FAMILLES),
 }
 
 
