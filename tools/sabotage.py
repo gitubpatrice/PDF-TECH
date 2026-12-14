@@ -2053,10 +2053,9 @@ COEUR = [Sabotage(*entry) for entry in [
      "                file.close()\n                part.delete()",
      "                file.close()\n                part.exists()",
      HEART),
-    ("fichiers de PdfBox laissés par une ouverture annulée", "document/DocumentOpener.kt",
-     "            if (opening !is Opening.Opened) closeTogether(document, channel, scratch)",
-     "            if (opening !is Opening.Opened) closeTogether(document, channel)",
-     HEART),
+    # Pas de sabotage de la mémoire de travail que ferme l'ouverture : PdfBox la donne à son document dès la
+    # construction de l'analyseur, et ferme celui-ci sur toute exception de l'analyse (`PDFParser.parse`, relu par
+    # javap). Sa fermeture par l'ouverture est une seconde garde, que rien ne peut voir (D-061).
     ("annulation avalée par l'ouverture", "document/DocumentOpener.kt",
      "            checkpoint()\n            reads.failure?.let { throw it }",
      "            reads.failure?.let { throw it }",
