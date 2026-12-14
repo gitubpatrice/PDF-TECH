@@ -14,7 +14,9 @@ import java.io.File
  */
 internal object Corpus {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
-    private val copies = File(instrumentation.targetContext.cacheDir, "corpus")
+
+    /** Où [file] copie les assets : un dossier du test, que les photographies de l'espace de l'appli laissent hors champ. */
+    val copies = File(instrumentation.targetContext.cacheDir, "corpus")
 
     /** Les faits de chaque fichier, par chemin relatif à `corpus/` (`p6/…` pour le corpus de P6). */
     val facts: Map<String, FileFacts> by lazy {

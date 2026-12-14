@@ -45,7 +45,11 @@ Suites :
     empreintes et l'écriture, octets d'un ajout ou objets d'une réécriture (`InputCopyTest`, `SavePlanTest`,
     `FullWriterTest`) ; le total sur un `Done` (`FrontierTest`) ;
   - `service` : le service réel de `:pdf` et son répartiteur (D-060, décision 9) : la rotation de la demande, la
-    modification que la garde juge, les plafonds du bloc de l'outil (`EngineServiceTest`, `ToolsTest`).
+    modification que la garde juge, les plafonds du bloc de l'outil (`EngineServiceTest`, `ToolsTest`) ;
+  - `matrice` : la matrice corpus × Pivoter (D-061, E1 ; `PivoterMatrixTest`), un seul test qui doit voir chacun de
+    ses jugements trompé : le mode et les termes que la garde choisit, l'ordre des refus, les dimensions des pages
+    tournées, la progression totale, l'espace laissé propre et rien d'écrit hors de lui, le manque de place jamais
+    vert, le délai d'un cas dépassé (le cas suivant joué par un `:pdf` neuf). Une demi-heure environ.
 
 Une garde contre une course que l'émulateur ne montre pas (le système y traite une mort avant que le client la
 voie) porte où elle a été vue échouer : le banc la nomme sans la jouer, son témoin passe ici comme les autres, et
@@ -142,6 +146,7 @@ TESTS = {
     "ProgressGateTest": ("service.ProgressGateTest", JVM),
     "EngineServiceTest": ("service.EngineServiceTest", INSTRUMENTED),
     "ToolsTest": ("service.ToolsTest", JVM),
+    "PivoterMatrixTest": ("service.PivoterMatrixTest", INSTRUMENTED),
 }
 
 
@@ -1921,6 +1926,48 @@ SERVICE = [Sabotage(*entry) for entry in [
      "ToolsTest#Pivoter is judged as a rotation and held to the ceilings of Pivoter"),
 ]]
 
+# Chaque sabotage d'une partie de ce que juge la matrice, un seul test : la matrice entière doit le voir.
+MATRIX = "everyCaseOfTheCorpusEndsAsAnOutcomeTheOracleAdmits"
+MATRICE = [Sabotage(*entry) for entry in [
+    ("signé réécrit au lieu d'un ajout", "document/Guard.kt",
+     "            signatures.signed -> Verdict.Allowed(SaveMode.INCREMENTAL,",
+     "            signatures.signed -> Verdict.Allowed(SaveMode.FULL,",
+     MATRIX),
+    ("historique gardé non dit", "document/Guard.kt",
+     "                PlanTerms(consequences = setOf(Consequence.HistoryKept) + lost),",
+     "                PlanTerms(consequences = lost),",
+     MATRIX),
+    ("refus dans le désordre", "document/Guard.kt",
+     "        return if (reasons.isEmpty()) allowed(facts) else Verdict.Refused(reasons)",
+     "        return if (reasons.isEmpty()) allowed(facts) else Verdict.Refused(reasons.reversed())",
+     MATRIX),
+    ("première page seule tournée", "pages/Rotate.kt",
+     "            page.setInt(COSName.ROTATE, turned[index])",
+     "            if (index == 0) page.setInt(COSName.ROTATE, turned[index])",
+     MATRIX),
+    ("dernière unité retenue par la porte", "service/ProgressGate.kt",
+     "        if (done == total || last == null || now - last >= intervalMillis) {",
+     "        if (last == null || now - last >= intervalMillis) {",
+     MATRIX),
+    ("partie de la sortie laissée dans out/", "write/PendingOutput.kt",
+     "        if (!part.renameTo(target)) throw IOException(\"sortie impossible à nommer\")",
+     "        if (!part.copyTo(target).exists()) throw IOException(\"sortie impossible à nommer\")",
+     MATRIX),
+    ("sortie écrite aussi hors de l'espace", "write/PendingOutput.kt",
+     "        committed = true",
+     "        committed = true" + NL +
+     "        target.copyTo(File(target.parentFile!!.parentFile!!.parentFile!!, target.name), overwrite = true)",
+     MATRIX),
+    ("place toujours manquante", "write/DiskSpace.kt",
+     " = storage.getAllocatableBytes(storage.getUuidForPath(directory))",
+     " = storage.getAllocatableBytes(storage.getUuidForPath(directory)) * 0",
+     MATRIX),
+    ("Pivoter bloqué sur un long document", "pages/Rotate.kt",
+     "        val pages = pagesOf(document, scope::checkpoint)",
+     "        val pages = pagesOf(document, scope::checkpoint).also { if (it.size > 200) Thread.sleep(60_000) }",
+     MATRIX),
+]]
+
 SUITES = {
     "frontiere": ("FrontierTest", FRONTIER),
     "document": ("DocumentOpenerTest", DOCUMENT),
@@ -1931,6 +1978,7 @@ SUITES = {
     "plafonds": ("CeilingsTest", PLAFONDS),
     "progression": ("StepProgressTest", PROGRESSION),
     "service": ("EngineServiceTest", SERVICE),
+    "matrice": ("PivoterMatrixTest", MATRICE),
 }
 
 

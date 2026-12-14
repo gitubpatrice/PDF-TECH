@@ -1,0 +1,2193 @@
+{
+ "about": "Oracle de la matrice corpus × Pivoter (D-061, E1), écrit par tools/make_oracle_pivoter.py depuis FACTS.json : une issue par cas ; celle d'un fichier abîmé, écrite à la main, avec sa raison.",
+ "families": {
+  "petit": "texte-latin--sans-mot-de-passe",
+  "gros": "long-250p--sans-mot-de-passe",
+  "chiffre": "chiffre-aes-256--proprietaire",
+  "signe": "p6--approbation--sans-mot-de-passe",
+  "incremental": "p6--ajouts-seulement--sans-mot-de-passe",
+  "complet": "tailles-variees--sans-mot-de-passe"
+ },
+ "cases": [
+  {
+   "id": "annotations--sans-mot-de-passe",
+   "input": "annotations.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "full",
+    "consequences": [],
+    "notices": [],
+    "encryption": "none"
+   },
+   "pages": 3,
+   "why": null,
+   "pdfium": {
+    "input": true,
+    "output": true
+   },
+   "rotation": "QUARTER"
+  },
+  {
+   "id": "chiffre-aes-128--sans-mot-de-passe",
+   "input": "chiffre-aes-128.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "password_required"
+     }
+    ]
+   },
+   "pages": null,
+   "why": null,
+   "pdfium": {
+    "input": false,
+    "output": false
+   },
+   "rotation": "HALF"
+  },
+  {
+   "id": "chiffre-aes-128--utilisateur",
+   "input": "chiffre-aes-128.pdf",
+   "password": "motdepasse",
+   "opening": "user",
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "permission",
+      "permission": "modify_assembly"
+     }
+    ]
+   },
+   "pages": 3,
+   "why": null,
+   "pdfium": {
+    "input": false,
+    "output": false
+   },
+   "rotation": "THREE_QUARTERS"
+  },
+  {
+   "id": "chiffre-aes-128--proprietaire",
+   "input": "chiffre-aes-128.pdf",
+   "password": "proprietaire",
+   "opening": "owner",
+   "expected": {
+    "mode": "full",
+    "consequences": [],
+    "notices": [],
+    "encryption": "reencrypted"
+   },
+   "pages": 3,
+   "why": null,
+   "pdfium": {
+    "input": false,
+    "output": false
+   },
+   "rotation": "QUARTER"
+  },
+  {
+   "id": "chiffre-aes-256-r5--sans-mot-de-passe",
+   "input": "chiffre-aes-256-r5.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "password_required"
+     }
+    ]
+   },
+   "pages": null,
+   "why": null,
+   "pdfium": {
+    "input": false,
+    "output": false
+   },
+   "rotation": "HALF"
+  },
+  {
+   "id": "chiffre-aes-256-r5--utilisateur",
+   "input": "chiffre-aes-256-r5.pdf",
+   "password": "motdepasse",
+   "opening": "user",
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "permission",
+      "permission": "modify_assembly"
+     }
+    ]
+   },
+   "pages": 3,
+   "why": null,
+   "pdfium": {
+    "input": false,
+    "output": false
+   },
+   "rotation": "THREE_QUARTERS"
+  },
+  {
+   "id": "chiffre-aes-256-r5--proprietaire",
+   "input": "chiffre-aes-256-r5.pdf",
+   "password": "proprietaire",
+   "opening": "owner",
+   "expected": {
+    "mode": "incremental",
+    "consequences": [
+     "history_kept"
+    ],
+    "notices": [],
+    "encryption": "kept"
+   },
+   "pages": 3,
+   "why": null,
+   "pdfium": {
+    "input": false,
+    "output": false
+   },
+   "rotation": "QUARTER"
+  },
+  {
+   "id": "chiffre-aes-256--sans-mot-de-passe",
+   "input": "chiffre-aes-256.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "password_required"
+     }
+    ]
+   },
+   "pages": null,
+   "why": null,
+   "pdfium": {
+    "input": false,
+    "output": false
+   },
+   "rotation": "HALF"
+  },
+  {
+   "id": "chiffre-aes-256--utilisateur",
+   "input": "chiffre-aes-256.pdf",
+   "password": "été€2026",
+   "opening": "user",
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "permission",
+      "permission": "modify_assembly"
+     }
+    ]
+   },
+   "pages": 3,
+   "why": null,
+   "pdfium": {
+    "input": false,
+    "output": false
+   },
+   "rotation": "THREE_QUARTERS"
+  },
+  {
+   "id": "chiffre-aes-256--proprietaire",
+   "input": "chiffre-aes-256.pdf",
+   "password": "proprietaire",
+   "opening": "owner",
+   "expected": {
+    "mode": "incremental",
+    "consequences": [
+     "history_kept"
+    ],
+    "notices": [],
+    "encryption": "kept"
+   },
+   "pages": 3,
+   "why": null,
+   "pdfium": {
+    "input": false,
+    "output": false
+   },
+   "rotation": "QUARTER"
+  },
+  {
+   "id": "chiffre-certificat--sans-mot-de-passe",
+   "input": "chiffre-certificat.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "certificate_encryption"
+     }
+    ]
+   },
+   "pages": null,
+   "why": null,
+   "pdfium": {
+    "input": false,
+    "output": false
+   },
+   "rotation": "HALF"
+  },
+  {
+   "id": "chiffre-proprietaire-seul--sans-mot-de-passe",
+   "input": "chiffre-proprietaire-seul.pdf",
+   "password": null,
+   "opening": "user",
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "permission",
+      "permission": "modify_assembly"
+     }
+    ]
+   },
+   "pages": 3,
+   "why": null,
+   "pdfium": {
+    "input": true,
+    "output": false
+   },
+   "rotation": "THREE_QUARTERS"
+  },
+  {
+   "id": "chiffre-proprietaire-seul--proprietaire",
+   "input": "chiffre-proprietaire-seul.pdf",
+   "password": "proprietaire",
+   "opening": "owner",
+   "expected": {
+    "mode": "full",
+    "consequences": [],
+    "notices": [],
+    "encryption": "reencrypted"
+   },
+   "pages": 3,
+   "why": null,
+   "pdfium": {
+    "input": true,
+    "output": true
+   },
+   "rotation": "QUARTER"
+  },
+  {
+   "id": "chiffre-rc4-128--sans-mot-de-passe",
+   "input": "chiffre-rc4-128.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "password_required"
+     }
+    ]
+   },
+   "pages": null,
+   "why": null,
+   "pdfium": {
+    "input": false,
+    "output": false
+   },
+   "rotation": "HALF"
+  },
+  {
+   "id": "chiffre-rc4-128--utilisateur",
+   "input": "chiffre-rc4-128.pdf",
+   "password": "motdepasse",
+   "opening": "user",
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "permission",
+      "permission": "modify_assembly"
+     }
+    ]
+   },
+   "pages": 3,
+   "why": null,
+   "pdfium": {
+    "input": false,
+    "output": false
+   },
+   "rotation": "THREE_QUARTERS"
+  },
+  {
+   "id": "chiffre-rc4-128--proprietaire",
+   "input": "chiffre-rc4-128.pdf",
+   "password": "proprietaire",
+   "opening": "owner",
+   "expected": {
+    "mode": "full",
+    "consequences": [],
+    "notices": [],
+    "encryption": "reencrypted"
+   },
+   "pages": 3,
+   "why": null,
+   "pdfium": {
+    "input": false,
+    "output": false
+   },
+   "rotation": "QUARTER"
+  },
+  {
+   "id": "chiffre-rc4-40--sans-mot-de-passe",
+   "input": "chiffre-rc4-40.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "password_required"
+     }
+    ]
+   },
+   "pages": null,
+   "why": null,
+   "pdfium": {
+    "input": false,
+    "output": false
+   },
+   "rotation": "HALF"
+  },
+  {
+   "id": "chiffre-rc4-40--utilisateur",
+   "input": "chiffre-rc4-40.pdf",
+   "password": "motdepasse",
+   "opening": "user",
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "permission",
+      "permission": "modify_assembly"
+     }
+    ]
+   },
+   "pages": 3,
+   "why": null,
+   "pdfium": {
+    "input": false,
+    "output": false
+   },
+   "rotation": "THREE_QUARTERS"
+  },
+  {
+   "id": "chiffre-rc4-40--proprietaire",
+   "input": "chiffre-rc4-40.pdf",
+   "password": "proprietaire",
+   "opening": "owner",
+   "expected": {
+    "mode": "full",
+    "consequences": [],
+    "notices": [],
+    "encryption": "reencrypted"
+   },
+   "pages": 3,
+   "why": null,
+   "pdfium": {
+    "input": false,
+    "output": false
+   },
+   "rotation": "QUARTER"
+  },
+  {
+   "id": "corrompu-milieu--sans-mot-de-passe",
+   "input": "corrompu-milieu.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "full",
+    "consequences": [],
+    "notices": [],
+    "encryption": "none"
+   },
+   "pages": 3,
+   "why": "2 Kio de zéros au milieu d'un contenu : PDFium l'ouvre, 3 pages (l'une blanche), la structure est saine. La sortie les garde toutes.",
+   "pdfium": {
+    "input": true,
+    "output": true
+   },
+   "rotation": "HALF"
+  },
+  {
+   "id": "flux-objets--sans-mot-de-passe",
+   "input": "flux-objets.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "full",
+    "consequences": [],
+    "notices": [],
+    "encryption": "none"
+   },
+   "pages": 3,
+   "why": null,
+   "pdfium": {
+    "input": true,
+    "output": true
+   },
+   "rotation": "THREE_QUARTERS"
+  },
+  {
+   "id": "formulaire--sans-mot-de-passe",
+   "input": "formulaire.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "full",
+    "consequences": [],
+    "notices": [],
+    "encryption": "none"
+   },
+   "pages": 2,
+   "why": null,
+   "pdfium": {
+    "input": true,
+    "output": true
+   },
+   "rotation": "QUARTER"
+  },
+  {
+   "id": "limites--certification-p-absent--sans-mot-de-passe",
+   "input": "limites/certification-p-absent.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "certification",
+      "allowed": "FORM_FILLING"
+     }
+    ]
+   },
+   "pages": 2,
+   "why": null,
+   "pdfium": {
+    "input": true,
+    "output": false
+   },
+   "rotation": "HALF"
+  },
+  {
+   "id": "limites--certification-p-illisible--sans-mot-de-passe",
+   "input": "limites/certification-p-illisible.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "certification",
+      "allowed": "NONE"
+     }
+    ]
+   },
+   "pages": 2,
+   "why": null,
+   "pdfium": {
+    "input": true,
+    "output": false
+   },
+   "rotation": "THREE_QUARTERS"
+  },
+  {
+   "id": "limites--certification-parametres-pas-un-dictionnaire--sans-mot-de-passe",
+   "input": "limites/certification-parametres-pas-un-dictionnaire.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "certification",
+      "allowed": "NONE"
+     }
+    ]
+   },
+   "pages": 2,
+   "why": null,
+   "pdfium": {
+    "input": true,
+    "output": false
+   },
+   "rotation": "QUARTER"
+  },
+  {
+   "id": "limites--certification-pas-un-dictionnaire--sans-mot-de-passe",
+   "input": "limites/certification-pas-un-dictionnaire.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "certification",
+      "allowed": "NONE"
+     },
+     {
+      "reason": "signature_lock",
+      "allowed": "FORM_FILLING_AND_ANNOTATIONS"
+     }
+    ]
+   },
+   "pages": 2,
+   "why": null,
+   "pdfium": {
+    "input": true,
+    "output": false
+   },
+   "rotation": "HALF"
+  },
+  {
+   "id": "limites--certification-sans-parametres--sans-mot-de-passe",
+   "input": "limites/certification-sans-parametres.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "certification",
+      "allowed": "FORM_FILLING"
+     }
+    ]
+   },
+   "pages": 2,
+   "why": null,
+   "pdfium": {
+    "input": true,
+    "output": false
+   },
+   "rotation": "THREE_QUARTERS"
+  },
+  {
+   "id": "limites--certification-sans-reference--sans-mot-de-passe",
+   "input": "limites/certification-sans-reference.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "certification",
+      "allowed": "NONE"
+     }
+    ]
+   },
+   "pages": 2,
+   "why": null,
+   "pdfium": {
+    "input": true,
+    "output": false
+   },
+   "rotation": "QUARTER"
+  },
+  {
+   "id": "limites--champ-kids-pas-un-tableau--sans-mot-de-passe",
+   "input": "limites/champ-kids-pas-un-tableau.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "unreadable"
+     }
+    ]
+   },
+   "pages": null,
+   "why": "un champ aux /Kids entiers : un arbre des champs qui n'en est pas un peut cacher une signature, que la garde doit voir pour choisir l'enregistrement. Illisible, même pour Pivoter, qui ne touche à aucun champ.",
+   "pdfium": {
+    "input": true,
+    "output": false
+   },
+   "rotation": "HALF"
+  },
+  {
+   "id": "limites--champ-son-propre-parent--sans-mot-de-passe",
+   "input": "limites/champ-son-propre-parent.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "unreadable"
+     }
+    ]
+   },
+   "pages": null,
+   "why": "un champ qui est son propre parent : le formulaire ne se lit pas, comme le précédent. Illisible, jamais un débordement de pile qui arrêterait `:pdf`.",
+   "pdfium": {
+    "input": true,
+    "output": false
+   },
+   "rotation": "THREE_QUARTERS"
+  },
+  {
+   "id": "limites--chiffre-aesv2-sans-longueur--sans-mot-de-passe",
+   "input": "limites/chiffre-aesv2-sans-longueur.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "password_required"
+     }
+    ]
+   },
+   "pages": null,
+   "why": null,
+   "pdfium": {
+    "input": false,
+    "output": false
+   },
+   "rotation": "QUARTER"
+  },
+  {
+   "id": "limites--chiffre-aesv2-sans-longueur--utilisateur",
+   "input": "limites/chiffre-aesv2-sans-longueur.pdf",
+   "password": "motdepasse",
+   "opening": "user",
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "permission",
+      "permission": "modify_assembly"
+     }
+    ]
+   },
+   "pages": 1,
+   "why": null,
+   "pdfium": {
+    "input": false,
+    "output": false
+   },
+   "rotation": "HALF"
+  },
+  {
+   "id": "limites--chiffre-aesv2-sans-longueur--proprietaire",
+   "input": "limites/chiffre-aesv2-sans-longueur.pdf",
+   "password": "proprietaire",
+   "opening": "owner",
+   "expected": {
+    "mode": "full",
+    "consequences": [],
+    "notices": [],
+    "encryption": "reencrypted"
+   },
+   "pages": 1,
+   "why": null,
+   "pdfium": {
+    "input": false,
+    "output": false
+   },
+   "rotation": "THREE_QUARTERS"
+  },
+  {
+   "id": "limites--chiffre-filtre-inconnu--sans-mot-de-passe",
+   "input": "limites/chiffre-filtre-inconnu.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "unknown_encryption"
+     }
+    ]
+   },
+   "pages": null,
+   "why": null,
+   "pdfium": {
+    "input": false,
+    "output": false
+   },
+   "rotation": "QUARTER"
+  },
+  {
+   "id": "limites--chiffre-impression-fidele-seule--sans-mot-de-passe",
+   "input": "limites/chiffre-impression-fidele-seule.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "password_required"
+     }
+    ]
+   },
+   "pages": null,
+   "why": null,
+   "pdfium": {
+    "input": false,
+    "output": false
+   },
+   "rotation": "HALF"
+  },
+  {
+   "id": "limites--chiffre-impression-fidele-seule--utilisateur",
+   "input": "limites/chiffre-impression-fidele-seule.pdf",
+   "password": "motdepasse",
+   "opening": "user",
+   "expected": {
+    "mode": "incremental",
+    "consequences": [
+     "history_kept"
+    ],
+    "notices": [],
+    "encryption": "kept"
+   },
+   "pages": 1,
+   "why": null,
+   "pdfium": {
+    "input": false,
+    "output": false
+   },
+   "rotation": "THREE_QUARTERS"
+  },
+  {
+   "id": "limites--chiffre-impression-fidele-seule--proprietaire",
+   "input": "limites/chiffre-impression-fidele-seule.pdf",
+   "password": "proprietaire",
+   "opening": "owner",
+   "expected": {
+    "mode": "incremental",
+    "consequences": [
+     "history_kept"
+    ],
+    "notices": [],
+    "encryption": "kept"
+   },
+   "pages": 1,
+   "why": null,
+   "pdfium": {
+    "input": false,
+    "output": false
+   },
+   "rotation": "QUARTER"
+  },
+  {
+   "id": "limites--chiffre-proprietaire-vide--sans-mot-de-passe",
+   "input": "limites/chiffre-proprietaire-vide.pdf",
+   "password": null,
+   "opening": "owner",
+   "expected": {
+    "mode": "incremental",
+    "consequences": [
+     "history_kept"
+    ],
+    "notices": [],
+    "encryption": "kept"
+   },
+   "pages": 1,
+   "why": null,
+   "pdfium": {
+    "input": false,
+    "output": false
+   },
+   "rotation": "HALF"
+  },
+  {
+   "id": "limites--chiffre-proprietaire-vide--utilisateur",
+   "input": "limites/chiffre-proprietaire-vide.pdf",
+   "password": "motdepasse",
+   "opening": "user",
+   "expected": {
+    "mode": "incremental",
+    "consequences": [
+     "history_kept"
+    ],
+    "notices": [],
+    "encryption": "kept"
+   },
+   "pages": 1,
+   "why": null,
+   "pdfium": {
+    "input": false,
+    "output": false
+   },
+   "rotation": "THREE_QUARTERS"
+  },
+  {
+   "id": "limites--chiffre-r6-id-vide--sans-mot-de-passe",
+   "input": "limites/chiffre-r6-id-vide.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "password_required"
+     }
+    ]
+   },
+   "pages": null,
+   "why": null,
+   "pdfium": {
+    "input": false,
+    "output": false
+   },
+   "rotation": "QUARTER"
+  },
+  {
+   "id": "limites--chiffre-r6-id-vide--utilisateur",
+   "input": "limites/chiffre-r6-id-vide.pdf",
+   "password": "motdepasse",
+   "opening": "user",
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "permission",
+      "permission": "modify_assembly"
+     }
+    ]
+   },
+   "pages": 1,
+   "why": null,
+   "pdfium": {
+    "input": false,
+    "output": false
+   },
+   "rotation": "HALF"
+  },
+  {
+   "id": "limites--chiffre-r6-id-vide--proprietaire",
+   "input": "limites/chiffre-r6-id-vide.pdf",
+   "password": "proprietaire",
+   "opening": "owner",
+   "expected": {
+    "mode": "incremental",
+    "consequences": [
+     "history_kept"
+    ],
+    "notices": [],
+    "encryption": "kept"
+   },
+   "pages": 1,
+   "why": null,
+   "pdfium": {
+    "input": false,
+    "output": false
+   },
+   "rotation": "THREE_QUARTERS"
+  },
+  {
+   "id": "limites--chiffre-r6-meme-mot-de-passe--sans-mot-de-passe",
+   "input": "limites/chiffre-r6-meme-mot-de-passe.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "password_required"
+     }
+    ]
+   },
+   "pages": null,
+   "why": null,
+   "pdfium": {
+    "input": false,
+    "output": false
+   },
+   "rotation": "QUARTER"
+  },
+  {
+   "id": "limites--chiffre-r6-meme-mot-de-passe--proprietaire",
+   "input": "limites/chiffre-r6-meme-mot-de-passe.pdf",
+   "password": "proprietaire",
+   "opening": "owner",
+   "expected": {
+    "mode": "full",
+    "consequences": [],
+    "notices": [],
+    "encryption": "reencrypted"
+   },
+   "pages": 1,
+   "why": null,
+   "pdfium": {
+    "input": false,
+    "output": false
+   },
+   "rotation": "HALF"
+  },
+  {
+   "id": "limites--chiffre-tabulations--sans-mot-de-passe",
+   "input": "limites/chiffre-tabulations.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "password_required"
+     }
+    ]
+   },
+   "pages": null,
+   "why": null,
+   "pdfium": {
+    "input": false,
+    "output": false
+   },
+   "rotation": "THREE_QUARTERS"
+  },
+  {
+   "id": "limites--chiffre-tabulations--utilisateur",
+   "input": "limites/chiffre-tabulations.pdf",
+   "password": "mot\tde\tpasse",
+   "opening": "user",
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "permission",
+      "permission": "modify_assembly"
+     }
+    ]
+   },
+   "pages": 1,
+   "why": null,
+   "pdfium": {
+    "input": false,
+    "output": false
+   },
+   "rotation": "QUARTER"
+  },
+  {
+   "id": "limites--chiffre-tabulations--proprietaire",
+   "input": "limites/chiffre-tabulations.pdf",
+   "password": "proprietaire",
+   "opening": "owner",
+   "expected": {
+    "mode": "incremental",
+    "consequences": [
+     "history_kept"
+    ],
+    "notices": [],
+    "encryption": "kept"
+   },
+   "pages": 1,
+   "why": null,
+   "pdfium": {
+    "input": false,
+    "output": false
+   },
+   "rotation": "HALF"
+  },
+  {
+   "id": "limites--chiffre-utilisateur-long--sans-mot-de-passe",
+   "input": "limites/chiffre-utilisateur-long.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "password_required"
+     }
+    ]
+   },
+   "pages": null,
+   "why": null,
+   "pdfium": {
+    "input": false,
+    "output": false
+   },
+   "rotation": "THREE_QUARTERS"
+  },
+  {
+   "id": "limites--chiffre-utilisateur-long--utilisateur",
+   "input": "limites/chiffre-utilisateur-long.pdf",
+   "password": "un-mot-de-passe-utilisateur-de-40-octets",
+   "opening": "user",
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "permission",
+      "permission": "modify_assembly"
+     }
+    ]
+   },
+   "pages": 1,
+   "why": null,
+   "pdfium": {
+    "input": false,
+    "output": false
+   },
+   "rotation": "QUARTER"
+  },
+  {
+   "id": "limites--chiffre-utilisateur-long--proprietaire",
+   "input": "limites/chiffre-utilisateur-long.pdf",
+   "password": "proprietaire",
+   "opening": "owner",
+   "expected": {
+    "mode": "incremental",
+    "consequences": [
+     "history_kept"
+    ],
+    "notices": [],
+    "encryption": "kept"
+   },
+   "pages": 1,
+   "why": null,
+   "pdfium": {
+    "input": false,
+    "output": false
+   },
+   "rotation": "HALF"
+  },
+  {
+   "id": "limites--chiffre-xref-flux-tronque--sans-mot-de-passe",
+   "input": "limites/chiffre-xref-flux-tronque.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "unreadable"
+     }
+    ]
+   },
+   "pages": null,
+   "why": "R6 à table des références en flux, sans ses 40 derniers octets : la réparation perd le chiffrement. Illisible avec son mot de passe ; sans lui aussi, plutôt que la demande d'un mot de passe qui ne le rendrait pas lisible.",
+   "pdfium": {
+    "input": false,
+    "output": false
+   },
+   "rotation": "THREE_QUARTERS"
+  },
+  {
+   "id": "limites--chiffre-xref-flux-tronque--utilisateur",
+   "input": "limites/chiffre-xref-flux-tronque.pdf",
+   "password": "motdepasse",
+   "opening": null,
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "unreadable"
+     }
+    ]
+   },
+   "pages": null,
+   "why": "R6 à table des références en flux, sans ses 40 derniers octets : la réparation perd le chiffrement. Illisible avec son mot de passe ; sans lui aussi, plutôt que la demande d'un mot de passe qui ne le rendrait pas lisible.",
+   "pdfium": {
+    "input": false,
+    "output": false
+   },
+   "rotation": "QUARTER"
+  },
+  {
+   "id": "limites--droits-usage-ur--sans-mot-de-passe",
+   "input": "limites/droits-usage-ur.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "full",
+    "consequences": [
+     "usage_rights_lost"
+    ],
+    "notices": [],
+    "encryption": "none"
+   },
+   "pages": 1,
+   "why": null,
+   "pdfium": {
+    "input": true,
+    "output": true
+   },
+   "rotation": "HALF"
+  },
+  {
+   "id": "limites--tableaux-imbriques--sans-mot-de-passe",
+   "input": "limites/tableaux-imbriques.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "unreadable"
+     }
+    ]
+   },
+   "pages": null,
+   "why": "60 000 tableaux imbriqués que le catalogue désigne : PdfBox, qui les lit en se rappelant lui-même, n'en a pas la pile. Illisible, jamais un débordement de pile qui arrêterait `:pdf`.",
+   "pdfium": {
+    "input": true,
+    "output": false
+   },
+   "rotation": "THREE_QUARTERS"
+  },
+  {
+   "id": "limites--verrou-signature-docmdp--sans-mot-de-passe",
+   "input": "limites/verrou-signature-docmdp.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "signature_lock",
+      "allowed": "NONE"
+     }
+    ]
+   },
+   "pages": 2,
+   "why": null,
+   "pdfium": {
+    "input": true,
+    "output": false
+   },
+   "rotation": "QUARTER"
+  },
+  {
+   "id": "limites--verrou-signature-p-illisible--sans-mot-de-passe",
+   "input": "limites/verrou-signature-p-illisible.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "signature_lock",
+      "allowed": "NONE"
+     }
+    ]
+   },
+   "pages": 2,
+   "why": null,
+   "pdfium": {
+    "input": true,
+    "output": false
+   },
+   "rotation": "HALF"
+  },
+  {
+   "id": "limites--verrou-signature-transformation-seule--sans-mot-de-passe",
+   "input": "limites/verrou-signature-transformation-seule.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "signature_lock",
+      "allowed": "NONE"
+     }
+    ]
+   },
+   "pages": 2,
+   "why": null,
+   "pdfium": {
+    "input": true,
+    "output": false
+   },
+   "rotation": "THREE_QUARTERS"
+  },
+  {
+   "id": "limites--verrous-multiples--sans-mot-de-passe",
+   "input": "limites/verrous-multiples.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "incremental",
+    "consequences": [],
+    "notices": [
+     "signed_revision_kept"
+    ],
+    "encryption": "none"
+   },
+   "pages": 2,
+   "why": null,
+   "pdfium": {
+    "input": true,
+    "output": true
+   },
+   "rotation": "QUARTER"
+  },
+  {
+   "id": "long-250p--sans-mot-de-passe",
+   "input": "long-250p.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "full",
+    "consequences": [],
+    "notices": [],
+    "encryption": "none"
+   },
+   "pages": 250,
+   "why": null,
+   "pdfium": {
+    "input": true,
+    "output": true
+   },
+   "rotation": "HALF"
+  },
+  {
+   "id": "p6--ajouts-seulement--sans-mot-de-passe",
+   "input": "p6/ajouts-seulement.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "incremental",
+    "consequences": [
+     "history_kept"
+    ],
+    "notices": [],
+    "encryption": "none"
+   },
+   "pages": 2,
+   "why": null,
+   "pdfium": {
+    "input": true,
+    "output": true
+   },
+   "rotation": "THREE_QUARTERS"
+  },
+  {
+   "id": "p6--approbation-verrouillee-p1--sans-mot-de-passe",
+   "input": "p6/approbation-verrouillee-p1.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "signature_lock",
+      "allowed": "NONE"
+     }
+    ]
+   },
+   "pages": 2,
+   "why": null,
+   "pdfium": {
+    "input": true,
+    "output": false
+   },
+   "rotation": "QUARTER"
+  },
+  {
+   "id": "p6--approbation-verrouillee-p2--sans-mot-de-passe",
+   "input": "p6/approbation-verrouillee-p2.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "signature_lock",
+      "allowed": "FORM_FILLING"
+     }
+    ]
+   },
+   "pages": 2,
+   "why": null,
+   "pdfium": {
+    "input": true,
+    "output": false
+   },
+   "rotation": "HALF"
+  },
+  {
+   "id": "p6--approbation--sans-mot-de-passe",
+   "input": "p6/approbation.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "incremental",
+    "consequences": [],
+    "notices": [
+     "signed_revision_kept"
+    ],
+    "encryption": "none"
+   },
+   "pages": 2,
+   "why": null,
+   "pdfium": {
+    "input": true,
+    "output": true
+   },
+   "rotation": "THREE_QUARTERS"
+  },
+  {
+   "id": "p6--certifie-chiffre-xref-faux--sans-mot-de-passe",
+   "input": "p6/certifie-chiffre-xref-faux.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "password_required"
+     }
+    ]
+   },
+   "pages": null,
+   "why": null,
+   "pdfium": {
+    "input": false,
+    "output": false
+   },
+   "rotation": "QUARTER"
+  },
+  {
+   "id": "p6--certifie-chiffre-xref-faux--utilisateur",
+   "input": "p6/certifie-chiffre-xref-faux.pdf",
+   "password": "motdepasse",
+   "opening": "user",
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "permission",
+      "permission": "modify_assembly"
+     },
+     {
+      "reason": "certification",
+      "allowed": "NONE"
+     },
+     {
+      "reason": "repair_needs_both_passwords"
+     }
+    ]
+   },
+   "pages": 2,
+   "why": null,
+   "pdfium": {
+    "input": false,
+    "output": false
+   },
+   "rotation": "HALF"
+  },
+  {
+   "id": "p6--certifie-chiffre-xref-faux--proprietaire",
+   "input": "p6/certifie-chiffre-xref-faux.pdf",
+   "password": "proprietaire",
+   "opening": "owner",
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "certification",
+      "allowed": "NONE"
+     }
+    ]
+   },
+   "pages": 2,
+   "why": null,
+   "pdfium": {
+    "input": false,
+    "output": false
+   },
+   "rotation": "THREE_QUARTERS"
+  },
+  {
+   "id": "p6--certifie-chiffre--sans-mot-de-passe",
+   "input": "p6/certifie-chiffre.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "password_required"
+     }
+    ]
+   },
+   "pages": null,
+   "why": null,
+   "pdfium": {
+    "input": false,
+    "output": false
+   },
+   "rotation": "QUARTER"
+  },
+  {
+   "id": "p6--certifie-chiffre--utilisateur",
+   "input": "p6/certifie-chiffre.pdf",
+   "password": "motdepasse",
+   "opening": "user",
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "permission",
+      "permission": "modify_assembly"
+     },
+     {
+      "reason": "certification",
+      "allowed": "NONE"
+     }
+    ]
+   },
+   "pages": 2,
+   "why": null,
+   "pdfium": {
+    "input": false,
+    "output": false
+   },
+   "rotation": "HALF"
+  },
+  {
+   "id": "p6--certifie-chiffre--proprietaire",
+   "input": "p6/certifie-chiffre.pdf",
+   "password": "proprietaire",
+   "opening": "owner",
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "certification",
+      "allowed": "NONE"
+     }
+    ]
+   },
+   "pages": 2,
+   "why": null,
+   "pdfium": {
+    "input": false,
+    "output": false
+   },
+   "rotation": "THREE_QUARTERS"
+  },
+  {
+   "id": "p6--certifie-hors-formulaire--sans-mot-de-passe",
+   "input": "p6/certifie-hors-formulaire.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "certification",
+      "allowed": "FORM_FILLING"
+     }
+    ]
+   },
+   "pages": 2,
+   "why": null,
+   "pdfium": {
+    "input": true,
+    "output": false
+   },
+   "rotation": "QUARTER"
+  },
+  {
+   "id": "p6--certifie-p1--sans-mot-de-passe",
+   "input": "p6/certifie-p1.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "certification",
+      "allowed": "NONE"
+     }
+    ]
+   },
+   "pages": 2,
+   "why": null,
+   "pdfium": {
+    "input": true,
+    "output": false
+   },
+   "rotation": "HALF"
+  },
+  {
+   "id": "p6--certifie-p2--sans-mot-de-passe",
+   "input": "p6/certifie-p2.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "certification",
+      "allowed": "FORM_FILLING"
+     }
+    ]
+   },
+   "pages": 2,
+   "why": null,
+   "pdfium": {
+    "input": true,
+    "output": false
+   },
+   "rotation": "THREE_QUARTERS"
+  },
+  {
+   "id": "p6--certifie-p3--sans-mot-de-passe",
+   "input": "p6/certifie-p3.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "certification",
+      "allowed": "FORM_FILLING_AND_ANNOTATIONS"
+     }
+    ]
+   },
+   "pages": 2,
+   "why": null,
+   "pdfium": {
+    "input": true,
+    "output": false
+   },
+   "rotation": "QUARTER"
+  },
+  {
+   "id": "p6--champ-signature-vide--sans-mot-de-passe",
+   "input": "p6/champ-signature-vide.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "full",
+    "consequences": [],
+    "notices": [],
+    "encryption": "none"
+   },
+   "pages": 2,
+   "why": null,
+   "pdfium": {
+    "input": true,
+    "output": true
+   },
+   "rotation": "HALF"
+  },
+  {
+   "id": "p6--champ-verrouille--sans-mot-de-passe",
+   "input": "p6/champ-verrouille.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "incremental",
+    "consequences": [],
+    "notices": [
+     "signed_revision_kept"
+    ],
+    "encryption": "none"
+   },
+   "pages": 2,
+   "why": null,
+   "pdfium": {
+    "input": true,
+    "output": true
+   },
+   "rotation": "THREE_QUARTERS"
+  },
+  {
+   "id": "p6--chiffre-aes256-xref-faux--sans-mot-de-passe",
+   "input": "p6/chiffre-aes256-xref-faux.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "password_required"
+     }
+    ]
+   },
+   "pages": null,
+   "why": null,
+   "pdfium": {
+    "input": false,
+    "output": false
+   },
+   "rotation": "QUARTER"
+  },
+  {
+   "id": "p6--chiffre-aes256-xref-faux--utilisateur",
+   "input": "p6/chiffre-aes256-xref-faux.pdf",
+   "password": "motdepasse",
+   "opening": "user",
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "permission",
+      "permission": "modify_assembly"
+     },
+     {
+      "reason": "repair_needs_both_passwords"
+     }
+    ]
+   },
+   "pages": 2,
+   "why": null,
+   "pdfium": {
+    "input": false,
+    "output": false
+   },
+   "rotation": "HALF"
+  },
+  {
+   "id": "p6--chiffre-aes256-xref-faux--proprietaire",
+   "input": "p6/chiffre-aes256-xref-faux.pdf",
+   "password": "proprietaire",
+   "opening": "owner",
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "repair_needs_both_passwords"
+     }
+    ]
+   },
+   "pages": 2,
+   "why": null,
+   "pdfium": {
+    "input": false,
+    "output": false
+   },
+   "rotation": "THREE_QUARTERS"
+  },
+  {
+   "id": "p6--chiffre-tabulations-xref-faux--sans-mot-de-passe",
+   "input": "p6/chiffre-tabulations-xref-faux.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "password_required"
+     }
+    ]
+   },
+   "pages": null,
+   "why": null,
+   "pdfium": {
+    "input": false,
+    "output": false
+   },
+   "rotation": "QUARTER"
+  },
+  {
+   "id": "p6--chiffre-tabulations-xref-faux--utilisateur",
+   "input": "p6/chiffre-tabulations-xref-faux.pdf",
+   "password": "mot\tde\tpasse",
+   "opening": "user",
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "permission",
+      "permission": "modify_assembly"
+     },
+     {
+      "reason": "repair_needs_both_passwords"
+     }
+    ]
+   },
+   "pages": 2,
+   "why": null,
+   "pdfium": {
+    "input": false,
+    "output": false
+   },
+   "rotation": "HALF"
+  },
+  {
+   "id": "p6--chiffre-tabulations-xref-faux--proprietaire",
+   "input": "p6/chiffre-tabulations-xref-faux.pdf",
+   "password": "proprietaire",
+   "opening": "owner",
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "repair_cannot_keep_passwords"
+     }
+    ]
+   },
+   "pages": 2,
+   "why": null,
+   "pdfium": {
+    "input": false,
+    "output": false
+   },
+   "rotation": "THREE_QUARTERS"
+  },
+  {
+   "id": "p6--chiffre-xref-faux--sans-mot-de-passe",
+   "input": "p6/chiffre-xref-faux.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "password_required"
+     }
+    ]
+   },
+   "pages": null,
+   "why": null,
+   "pdfium": {
+    "input": false,
+    "output": false
+   },
+   "rotation": "QUARTER"
+  },
+  {
+   "id": "p6--chiffre-xref-faux--utilisateur",
+   "input": "p6/chiffre-xref-faux.pdf",
+   "password": "motdepasse",
+   "opening": "user",
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "permission",
+      "permission": "modify_assembly"
+     },
+     {
+      "reason": "repair_needs_both_passwords"
+     }
+    ]
+   },
+   "pages": 3,
+   "why": null,
+   "pdfium": {
+    "input": false,
+    "output": false
+   },
+   "rotation": "HALF"
+  },
+  {
+   "id": "p6--chiffre-xref-faux--proprietaire",
+   "input": "p6/chiffre-xref-faux.pdf",
+   "password": "proprietaire",
+   "opening": "owner",
+   "expected": {
+    "mode": "full",
+    "consequences": [],
+    "notices": [],
+    "encryption": "reencrypted"
+   },
+   "pages": 3,
+   "why": null,
+   "pdfium": {
+    "input": false,
+    "output": false
+   },
+   "rotation": "THREE_QUARTERS"
+  },
+  {
+   "id": "p6--deux-signatures--sans-mot-de-passe",
+   "input": "p6/deux-signatures.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "incremental",
+    "consequences": [],
+    "notices": [
+     "signed_revision_kept"
+    ],
+    "encryption": "none"
+   },
+   "pages": 2,
+   "why": null,
+   "pdfium": {
+    "input": true,
+    "output": true
+   },
+   "rotation": "QUARTER"
+  },
+  {
+   "id": "p6--historique--sans-mot-de-passe",
+   "input": "p6/historique.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "full",
+    "consequences": [],
+    "notices": [],
+    "encryption": "none"
+   },
+   "pages": 2,
+   "why": null,
+   "pdfium": {
+    "input": true,
+    "output": true
+   },
+   "rotation": "HALF"
+  },
+  {
+   "id": "p6--signe-chiffre--sans-mot-de-passe",
+   "input": "p6/signe-chiffre.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "password_required"
+     }
+    ]
+   },
+   "pages": null,
+   "why": null,
+   "pdfium": {
+    "input": false,
+    "output": false
+   },
+   "rotation": "THREE_QUARTERS"
+  },
+  {
+   "id": "p6--signe-chiffre--utilisateur",
+   "input": "p6/signe-chiffre.pdf",
+   "password": "motdepasse",
+   "opening": "user",
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "permission",
+      "permission": "modify_assembly"
+     }
+    ]
+   },
+   "pages": 2,
+   "why": null,
+   "pdfium": {
+    "input": false,
+    "output": false
+   },
+   "rotation": "QUARTER"
+  },
+  {
+   "id": "p6--signe-chiffre--proprietaire",
+   "input": "p6/signe-chiffre.pdf",
+   "password": "proprietaire",
+   "opening": "owner",
+   "expected": {
+    "mode": "incremental",
+    "consequences": [],
+    "notices": [
+     "signed_revision_kept"
+    ],
+    "encryption": "kept"
+   },
+   "pages": 2,
+   "why": null,
+   "pdfium": {
+    "input": false,
+    "output": false
+   },
+   "rotation": "HALF"
+  },
+  {
+   "id": "p6--signe-droits-usage--sans-mot-de-passe",
+   "input": "p6/signe-droits-usage.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "incremental",
+    "consequences": [
+     "usage_rights_lost"
+    ],
+    "notices": [
+     "signed_revision_kept"
+    ],
+    "encryption": "none"
+   },
+   "pages": 2,
+   "why": null,
+   "pdfium": {
+    "input": true,
+    "output": true
+   },
+   "rotation": "THREE_QUARTERS"
+  },
+  {
+   "id": "p6--signe-flux-objets--sans-mot-de-passe",
+   "input": "p6/signe-flux-objets.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "incremental",
+    "consequences": [],
+    "notices": [
+     "signed_revision_kept"
+    ],
+    "encryption": "none"
+   },
+   "pages": 2,
+   "why": null,
+   "pdfium": {
+    "input": true,
+    "output": true
+   },
+   "rotation": "QUARTER"
+  },
+  {
+   "id": "p6--signe-xref-faux--sans-mot-de-passe",
+   "input": "p6/signe-xref-faux.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "full",
+    "consequences": [
+     "signature_lost"
+    ],
+    "notices": [],
+    "encryption": "none"
+   },
+   "pages": 2,
+   "why": null,
+   "pdfium": {
+    "input": true,
+    "output": true
+   },
+   "rotation": "HALF"
+  },
+  {
+   "id": "p6--ur3-seul--sans-mot-de-passe",
+   "input": "p6/ur3-seul.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "full",
+    "consequences": [
+     "usage_rights_lost"
+    ],
+    "notices": [],
+    "encryption": "none"
+   },
+   "pages": 2,
+   "why": null,
+   "pdfium": {
+    "input": true,
+    "output": true
+   },
+   "rotation": "THREE_QUARTERS"
+  },
+  {
+   "id": "pas-un-pdf--sans-mot-de-passe",
+   "input": "pas-un-pdf.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "unreadable"
+     }
+    ]
+   },
+   "pages": null,
+   "why": "un PNG : ni PDFium ni qpdf n'y trouvent de PDF.",
+   "pdfium": {
+    "input": false,
+    "output": false
+   },
+   "rotation": "QUARTER"
+  },
+  {
+   "id": "rotation-crop--sans-mot-de-passe",
+   "input": "rotation-crop.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "full",
+    "consequences": [],
+    "notices": [],
+    "encryption": "none"
+   },
+   "pages": 3,
+   "why": null,
+   "pdfium": {
+    "input": true,
+    "output": true
+   },
+   "rotation": "HALF"
+  },
+  {
+   "id": "signe-certificat--sans-mot-de-passe",
+   "input": "signe-certificat.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "incremental",
+    "consequences": [],
+    "notices": [
+     "signed_revision_kept"
+    ],
+    "encryption": "none"
+   },
+   "pages": 3,
+   "why": null,
+   "pdfium": {
+    "input": true,
+    "output": true
+   },
+   "rotation": "THREE_QUARTERS"
+  },
+  {
+   "id": "signets--sans-mot-de-passe",
+   "input": "signets.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "full",
+    "consequences": [],
+    "notices": [],
+    "encryption": "none"
+   },
+   "pages": 4,
+   "why": null,
+   "pdfium": {
+    "input": true,
+    "output": true
+   },
+   "rotation": "QUARTER"
+  },
+  {
+   "id": "tailles-variees--sans-mot-de-passe",
+   "input": "tailles-variees.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "full",
+    "consequences": [],
+    "notices": [],
+    "encryption": "none"
+   },
+   "pages": 4,
+   "why": null,
+   "pdfium": {
+    "input": true,
+    "output": true
+   },
+   "rotation": "HALF"
+  },
+  {
+   "id": "texte-latin--sans-mot-de-passe",
+   "input": "texte-latin.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "full",
+    "consequences": [],
+    "notices": [],
+    "encryption": "none"
+   },
+   "pages": 3,
+   "why": null,
+   "pdfium": {
+    "input": true,
+    "output": true
+   },
+   "rotation": "THREE_QUARTERS"
+  },
+  {
+   "id": "tronque-40-octets--sans-mot-de-passe",
+   "input": "tronque-40-octets.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "full",
+    "consequences": [],
+    "notices": [],
+    "encryption": "none"
+   },
+   "pages": 3,
+   "why": "texte-latin sans ses 40 derniers octets (le trailer) : PDFium le refuse, qpdf en répare les 3 pages. La réparation de PdfBox les retrouve aussi, et la sortie les garde toutes (D-060, décision 1) : un refus serait une réparation perdue.",
+   "pdfium": {
+    "input": false,
+    "output": true
+   },
+   "rotation": "QUARTER"
+  },
+  {
+   "id": "tronque-moitie--sans-mot-de-passe",
+   "input": "tronque-moitie.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "full",
+    "consequences": [],
+    "notices": [],
+    "encryption": "none"
+   },
+   "pages": 3,
+   "why": "texte-latin coupé à moitié : PDFium le refuse, qpdf en retrouve les 3 pages. La réparation de PdfBox aussi, et la sortie les garde toutes : un refus serait une réparation perdue.",
+   "pdfium": {
+    "input": false,
+    "output": true
+   },
+   "rotation": "HALF"
+  },
+  {
+   "id": "vide--sans-mot-de-passe",
+   "input": "vide.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "unreadable"
+     }
+    ]
+   },
+   "pages": null,
+   "why": "0 octet : rien à lire, ni pour PDFium ni pour qpdf.",
+   "pdfium": {
+    "input": false,
+    "output": false
+   },
+   "rotation": "THREE_QUARTERS"
+  },
+  {
+   "id": "xfa-hybride--sans-mot-de-passe",
+   "input": "xfa-hybride.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "full",
+    "consequences": [],
+    "notices": [],
+    "encryption": "none"
+   },
+   "pages": 2,
+   "why": null,
+   "pdfium": {
+    "input": true,
+    "output": true
+   },
+   "rotation": "QUARTER"
+  }
+ ]
+}

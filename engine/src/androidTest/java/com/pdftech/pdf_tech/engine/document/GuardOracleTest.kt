@@ -4,10 +4,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.Truth.assertWithMessage
 import com.pdftech.pdf_tech.engine.contract.AllowedChanges
-import com.pdftech.pdf_tech.engine.contract.Consequence
-import com.pdftech.pdf_tech.engine.contract.Notice
 import com.pdftech.pdf_tech.engine.contract.Password
-import com.pdftech.pdf_tech.engine.contract.PlanTerms
 import com.pdftech.pdf_tech.engine.contract.Refusal
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import org.json.JSONObject
@@ -119,32 +116,12 @@ class GuardOracleTest {
         /** Une mémoire de travail sans plafond qui compte : ce test juge les verdicts, pas la place. */
         const val UNBOUNDED = Long.MAX_VALUE
 
-        val CONSEQUENCES = mapOf(
-            "signature_lost" to Consequence.SignatureLost,
-            "usage_rights_lost" to Consequence.UsageRightsLost,
-            "history_kept" to Consequence.HistoryKept,
-        )
-        val NOTICES = mapOf("signed_revision_kept" to Notice.SignedRevisionKept)
+        val CONSEQUENCES = OracleVerdicts.CONSEQUENCES
+        val NOTICES = OracleVerdicts.NOTICES
 
         fun verdictOf(expected: JSONObject): Verdict = when (val mode = expected.getString("mode")) {
-            "refused" -> Verdict.Refused(expected.getJSONArray("reasons").objects().map(::refusalOf))
-            else -> Verdict.Allowed(
-                SaveMode.valueOf(mode.uppercase()),
-                PlanTerms(
-                    consequences = expected.getJSONArray("consequences").strings().map(CONSEQUENCES::getValue).toSet(),
-                    notices = expected.getJSONArray("notices").strings().map(NOTICES::getValue).toSet(),
-                ),
-            )
-        }
-
-        fun refusalOf(reason: JSONObject): Refusal = when (val name = reason.getString("reason")) {
-            "permission" -> Refusal.RightDenied(qpdfRight(reason.getString("permission")))
-            "certification" -> Refusal.Certified(AllowedChanges.valueOf(reason.getString("allowed")))
-            "signature_lock" -> Refusal.SignatureLocked(AllowedChanges.valueOf(reason.getString("allowed")))
-            "locked_field" -> Refusal.LockedField(reason.getString("field"))
-            "repair_needs_both_passwords" -> Refusal.RepairNeedsBothPasswords
-            "repair_cannot_keep_passwords" -> Refusal.RepairCannotKeepPasswords
-            else -> error("motif inconnu de l'oracle : $name")
+            "refused" -> Verdict.Refused(OracleVerdicts.refusalsOf(expected))
+            else -> Verdict.Allowed(SaveMode.valueOf(mode.uppercase()), OracleVerdicts.termsOf(expected))
         }
 
         /** Qui a ouvert le document, dans les mots de l'oracle : nul s'il n'est pas chiffré. */

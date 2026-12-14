@@ -8,13 +8,11 @@ import com.pdftech.pdf_tech.engine.contract.Outcome
 import com.pdftech.pdf_tech.engine.contract.Refusal
 import com.pdftech.pdf_tech.engine.contract.RotatePages
 import com.pdftech.pdf_tech.engine.contract.Rotation
-import com.pdftech.pdf_tech.engine.contract.WorkspaceRef
 import com.pdftech.pdf_tech.engine.document.Corpus
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import org.junit.Before
 import org.junit.Test
-import java.util.UUID
 
 /**
  * Le vrai service, dans `:pdf` (D-060, décision 9) : le client s'y lie comme l'appli le fera, et chaque demande y trouve
@@ -54,12 +52,6 @@ internal class EngineServiceTest : FrontierHarness(EngineService::class.java) {
         val plan = plan(RotatePages(InputRef(0), newWorkspace(), Rotation.QUARTER), opener(Corpus.file(NO_ASSEMBLY)))
 
         assertThat(plan).isEqualTo(Outcome.Refused(listOf(Refusal.RightDenied(DocumentRight.MODIFY_ASSEMBLY))))
-    }
-
-    /** Un espace de travail vide, comme l'appli le crée pour une demande ; la fin du test le supprime. */
-    private fun newWorkspace(): WorkspaceRef = WorkspaceRef("tache-${UUID.randomUUID()}").also { workspace ->
-        check(directoryOf(workspace).mkdirs()) { "espace de travail non créé" }
-        removedAtTheEnd(workspace)
     }
 
     private fun rotationsOf(document: ByteArray): List<Int> = PDDocument.load(document).use { pdf ->

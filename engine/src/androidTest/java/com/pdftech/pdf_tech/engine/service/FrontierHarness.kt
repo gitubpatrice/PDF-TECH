@@ -40,6 +40,7 @@ import kotlinx.coroutines.withTimeout
 import org.junit.After
 import java.io.File
 import java.security.MessageDigest
+import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -77,6 +78,12 @@ internal abstract class FrontierHarness(serviceClass: Class<out Service> = Probe
     /** Un espace de travail neuf pour [probe], que [tearDown] supprime. */
     protected fun workspaceOf(probe: Probe): WorkspaceRef = probe.workspaceIn(context).also(::removedAtTheEnd)
 
+    /** Un espace de travail vide, comme l'appli le crée pour une demande ; [tearDown] le supprime. */
+    protected fun newWorkspace(): WorkspaceRef = WorkspaceRef("tache-${UUID.randomUUID()}").also { workspace ->
+        check(directoryOf(workspace).mkdirs()) { "espace de travail non créé" }
+        removedAtTheEnd(workspace)
+    }
+
     /**
      * Une tâche de la sonde faite dans ce processus, hors du service, pour voir ce que fait sa fin ; [time] est
      * l'heure et les rendez-vous de sa progression.
@@ -112,18 +119,27 @@ internal abstract class FrontierHarness(serviceClass: Class<out Service> = Probe
         is Outcome.Failed -> plan
     }
 
-    protected fun plan(request: RotatePages, inputs: InputOpener = readsDocument, on: EngineJobs = jobs) = runBlocking {
-        withTimeout(TIMEOUT_MILLIS) { on.check(request, inputs) }
+    protected fun plan(
+        request: RotatePages,
+        inputs: InputOpener = readsDocument,
+        on: EngineJobs = jobs,
+        timeoutMillis: Long = TIMEOUT_MILLIS,
+    ) = runBlocking {
+        withTimeout(timeoutMillis) { on.check(request, inputs) }
     }
 
     /** Le plan de [request], qui doit tenir, ses conséquences acceptées. */
     protected fun accepted(request: RotatePages, on: EngineJobs = jobs): AcceptedPlan<Outputs> =
         (plan(request, readsDocument, on) as Outcome.Done).value.acceptingAll()
 
-    protected fun events(plan: AcceptedPlan<Outputs>, inputs: InputOpener = readsDocument, on: EngineJobs = jobs) =
-        runBlocking {
-            withTimeout(TIMEOUT_MILLIS) { on.run(plan, inputs).toList() }
-        }
+    protected fun events(
+        plan: AcceptedPlan<Outputs>,
+        inputs: InputOpener = readsDocument,
+        on: EngineJobs = jobs,
+        timeoutMillis: Long = TIMEOUT_MILLIS,
+    ) = runBlocking {
+        withTimeout(timeoutMillis) { on.run(plan, inputs).toList() }
+    }
 
     protected fun finished(events: List<JobEvent<Outputs>>): Outcome<Outputs> =
         (events.last() as JobEvent.Finished).outcome
