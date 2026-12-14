@@ -167,16 +167,16 @@ internal class DocumentTask(private val work: DocumentWork, private val scope: J
     }
 
     /**
-     * [then] sur la copie, faite ou gardée ; si la taille de l'entrée dépasse son plafond, ou si la place manque pour
-     * la copier, ce refus seul : rien n'a été jugé (D-057, D-060).
+     * [then] sur la copie, faite ou gardée, fermée au retour quoi qu'il arrive ; si la taille de l'entrée dépasse son
+     * plafond, ou si la place manque pour la copier, ce refus seul : rien n'a été jugé (D-057, D-060).
      */
     private inline fun <T> withCopy(copying: Copying, progress: StepProgress, then: (CopiedInput) -> Outcome<T>): Outcome<T> =
         when (copying) {
             is Copying.TooLarge -> Outcome.Refused(copying.reasons)
             is Copying.NoRoom -> Outcome.Refused(listOf(Refusal.NotEnoughSpace(copying.missingBytes)))
-            is Copying.Copied -> {
+            is Copying.Copied -> copying.input.use { copy ->
                 progress.finish(Phase.COPY)
-                then(copying.input)
+                then(copy)
             }
         }
 
@@ -261,7 +261,7 @@ internal class DocumentTask(private val work: DocumentWork, private val scope: J
         revision: Revision,
         size: SaveSize,
         progress: StepProgress,
-    ): Outputs = scope.workspace.newOutput(OUTPUT, size.outputBytes).use { output ->
+    ): Outputs = scope.workspace.newOutput(OUTPUT, size.outputBytes, scope::checkpoint).use { output ->
         val edit = Edit(revision) { pdf -> work.tool.modify(pdf, ToolScope(progress)) }
         SavePlan.save(document, allowed, edit, output.stream, Saving(progress, size))
         Outputs(listOf(output.commit()))

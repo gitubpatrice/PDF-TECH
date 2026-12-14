@@ -53,6 +53,9 @@ Suites :
   - `familles` : un cas par famille de Pivoter (D-061, E1 ; `PivoterFamiliesTest`) : par un tube, la même chose que
     par un fichier ; annulé par le binder du service dès son admission et dans chaque phase, une issue sous la
     seconde, le même `:pdf`, rien de laissé.
+  - `coeur` : l'annulation au cœur de chaque phase (D-061, E1, point 4 ; `CancelledInEachPhaseTest`), la tâche dans
+    le processus du test : sortie par l'annulation, ni `.part`, ni fichier de PdfBox, ni descripteur laissé ouvert,
+    l'empreinte d'un gros flux annulée en son milieu.
 
 Une garde contre une course que l'émulateur ne montre pas (le système y traite une mort avant que le client la
 voie) porte où elle a été vue échouer : le banc la nomme sans la jouer, son témoin passe ici comme les autres, et
@@ -151,6 +154,7 @@ TESTS = {
     "ToolsTest": ("service.ToolsTest", JVM),
     "PivoterMatrixTest": ("service.PivoterMatrixTest", INSTRUMENTED),
     "PivoterFamiliesTest": ("service.PivoterFamiliesTest", INSTRUMENTED),
+    "CancelledInEachPhaseTest": ("job.CancelledInEachPhaseTest", INSTRUMENTED),
 }
 
 
@@ -987,8 +991,8 @@ ECRITURE = [Sabotage(*entry) for entry in [
      "        if (!outputs.isDirectory && !outputs.mkdir())",
      "WorkspaceTest"),
     ("sortie écrite sous son nom", "write/Workspace.kt",
-     '        return PendingOutput(File(outputs, ".${file.name}$PART"), target, file, limitBytes)',
-     "        return PendingOutput(target, target, file, limitBytes)",
+     '        return PendingOutput(File(outputs, ".${file.name}$PART"), target, file, limitBytes, checkpoint)',
+     "        return PendingOutput(target, target, file, limitBytes, checkpoint)",
      "WorkspaceTest"),
     ("sortie abandonnée gardée", "write/PendingOutput.kt",
      "            if (!committed) part.delete()",
@@ -1104,8 +1108,8 @@ PLACE = [Sabotage(*entry) for entry in [
      "            if (length < 0) throw OutputOverrunException(limitBytes)",
      "anOutputBeyondItsCountIsAnInternalFailureThatLeavesNoOutput"),
     ("sortie ouverte sans sa borne", "job/DocumentTask.kt",
-     "scope.workspace.newOutput(OUTPUT, size.outputBytes).use { output ->",
-     "scope.workspace.newOutput(OUTPUT, Long.MAX_VALUE).use { output ->",
+     "scope.workspace.newOutput(OUTPUT, size.outputBytes, scope::checkpoint).use { output ->",
+     "scope.workspace.newOutput(OUTPUT, Long.MAX_VALUE, scope::checkpoint).use { output ->",
      "anOutputBeyondItsCountIsAnInternalFailureThatLeavesNoOutput"),
     # Le débordement de PdfBox plafonné et surveillé (D-059) : jamais au-delà de la place, et tout manque relevé.
     ("débordement sans plafond", "write/Workspace.kt",
@@ -2011,6 +2015,59 @@ FAMILLES = [Sabotage(*entry) for entry in [
      CANCELS),
 ]]
 
+# L'annulation au cœur de chaque phase (D-061, E1, point 4) : ce qu'une tâche annulée ferme et efface.
+HEART = "eachCaseCancelledInTheHeartOfEachPhaseLeavesByTheCancellationAndLeavesNothingBehind"
+COEUR = [Sabotage(*entry) for entry in [
+    ("copie laissée ouverte avant l'ouverture", "job/DocumentTask.kt",
+     "            is Copying.Copied -> copying.input.use { copy ->",
+     "            is Copying.Copied -> copying.input.let { copy ->",
+     HEART),
+    ("copie laissée ouverte par un refus d'avant PdfBox", "job/DocumentTask.kt",
+     "            is Copying.Copied -> copying.input.use { copy ->",
+     "            is Copying.Copied -> copying.input.let { copy ->",
+     "aDocumentRefusedBeforePdfBoxLeavesNothingOpen"),
+    ("copie gardée laissée ouverte par sa relecture", "job/InputCopy.kt",
+     "            if (reopened == null) file.close()",
+     "            if (reopened == null) Unit",
+     HEART),
+    ("copie interrompue laissée ouverte", "job/InputCopy.kt",
+     "                file.close()\n                part.delete()",
+     "                part.delete()",
+     HEART),
+    ("copie interrompue laissée dans input/", "job/InputCopy.kt",
+     "                file.close()\n                part.delete()",
+     "                file.close()\n                part.exists()",
+     HEART),
+    ("fichiers de PdfBox laissés par une ouverture annulée", "document/DocumentOpener.kt",
+     "            if (opening !is Opening.Opened) closeTogether(document, channel, scratch)",
+     "            if (opening !is Opening.Opened) closeTogether(document, channel)",
+     HEART),
+    ("annulation avalée par l'ouverture", "document/DocumentOpener.kt",
+     "            checkpoint()\n            reads.failure?.let { throw it }",
+     "            reads.failure?.let { throw it }",
+     HEART),
+    ("empreinte d'un flux sans point d'annulation", "write/ChangeTracker.kt",
+     "                while (read >= 0) {\n                    checkpoint()\n",
+     "                while (read >= 0) {\n",
+     HEART),
+    ("partie de la sortie laissée par une annulation", "write/PendingOutput.kt",
+     "            if (!committed) part.delete()",
+     "            if (!committed) part.exists()",
+     HEART),
+    ("écriture d'une réécriture complète sans point d'annulation", "write/PendingOutput.kt",
+     "            checkpoint()\n            admit(length)",
+     "            admit(length)",
+     HEART),
+    ("écriture d'une sortie sans point d'annulation", "write/PendingOutput.kt",
+     "            checkpoint()\n            admit(length)",
+     "            admit(length)",
+     "WorkspaceTest#an output checks for cancellation before each write and its count"),
+    ("annulation d'une écriture après son compte", "write/PendingOutput.kt",
+     "            checkpoint()\n            admit(length)",
+     "            admit(length)\n            checkpoint()",
+     "WorkspaceTest#an output checks for cancellation before each write and its count"),
+]]
+
 SUITES = {
     "frontiere": ("FrontierTest", FRONTIER),
     "document": ("DocumentOpenerTest", DOCUMENT),
@@ -2023,6 +2080,7 @@ SUITES = {
     "service": ("EngineServiceTest", SERVICE),
     "matrice": ("PivoterMatrixTest", MATRICE),
     "familles": ("PivoterFamiliesTest", FAMILLES),
+    "coeur": ("CancelledInEachPhaseTest", COEUR),
 }
 
 

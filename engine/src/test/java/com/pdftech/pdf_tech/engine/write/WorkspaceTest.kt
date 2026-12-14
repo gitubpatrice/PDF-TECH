@@ -94,7 +94,7 @@ class WorkspaceTest {
         directory.mkdirs()
         val workspace = workspaces.resolve(ref)
 
-        val committed = workspace.newOutput(OUTPUT, LIMIT).use { pending ->
+        val committed = workspace.newOutput(OUTPUT, LIMIT, RUNNING).use { pending ->
             pending.stream.write(CONTENT)
             assertThat(outputs.list()).asList().containsExactly(".${OUTPUT.name}${Workspace.PART}")
             pending.commit()
@@ -110,7 +110,7 @@ class WorkspaceTest {
         directory.mkdirs()
         val workspace = workspaces.resolve(ref)
 
-        workspace.newOutput(OUTPUT, LIMIT).use { pending -> pending.stream.write(CONTENT) }
+        workspace.newOutput(OUTPUT, LIMIT, RUNNING).use { pending -> pending.stream.write(CONTENT) }
 
         assertThat(outputs.list()).isEmpty()
     }
@@ -124,7 +124,7 @@ class WorkspaceTest {
         directory.mkdirs()
         val workspace = workspaces.resolve(ref)
 
-        workspace.newOutput(OUTPUT, CONTENT.size - 1L).use { pending ->
+        workspace.newOutput(OUTPUT, CONTENT.size - 1L, RUNNING).use { pending ->
             assertThrows<OutputOverrunException> { pending.stream.write(CONTENT) }
         }
 
@@ -136,12 +136,33 @@ class WorkspaceTest {
         directory.mkdirs()
         val workspace = workspaces.resolve(ref)
 
-        workspace.newOutput(OUTPUT, CONTENT.size.toLong()).use { pending ->
+        workspace.newOutput(OUTPUT, CONTENT.size.toLong(), RUNNING).use { pending ->
             pending.stream.write(CONTENT)
             pending.commit()
         }
 
         assertThat(File(outputs, OUTPUT.name).readBytes()).isEqualTo(CONTENT)
+    }
+
+    /**
+     * La sortie s'annule avant chaque écriture (§3, D-061) : une réécriture complète n'a plus rien à lire de l'entrée,
+     * et ne s'annulerait pas sans elle. L'annulation passe avant le compte : une écriture qui dépasserait la place de
+     * la sortie lève l'annulation, sans rien écrire ; puis la sortie ne laisse rien.
+     */
+    @Test
+    fun `an output checks for cancellation before each write and its count`() {
+        directory.mkdirs()
+        val workspace = workspaces.resolve(ref)
+        var checks = 0
+
+        workspace.newOutput(OUTPUT, CONTENT.size.toLong()) { if (++checks > 1) throw Cancelled() }.use { pending ->
+            pending.stream.write(CONTENT)
+            assertThrows<Cancelled> { pending.stream.write(CONTENT) }
+            assertThrows<Cancelled> { pending.stream.write(1) }
+        }
+
+        assertThat(checks).isEqualTo(3)
+        assertThat(outputs.list()).isEmpty()
     }
 
     @Test
@@ -150,7 +171,7 @@ class WorkspaceTest {
         File(outputs, ".${OUTPUT.name}${Workspace.PART}").writeText("le début d'une sortie bien plus longue")
         val workspace = workspaces.resolve(ref)
 
-        workspace.newOutput(OUTPUT, LIMIT).use { pending ->
+        workspace.newOutput(OUTPUT, LIMIT, RUNNING).use { pending ->
             pending.stream.write(CONTENT)
             pending.commit()
         }
@@ -164,11 +185,11 @@ class WorkspaceTest {
         File(outputs, OUTPUT.name).writeText("sortie d'un essai précédent")
         val workspace = workspaces.resolve(ref)
 
-        assertThrows<IllegalStateException> { workspace.newOutput(OUTPUT, LIMIT) }
+        assertThrows<IllegalStateException> { workspace.newOutput(OUTPUT, LIMIT, RUNNING) }
         workspace.clearOutputs()
 
         assertThat(outputs.list()).isEmpty()
-        workspace.newOutput(OUTPUT, LIMIT).use { it.commit() }
+        workspace.newOutput(OUTPUT, LIMIT, RUNNING).use { it.commit() }
         assertThat(outputs.list()).asList().containsExactly(OUTPUT.name)
     }
 
@@ -179,7 +200,7 @@ class WorkspaceTest {
         assertThat(kept.exists()).isTrue()
         val workspace = workspaces.resolve(ref)
 
-        assertThrows<IOException> { workspace.newOutput(OUTPUT, LIMIT) }
+        assertThrows<IOException> { workspace.newOutput(OUTPUT, LIMIT, RUNNING) }
         workspace.clearOutputs()
 
         assertThat(outside.list()).asList().containsExactly(kept.name)
@@ -329,9 +350,15 @@ class WorkspaceTest {
         }
     }
 
+    /** L'annulation d'une tâche, telle que `write` la voit : ce que lève le point d'annulation qu'il reçoit. */
+    private class Cancelled : RuntimeException()
+
     private companion object {
         val OUTPUT = OutputFile("sortie.pdf", OutputKind.PDF)
         val CONTENT = "%PDF-1.7 neuf".toByteArray()
+
+        /** Le point d'annulation d'une tâche qui n'est pas annulée. */
+        val RUNNING: () -> Unit = {}
 
         /** Une limite que les sorties de ces tests ne touchent pas. */
         const val LIMIT = 1_024L

@@ -121,18 +121,19 @@ internal class Workspace(
     }
 
     /**
-     * La sortie [file], à écrire dans `out/` : en `.nom.part`, nommée seulement par [PendingOutput.commit], et qui ne
-     * dépasse pas [limitBytes] octets, la place faite pour elle (D-059).
+     * La sortie [file], à écrire dans `out/` : en `.nom.part`, nommée seulement par [PendingOutput.commit], qui ne
+     * dépasse pas [limitBytes] octets, la place faite pour elle (D-059), et qui appelle [checkpoint] avant chaque
+     * écriture (§3).
      *
      * @throws IllegalStateException [file] est déjà écrite : dans un `out/` vidé au début de `run`, c'est une erreur
      *   de programmation.
      * @throws IOException `out/` ne se crée pas, ou c'est un lien.
      */
-    fun newOutput(file: OutputFile, limitBytes: Long): PendingOutput {
+    fun newOutput(file: OutputFile, limitBytes: Long, checkpoint: () -> Unit): PendingOutput {
         if (!outputs.isRealDirectory() && !outputs.mkdir()) throw IOException("dossier des sorties impossible à créer")
         val target = File(outputs, file.name)
         check(!target.exists()) { "sortie déjà écrite" }
-        return PendingOutput(File(outputs, ".${file.name}$PART"), target, file, limitBytes)
+        return PendingOutput(File(outputs, ".${file.name}$PART"), target, file, limitBytes, checkpoint)
     }
 
     companion object {

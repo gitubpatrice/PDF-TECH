@@ -11,6 +11,7 @@ import com.pdftech.pdf_tech.engine.contract.Refusal
 import com.pdftech.pdf_tech.engine.contract.WorkspaceRef
 import com.pdftech.pdf_tech.engine.document.HandWrittenPdf
 import com.pdftech.pdf_tech.engine.document.Limits
+import com.pdftech.pdf_tech.engine.document.TestLimits
 import com.pdftech.pdf_tech.engine.document.ToolLimits
 import com.pdftech.pdf_tech.engine.write.AndroidDiskSpace
 import com.pdftech.pdf_tech.engine.write.Ballast
@@ -74,7 +75,7 @@ class InputCopyTest {
         val space = CountingSpace(androidSpace())
         val workspace = workspace(space)
 
-        val copying = copyOf(document, workspace, tightened(inputBytes = SMALL_BYTES - 1L))
+        val copying = copyOf(document, workspace, TestLimits.tightened(inputBytes = SMALL_BYTES - 1L))
 
         assertThat(copying).isEqualTo(tooLarge(Refusal.TooLarge(LimitKind.INPUT_BYTES, SMALL_BYTES - 1L)))
         assertThat(inputOf(workspace)).isEmpty()
@@ -87,7 +88,7 @@ class InputCopyTest {
         document.writeBytes(Random(SEED).nextBytes(SMALL_BYTES))
         val space = CountingSpace(androidSpace())
 
-        assertThat(copyOf(document, workspace(space), tightened(inputBytes = SMALL_BYTES.toLong())))
+        assertThat(copyOf(document, workspace(space), TestLimits.tightened(inputBytes = SMALL_BYTES.toLong())))
             .isInstanceOf(Copying.Copied::class.java)
         assertThat(space.reservations).isEqualTo(1)
     }
@@ -104,7 +105,7 @@ class InputCopyTest {
         val written = AtomicLong()
         val feeder = endless(write, written)
         val counted = mutableListOf<Long>()
-        val limits = tightened(inputBytes = SMALL_BYTES.toLong())
+        val limits = TestLimits.tightened(inputBytes = SMALL_BYTES.toLong())
 
         val copying = read.use { InputCopy.copy(it, workspace, limits, { done, _ -> counted += done }) {} }
 
@@ -153,7 +154,7 @@ class InputCopyTest {
         Ballast(context).use { ballast ->
             ballast.leave(document.length() / 2)
 
-            assertThat(copyOf(document, workspace, tightened(objects = 1)))
+            assertThat(copyOf(document, workspace, TestLimits.tightened(objects = 1)))
                 .isEqualTo(tooLarge(Refusal.TooLarge(LimitKind.OBJECTS, 1)))
             assertThat(copyOf(document, workspace, Limits.ROTATE)).isInstanceOf(Copying.NoRoom::class.java)
             assertThat(inputOf(workspace)).isEmpty()
@@ -225,17 +226,6 @@ class InputCopyTest {
         const val PIPE_BYTES = 64 * 1024
         const val JOIN_MILLIS = 5_000L
         const val SEED = 20_261_210
-
-        /** Les plafonds de Pivoter ([Limits.ROTATE]), sauf ceux que le test resserre. */
-        fun tightened(inputBytes: Long = Limits.ROTATE.inputBytes.ceiling, objects: Long = Limits.ROTATE.objects.ceiling) =
-            ToolLimits(
-                inputBytes = inputBytes,
-                encryptedInputBytes = minOf(inputBytes, Limits.ROTATE.encryptedInputBytes.ceiling),
-                objects = objects,
-                pages = Limits.ROTATE.pages.ceiling,
-                revisionBytes = Limits.ROTATE.revisionBytes.ceiling,
-                working = Limits.ROTATE.working,
-            )
 
         /**
          * Un PDF sain de [LARGE_BYTES] octets environ, à table classique : le catalogue, ses pages, une page, et un

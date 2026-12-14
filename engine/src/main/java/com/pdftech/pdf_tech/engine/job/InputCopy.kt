@@ -13,6 +13,7 @@ import com.pdftech.pdf_tech.engine.document.InputReadException
 import com.pdftech.pdf_tech.engine.document.Limit
 import com.pdftech.pdf_tech.engine.document.ToolLimits
 import com.pdftech.pdf_tech.engine.write.Workspace
+import java.io.Closeable
 import java.io.EOFException
 import java.io.File
 import java.io.FileDescriptor
@@ -28,8 +29,14 @@ import java.security.MessageDigest
  * La copie de l'entrée d'une étape, et son empreinte : [channel] est LE descripteur de la copie pour toute l'étape
  * (D-057). Il a servi à l'empreinte ; il sert ensuite à l'ouverture du document et au préfixe de l'ajout incrémental.
  * Rien ne rouvre la copie par son chemin entre les trois.
+ *
+ * L'étape la ferme à sa fin, quel qu'en soit le chemin : l'ouverture, qui la ferme avec le document, peut ne jamais
+ * venir (un plafond d'avant PdfBox, une annulation pendant leur lecture, D-061). Fermée deux fois, elle ne l'est
+ * qu'une.
  */
-internal class CopiedInput(val fingerprint: InputFingerprint, val channel: FileChannel)
+internal class CopiedInput(val fingerprint: InputFingerprint, val channel: FileChannel) : Closeable {
+    override fun close() = channel.close()
+}
 
 /** Ce que donne la copie de l'entrée : la copie, la place qui manque pour la faire, ou un plafond qui la refuse. */
 internal sealed interface Copying {

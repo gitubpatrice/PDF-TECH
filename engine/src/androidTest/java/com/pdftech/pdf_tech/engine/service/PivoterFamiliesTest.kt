@@ -17,7 +17,7 @@ import com.pdftech.pdf_tech.engine.contract.Outcome
 import com.pdftech.pdf_tech.engine.contract.RotatePages
 import com.pdftech.pdf_tech.engine.document.Corpus
 import com.pdftech.pdf_tech.engine.job.Phase
-import com.pdftech.pdf_tech.engine.job.StepProgress
+import com.pdftech.pdf_tech.engine.job.Stage
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
@@ -187,15 +187,6 @@ internal class PivoterFamiliesTest : FrontierHarness(EngineService::class.java) 
 
     /** Une demande faite de bout en bout, et sa sortie, s'il en reste une. */
     private class Through(val played: Played, val output: ByteArray?, val mode: String?)
-
-    /** Les deux étapes d'une tâche : leurs phases, dans leur ordre, et où chacune commence dans leur progression. */
-    private enum class Stage(val phases: List<Phase>, private val progress: StepProgress) {
-        CHECK(listOf(Phase.COPY, Phase.OPEN, Phase.MEASURE), StepProgress.ofCheck { _, _ -> }),
-        RUN(Phase.entries, StepProgress.ofRun { _, _ -> }),
-        ;
-
-        fun startOf(phase: Phase): Int = progress.startOf(phase)
-    }
 
     /** Ce qu'une tâche lancée par le binder a donné : son issue, l'heure de son annulation et celle de sa fin. */
     private class RawJob {
