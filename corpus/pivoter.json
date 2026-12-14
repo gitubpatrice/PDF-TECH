@@ -1952,6 +1952,27 @@
    "rotation": "QUARTER"
   },
   {
+   "id": "p6--signe-hybride--sans-mot-de-passe",
+   "input": "p6/signe-hybride.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "incremental",
+    "consequences": [],
+    "notices": [
+     "signed_revision_kept"
+    ],
+    "encryption": "none"
+   },
+   "pages": 2,
+   "why": null,
+   "pdfium": {
+    "input": true,
+    "output": true
+   },
+   "rotation": "HALF"
+  },
+  {
    "id": "p6--signe-xref-faux--sans-mot-de-passe",
    "input": "p6/signe-xref-faux.pdf",
    "password": null,
@@ -1970,7 +1991,7 @@
     "input": true,
     "output": true
    },
-   "rotation": "HALF"
+   "rotation": "THREE_QUARTERS"
   },
   {
    "id": "p6--ur3-seul--sans-mot-de-passe",
@@ -1991,7 +2012,7 @@
     "input": true,
     "output": true
    },
-   "rotation": "THREE_QUARTERS"
+   "rotation": "QUARTER"
   },
   {
    "id": "pas-un-pdf--sans-mot-de-passe",
@@ -2012,7 +2033,7 @@
     "input": false,
     "output": false
    },
-   "rotation": "QUARTER"
+   "rotation": "HALF"
   },
   {
    "id": "rotation-crop--sans-mot-de-passe",
@@ -2031,7 +2052,7 @@
     "input": true,
     "output": true
    },
-   "rotation": "HALF"
+   "rotation": "THREE_QUARTERS"
   },
   {
    "id": "signe-certificat--sans-mot-de-passe",
@@ -2052,7 +2073,7 @@
     "input": true,
     "output": true
    },
-   "rotation": "THREE_QUARTERS"
+   "rotation": "QUARTER"
   },
   {
    "id": "signets--sans-mot-de-passe",
@@ -2071,7 +2092,7 @@
     "input": true,
     "output": true
    },
-   "rotation": "QUARTER"
+   "rotation": "HALF"
   },
   {
    "id": "tailles-variees--sans-mot-de-passe",
@@ -2090,7 +2111,7 @@
     "input": true,
     "output": true
    },
-   "rotation": "HALF"
+   "rotation": "THREE_QUARTERS"
   },
   {
    "id": "texte-latin--sans-mot-de-passe",
@@ -2109,7 +2130,7 @@
     "input": true,
     "output": true
    },
-   "rotation": "THREE_QUARTERS"
+   "rotation": "QUARTER"
   },
   {
    "id": "tronque-40-octets--sans-mot-de-passe",
@@ -2128,7 +2149,7 @@
     "input": false,
     "output": true
    },
-   "rotation": "QUARTER"
+   "rotation": "HALF"
   },
   {
    "id": "tronque-moitie--sans-mot-de-passe",
@@ -2147,7 +2168,7 @@
     "input": false,
     "output": true
    },
-   "rotation": "HALF"
+   "rotation": "THREE_QUARTERS"
   },
   {
    "id": "vide--sans-mot-de-passe",
@@ -2168,7 +2189,7 @@
     "input": false,
     "output": false
    },
-   "rotation": "THREE_QUARTERS"
+   "rotation": "QUARTER"
   },
   {
    "id": "xfa-hybride--sans-mot-de-passe",
@@ -2187,7 +2208,7 @@
     "input": true,
     "output": true
    },
-   "rotation": "QUARTER"
+   "rotation": "HALF"
   }
  ]
 }

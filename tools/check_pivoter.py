@@ -819,8 +819,10 @@ def changed_keys(old, new) -> set[str]:
 
 
 def object_refs(pdf: pikepdf.Pdf) -> set[Ref]:
-    """Chaque objet que qpdf tient pour présent : sa table entière, objets rattachés à rien compris."""
-    return {obj.objgen for obj in pdf.objects if obj.objgen != (0, 0)}
+    """Chaque objet que qpdf tient pour présent : sa table entière, objets rattachés à rien compris. Un objet nul
+    (pikepdf le rend `None`) vaut un objet absent (ISO 32000-1 §7.3.10) : qpdf lit ainsi un flux de références
+    déclaré à la place d'un objet du document."""
+    return {obj.objgen for obj in pdf.objects if obj is not None and obj.objgen != (0, 0)}
 
 
 def check_added_revision(judged: Judged, announced: list[str] | None, report: Report) -> None:
@@ -845,8 +847,13 @@ def check_added_revision(judged: Judged, announced: list[str] | None, report: Re
     added = chain[0]
     twice = sorted(n for n, count in Counter(n for n, _ in added.objects).items() if count > 1)
     report.check(not twice, label, Motif.REVISION, f"objets {twice} déclarés deux fois dans la révision")
-    written = set(added.objects) - {added.itself}
+    written = set(added.objects) - added.tables
     with judged.open(judged.source) as before, judged.open(judged.output) as after:
+        # Un flux de références ne compte pas pour du contenu : la révision n'en écrit qu'un, et neuf (une table en
+        # flux, ou la seconde table d'un ajout à un fichier hybride), jamais à la place d'un objet de l'entrée.
+        reused = sorted(added.tables & object_refs(before))
+        report.check(len(added.tables) <= 1 and not reused, label, Motif.REVISION,
+                     f"flux de références de la révision : {sorted(added.tables)}, dont {reused} pris à l'entrée")
         pages = {page.obj.objgen for page in before.pages}
         others = sorted(written - pages)
         report.check(not others, label, Motif.REVISION_OBJETS, f"objets récrits qui ne sont pas des pages : {others}")
@@ -865,7 +872,7 @@ def check_added_revision(judged: Judged, announced: list[str] | None, report: Re
         hidden = sorted(ref for ref in object_refs(before) - written
                         if shallow(before.get_object(ref)) != shallow(after.get_object(ref)))
         report.check(not hidden, label, Motif.REVISION_OBJETS, f"objets changés hors de la révision lue : {hidden}")
-        unseen = sorted(object_refs(after) - {added.itself} - object_refs(before) - written)
+        unseen = sorted(object_refs(after) - added.tables - object_refs(before) - written)
         report.check(not unseen, label, Motif.REVISION_OBJETS, f"objets neufs hors de la révision lue : {unseen}")
         for key in ("/Root", "/Info", "/Encrypt"):
             report.check(ref_of(before.trailer.get(key)) == ref_of(after.trailer.get(key)), label, Motif.REVISION,

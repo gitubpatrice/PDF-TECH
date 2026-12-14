@@ -2,7 +2,9 @@
 
 Produit le 2026-12-08 par `tools/make_corpus.py` puis `tools/make_corpus_p6.py`, recopiés du prototype
 `pdf_tech_kotlin_proto` (commits `70f5219` et `6450d40`), puis `tools/make_corpus_limites.py` (les fichiers aux
-limites, écrits pour la relecture adverse de l'étape 2.2 du socle). Environnement : `tools/requirements-corpus.txt`
+limites, écrits pour la relecture adverse de l'étape 2.2 du socle) ; `p6/` et `limites/` régénérés le 2026-12-14
+pour le fichier hybride signé de D-061 (faits et cas des autres fichiers inchangés, recoupés avant et après).
+Environnement : `tools/requirements-corpus.txt`
 (pikepdf 10.18.3 / qpdf 12.4.2, reportlab 5.1.3, pyHanko 0.38.2, Pillow 13.0.0, fontTools 4.68.0, Python 3.14.6) ;
 Edge headless 143 (`Edg/143.0.0.0`, `Skia/PDF m143`). Liste, tailles, empreintes SHA-256, pages et objet de chaque
 fichier : `MANIFEST.tsv`, `p6/MANIFEST.tsv` et `limites/MANIFEST.tsv` ; ce que les tests attendent de chacun :
@@ -151,17 +153,21 @@ l'ouvre avec ses deux mots de passe.
 
 ## Corpus de P6 (`p6/`) : enregistrer sans rien casser
 
-21 fichiers produits (`p6/MANIFEST.tsv`). Les 13 repris du prototype : signature d'approbation, certifications
+23 fichiers produits (`p6/MANIFEST.tsv`). Les 13 repris du prototype : signature d'approbation, certifications
 DocMDP P = 1, 2 et 3, deux signatures, champ verrouillé par FieldMDP, signé puis chiffré, signé sur flux d'objets,
 signé puis révision au `startxref` faux, champ signature vide, droits d'usage `/UR3` seuls, historique à sentinelles,
 chiffré au `startxref` faux. Les 8 de D-056 : certifié sans champ signé dans `/Fields` (`certifie-hors-formulaire`),
 « ajouts seulement » sans signature (`ajouts-seulement`), signatures d'approbation qui verrouillent le document à
 P = 1 et 2 (`approbation-verrouillee-p1`, `-p2`), signé avec droits d'usage (`signe-droits-usage`), chiffré en R4
 AES sans droit d'annoter ni de remplir puis certifié P = 1 (`certifie-chiffre`), le même au `startxref` faux
-(`certifie-chiffre-xref-faux`), chiffré R6 au `startxref` faux (`chiffre-aes256-xref-faux`). 13 fichiers repris du
-corpus de base.
+(`certifie-chiffre-xref-faux`), chiffré R6 au `startxref` faux (`chiffre-aes256-xref-faux`). Celui de D-057 : un
+R4 dont le mot de passe utilisateur porte deux tabulations, au `startxref` faux (`chiffre-tabulations-xref-faux`).
+Celui de D-061 (E2) : une table hybride écrite octet pour octet par le script, comme Word (une table classique dont
+`/XRefStm` désigne une table en flux, seule à déclarer les objets d'un flux d'objets), puis signée
+(`signe-hybride`) ; ni qpdf ni pyHanko n'écrivent ce format, et un ajout du moteur y écrit deux tables. 13 fichiers
+repris du corpus de base.
 
-`p6/plan.json` : 104 cas (fichier, ouverture, mot de passe, genres de la modification, champ écrit, verdict que la
+`p6/plan.json` : 108 cas (fichier, ouverture, mot de passe, genres de la modification, champ écrit, verdict que la
 règle de D-049 et D-056 exige : tous les motifs d'un refus dans leur ordre, ou le mode, les conséquences, les avis et
 le chiffrement d'un enregistrement permis), la fusion des signets et les sentinelles. Les 30 cas de D-056 couvrent
 les refus à plusieurs motifs (jusqu'à trois), les modifications à plusieurs genres, le verrou des signatures

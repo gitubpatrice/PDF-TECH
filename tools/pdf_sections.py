@@ -4,7 +4,7 @@ objets que chaque section déclare. Pour le juge de Pivoter (tools/check_pivoter
 dans le document.
 
 Repris du prototype (`pdf_tech_kotlin_proto/tools/check_p6.py`, « Révisions, lues dans les octets », P6), sans
-changement de règle.
+changement de règle ; s'y ajoute la table hybride (`/XRefStm`), que le corpus du prototype n'avait pas (D-061, E2).
 """
 from __future__ import annotations
 
@@ -22,7 +22,8 @@ class Section:
     offset: int
     prev: int | None
     objects: list[tuple[int, int]]  # (numéro, génération) des objets en usage qu'elle déclare, doublons compris
-    itself: tuple[int, int] | None = None  # le flux qui porte une table en flux : de la structure, pas du contenu
+    # Les flux de références qui la portent ou qu'elle déclare : de la structure, pas du contenu.
+    tables: frozenset[tuple[int, int]] = frozenset()
 
 
 STARTXREF = re.compile(rb"startxref\s+(\d+)")
@@ -31,6 +32,7 @@ SUBSECTION = re.compile(rb"\s*(\d+)\s+(\d+)\s*?[\r\n]")
 TABLE_ENTRY = re.compile(rb"\s*(\d{10})\s+(\d{5})\s+([nf])")
 TRAILER = re.compile(rb"\s*trailer\b")
 PREV = re.compile(rb"/Prev\s+(\d+)\b(?!\s+\d+\s+R)")
+XREF_STM = re.compile(rb"/XRefStm\s+(\d+)\b(?!\s+\d+\s+R)")
 DIRECT_LENGTH = re.compile(rb"/Length\s+(\d+)\b(?!\s+\d+\s+R)")
 TABLE_KEYWORD = re.compile(rb"(?<![A-Za-z])xref\s")  # le mot-clé d'une table, pas la fin de « startxref »
 MAX_SECTIONS = 1000
@@ -82,7 +84,10 @@ def read_section(data: bytes, offset: int) -> Section:
 
 
 def read_table(data: bytes, offset: int) -> Section:
-    position, objects = offset + 4, []
+    """Une table classique ; hybride (ISO 32000-1 §7.5.8.4), elle déclare aussi les objets de la table en flux que
+    désigne son `/XRefStm`. Un flux de références qu'elle déclare est de la structure : PdfBox en écrit un dans chaque
+    ajout à un fichier hybride, que la table déclare sans que `/XRefStm` le désigne (D-061, E2)."""
+    position, objects, tables = offset + 4, [], set()
     while not TRAILER.match(data, position):
         sub = SUBSECTION.match(data, position)
         if sub is None:
@@ -96,9 +101,30 @@ def read_table(data: bytes, offset: int) -> Section:
             position = entry.end()
             if entry.group(3) == b"n":
                 objects.append((number, int(entry.group(2))))
+                if is_xref_stream(data, int(entry.group(1))):
+                    tables.add(objects[-1])
     trailer = data[position:data.find(b"startxref", position)]
     prev = PREV.search(trailer)
-    return Section(offset, int(prev.group(1)) if prev else None, objects)
+    hybrid = XREF_STM.search(trailer)
+    if hybrid:
+        stream_offset = int(hybrid.group(1))
+        header = OBJECT_HEADER.match(data, stream_offset)
+        if header is None:
+            raise StructureError(f"/XRefStm désigne l'octet {stream_offset}, où ne commence aucun objet")
+        stream = read_stream(data, stream_offset, header)
+        objects += stream.objects
+        tables |= stream.tables
+    return Section(offset, int(prev.group(1)) if prev else None, objects, frozenset(tables))
+
+
+def is_xref_stream(data: bytes, offset: int) -> bool:
+    """L'objet qui commence à [offset] est un flux `/Type /XRef`."""
+    header = OBJECT_HEADER.match(data, offset)
+    if header is None:
+        return False
+    end = data.find(b"endobj", header.end())
+    start = data.find(b"stream", header.end(), end if end != -1 else len(data))
+    return start != -1 and re.search(rb"/Type\s*/XRef\b", data[header.end():start]) is not None
 
 
 def read_stream(data: bytes, offset: int, header: re.Match) -> Section:
@@ -131,7 +157,7 @@ def read_stream(data: bytes, offset: int, header: re.Match) -> Section:
         if kind in (1, 2):
             objects.append((number, generation))
     prev = PREV.search(head)
-    return Section(offset, int(prev.group(1)) if prev else None, objects, (int(header[1]), int(header[2])))
+    return Section(offset, int(prev.group(1)) if prev else None, objects, frozenset({(int(header[1]), int(header[2]))}))
 
 
 def png_unpredict(raw: bytes, columns: int) -> list[bytes]:

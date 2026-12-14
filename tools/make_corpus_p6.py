@@ -16,7 +16,8 @@ Usage :
 Le premier dossier est le corpus de base (tools/make_corpus.py), dont des fichiers sont repris tels quels ; le
 second, neuf, reçoit ce que ce script produit. Règle du corpus : aucun fichier n'est produit par PdfBox. Producteurs :
 reportlab (la base), pikepdf/qpdf (XMP, chiffrement, flux d'objets, droits d'usage), pyHanko (signatures et
-révisions incrémentales). Les signatures viennent d'une clé jetable, tenue en mémoire et jamais écrite ; seul le
+révisions incrémentales), ce script octet pour octet (une table hybride, que ni qpdf ni pyHanko n'écrivent ; des
+startxref faux). Les signatures viennent d'une clé jetable, tenue en mémoire et jamais écrite ; seul le
 certificat est gardé, racine de confiance du juge de P6 (tools/check_p6.py du prototype, qui entrera avec son test).
 
 plan.json fixe AVANT toute mesure, pour chaque cas (une entrée, une ouverture, un ou plusieurs genres de
@@ -31,9 +32,11 @@ from __future__ import annotations
 
 import hashlib
 import io
+import itertools
 import json
 import re
 import sys
+import zlib
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -134,6 +137,7 @@ class Facts:
     usage_rights: bool = False  # /Perms /UR3 (droits d'usage d'Adobe)
     append_only: bool = False  # /AcroForm /SigFlags « ajouts seulement » (pyHanko le lève en signant)
     broken_structure: bool = False  # le dernier startxref ne désigne pas une table de références
+    hybrid: bool = False  # une table classique dont le /XRefStm déclare des objets qu'elle n'a pas (lu par pyHanko)
     encryption: Encryption | None = None
     revisions: int = 1
     sentinels: tuple[str, ...] = ()  # chaînes des révisions antérieures, absentes de la dernière
@@ -451,6 +455,10 @@ class Corpus:
                 "AES-128 (R4) dont le mot de passe utilisateur porte deux tabulations, que refuse le SASLprep d'un "
                 "rechiffrement, et dont le startxref est faux : ouvert par le propriétaire, les deux mots de passe "
                 "sont connus et ne se garderaient pas"),
+            # Le chemin à deux tables de l'écrivain incrémental, jamais relu sur PC (D-061, E2).
+            "signe-hybride.pdf": (sign(with_hybrid_table(base), self.signing, "Signature1"),
+                                  "table hybride, comme Word (classique, et /XRefStm pour les objets d'un flux "
+                                  "d'objets), puis signé"),
         }
         for name, (data, _) in produced.items():
             (self.out / name).write_bytes(data)
@@ -489,6 +497,71 @@ def with_object_streams(source: bytes) -> bytes:
         return saved(pdf, object_stream_mode=pikepdf.ObjectStreamMode.generate)
 
 
+def with_hybrid_table(source: bytes) -> bytes:
+    """[source] écrit en fichier hybride (ISO 32000-1 §7.5.8.4), comme en écrit Word : une table classique dont le
+    trailer désigne par /XRefStm une table en flux, seule à déclarer les objets rangés dans un flux d'objets. Y vont
+    les dictionnaires de génération 0, sauf le catalogue : un lecteur qui ignore /XRefStm trouve encore la racine. Ces
+    objets sont absents de la table classique : marqués libres, qpdf les tiendrait pour effacés, et ne trouverait plus
+    l'arbre des pages (vu le 2026-12-14). Ni qpdf ni pyHanko n'écrivent ce format ; sans ce fichier, le chemin à deux
+    tables de l'écrivain incrémental du moteur n'aurait aucune entrée (D-061, E2)."""
+    with pikepdf.open(io.BytesIO(source)) as pdf:
+        objects = {obj.objgen: obj for obj in pdf.objects}
+        packed = [ref for ref, obj in objects.items()
+                  if ref[1] == 0 and ref != pdf.Root.objgen and not isinstance(obj, pikepdf.Stream)]
+        object_stream = max(number for number, _ in objects) + 1
+        xref_stream, size = object_stream + 1, object_stream + 2
+        out = bytearray(f"%PDF-{max(pdf.pdf_version, '1.5')}\n%".encode() + bytes([0xE2, 0xE3, 0xCF, 0xD3]) + b"\n")
+        entries = {0: b"0000000000 65535 f\r\n"}  # la table classique, par numéro
+
+        def emit(number: int, generation: int, body: bytes) -> int:
+            """Écrit l'objet, le déclare dans la table classique ; rend sa position."""
+            offset = len(out)
+            entries[number] = b"%010d %05d n\r\n" % (offset, generation)
+            out.extend(b"%d %d obj\n%b\nendobj\n" % (number, generation, body))
+            return offset
+
+        for ref, obj in objects.items():
+            if ref not in packed:
+                emit(*ref, body_of(obj))
+        bodies = [objects[ref].unparse(resolved=True) for ref in packed]
+        starts = itertools.accumulate((len(body) + 1 for body in bodies[:-1]), initial=0)
+        head = b" ".join(b"%d %d" % (number, start) for (number, _), start in zip(packed, starts)) + b"\n"
+        emit(object_stream, 0, stream_of(
+            pikepdf.Dictionary(Type=pikepdf.Name.ObjStm, N=len(packed), First=len(head),
+                               Filter=pikepdf.Name.FlateDecode),
+            zlib.compress(head + b"\n".join(bodies) + b"\n")))
+        rows = b"".join(b"\x02" + object_stream.to_bytes(4, "big") + index.to_bytes(2, "big")
+                        for index in range(len(packed)))
+        xref_offset = emit(xref_stream, 0, stream_of(
+            pikepdf.Dictionary(Type=pikepdf.Name.XRef, Size=size, W=[1, 4, 2],
+                               Index=[value for number, _ in packed for value in (number, 1)],
+                               Filter=pikepdf.Name.FlateDecode),
+            zlib.compress(rows)))
+        table = len(out)
+        out += b"xref\n"
+        for _, run in itertools.groupby(enumerate(sorted(entries)), lambda pair: pair[1] - pair[0]):
+            numbers = [number for _, number in run]
+            out += b"%d %d\n" % (numbers[0], len(numbers)) + b"".join(entries[number] for number in numbers)
+        trailer = pikepdf.Dictionary({key: pdf.trailer[key] for key in pdf.trailer.keys()
+                                      if key not in ("/Size", "/Prev", "/XRefStm")})
+        trailer.Size, trailer.XRefStm = size, xref_offset
+        out += b"trailer\n" + trailer.unparse() + b"\nstartxref\n%d\n%%%%EOF\n" % table
+        return bytes(out)
+
+
+def body_of(obj: pikepdf.Object) -> bytes:
+    """Ce qu'écrit un objet entre `obj` et `endobj` : un flux, ses octets tels quels et un /Length direct."""
+    if not isinstance(obj, pikepdf.Stream):
+        return obj.unparse(resolved=True)
+    return stream_of(pikepdf.Dictionary({key: value for key, value in obj.stream_dict.items() if key != "/Length"}),
+                     obj.read_raw_bytes())
+
+
+def stream_of(dictionary: pikepdf.Dictionary, data: bytes) -> bytes:
+    dictionary.Length = len(data)
+    return dictionary.unparse() + b"\nstream\n" + data + b"\nendstream"
+
+
 def fill_after_signing(writer: IncrementalPdfFileWriter) -> None:
     """Une révision non signée : le champ libre rempli après la signature (seule, une métadonnée changée n'écrit
     aucune révision : pyHanko n'écrit que des objets marqués)."""
@@ -512,7 +585,8 @@ def producer_of(name: str) -> str:
         return "reportlab + pikepdf/qpdf + script"
     if name == "chiffre-xref-faux.pdf":
         return "make_corpus.py + script"
-    return f"reportlab + pikepdf/qpdf + pyHanko {version('pyHanko')}" + (" + script" if "xref-faux" in name else "")
+    by_script = "xref-faux" in name or "hybride" in name
+    return f"reportlab + pikepdf/qpdf + pyHanko {version('pyHanko')}" + (" + script" if by_script else "")
 
 
 # --- Les faits de chaque entrée, et les cas ------------------------------------------------------------------------
@@ -553,6 +627,7 @@ FACTS = {
                                              encryption=Encryption(USER_PW, OWNER_PW, 6, ALL_RIGHTS_BUT_ASSEMBLY)),
     "p6/chiffre-tabulations-xref-faux.pdf": Facts(**BASE, broken_structure=True,
                                                   encryption=Encryption(TABS_PW, OWNER_PW, 4, ALL_RIGHTS_BUT_ASSEMBLY)),
+    "p6/signe-hybride.pdf": Facts(**SIGNED, signatures=1, revisions=2, hybrid=True),
     # Repris du corpus de base (tools/make_corpus.py) ; les chiffrés tels qu'il les déclare.
     "texte-latin.pdf": Facts(),
     "formulaire.pdf": Facts(fields=("nom",)),
@@ -627,6 +702,8 @@ def cases(sources: dict[str, Source]) -> list[Case]:
         *of("p6/chiffre-aes256-xref-faux.pdf", (Kind.ANNOTATE,), openings=("user", "owner")),
         # Deux mots de passe connus qu'un rechiffrement ne garderait pas (relecture adverse de l'étape 2.4, D-057).
         *of("p6/chiffre-tabulations-xref-faux.pdf", (Kind.ANNOTATE,), openings=("user", "owner")),
+        # Une table hybride (D-061, E2) : un ajout y écrit deux tables.
+        *of("p6/signe-hybride.pdf", (Kind.FILL, Kind.ROTATE)),
         # Plusieurs genres dans un même enregistrement.
         together("p6/certifie-p2.pdf", (Kind.ANNOTATE, Kind.FILL), "libre"),
         together("p6/certifie-p3.pdf", (Kind.ANNOTATE, Kind.FILL), "libre"),
@@ -677,6 +754,8 @@ def check_facts(path: Path, item: Source, signing: Signing) -> None:
         expect(sentinel.encode() in data, item, f"sentinelle {sentinel} absente de l'historique")
         expect(sentinel.encode() not in current, item, f"sentinelle {sentinel} dans la dernière révision")
     if not facts.broken_structure:
+        hybrid = PdfFileReader(io.BytesIO(data), strict=False).xrefs.hybrid_xrefs_present
+        expect(hybrid == facts.hybrid, item, f"table hybride : {hybrid}")
         check_signatures(data, item, signing)
 
 

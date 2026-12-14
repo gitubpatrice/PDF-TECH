@@ -1815,6 +1815,42 @@
    }
   },
   {
+   "id": "signe-hybride--fill-libre",
+   "input": "p6/signe-hybride.pdf",
+   "opening": null,
+   "password": null,
+   "kinds": [
+    "FILL"
+   ],
+   "field": "libre",
+   "expected": {
+    "mode": "incremental",
+    "consequences": [],
+    "notices": [
+     "signed_revision_kept"
+    ],
+    "encryption": "none"
+   }
+  },
+  {
+   "id": "signe-hybride--rotate",
+   "input": "p6/signe-hybride.pdf",
+   "opening": null,
+   "password": null,
+   "kinds": [
+    "ROTATE"
+   ],
+   "field": null,
+   "expected": {
+    "mode": "incremental",
+    "consequences": [],
+    "notices": [
+     "signed_revision_kept"
+    ],
+    "encryption": "none"
+   }
+  },
+  {
    "id": "certifie-p2--annotate+fill-libre",
    "input": "p6/certifie-p2.pdf",
    "opening": null,

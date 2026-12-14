@@ -39,7 +39,8 @@ import pikepdf
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # -I retire le dossier du script du chemin d'import
 import check_pivoter as judge  # noqa: E402
 from check_pivoter import Motif  # noqa: E402
-from pdf_sections import SUBSECTION, TABLE_ENTRY, TRAILER, last_startxref, sections  # noqa: E402
+from pdf_sections import (  # noqa: E402
+    OBJECT_HEADER, SUBSECTION, TABLE_ENTRY, TRAILER, is_xref_stream, last_startxref, sections)
 
 SEED = 1
 
@@ -341,9 +342,11 @@ def emitted(before: bytes, objects: dict[int, bytes], trailer: bytes) -> bytes:
 
 @dataclass(frozen=True)
 class Rewrite:
-    """Ce qu'une réémission de la dernière révision change : des objets (contenu neuf), le texte du trailer."""
+    """Ce qu'une réémission de la dernière révision change : des objets (contenu neuf), d'autres retirés, le texte du
+    trailer."""
 
     objects: dict[int, bytes] = field(default_factory=dict)
+    dropped: frozenset[int] = frozenset()
     trailer: Callable[[bytes], bytes] = lambda text: text
 
 
@@ -352,7 +355,7 @@ def reemitted(rewrite: Callable[[Spot, Revision], Rewrite] = lambda spot, revisi
     def damage(spot: Spot) -> None:
         revision = last_revision(spot.output.read_bytes())
         change = rewrite(spot, revision)
-        objects = dict(revision.objects)
+        objects = {number: chunk for number, chunk in revision.objects.items() if number not in change.dropped}
         objects.update({number: indirect(number, body) for number, body in change.objects.items()})
         spot.output.write_bytes(emitted(revision.before, objects, change.trailer(revision.trailer)))
     return damage
@@ -471,6 +474,30 @@ def prev_wrong(spot: Spot, revision: Revision) -> Rewrite:
                                                count=1))
 
 
+def table_stream(revision: Revision) -> tuple[int, bytes]:
+    """Le flux de références que déclare la révision (la seconde table d'un ajout à un fichier hybride) : son numéro,
+    son contenu entre `obj` et `endobj`."""
+    found = [number for number, chunk in revision.objects.items() if is_xref_stream(chunk, 0)]
+    if len(found) != 1:
+        raise ValueError(f"{len(found)} flux de références dans la révision")
+    chunk = revision.objects[found[0]]
+    return found[0], chunk[OBJECT_HEADER.match(chunk).end():chunk.rindex(b"endobj")].strip()
+
+
+def table_stream_again(spot: Spot, revision: Revision) -> Rewrite:
+    """Le flux de références de la révision recopié sous un numéro neuf, que /Size compte : deux dans la révision."""
+    _, body = table_stream(revision)
+    size = int(re.search(rb"/Size\s+(\d+)", revision.trailer)[1])
+    return Rewrite({size: body}, trailer=lambda text: re.sub(rb"/Size\s+\d+", b"/Size %d" % (size + 1), text, count=1))
+
+
+def table_stream_as_info(spot: Spot, revision: Revision) -> Rewrite:
+    """Le flux de références de la révision écrit sous le numéro de /Info : un objet de l'entrée remplacé par ce qui
+    passe pour de la structure."""
+    number, body = table_stream(revision)
+    return Rewrite({object_number(spot, lambda pdf: pdf.trailer.Info): body}, dropped=frozenset({number}))
+
+
 # --- Gâter autrement ----------------------------------------------------------------------------------------------
 
 
@@ -525,6 +552,7 @@ PLAIN = "texte-latin--sans-mot-de-passe"
 SIGNED = "p6--approbation--sans-mot-de-passe"
 REENCRYPTED = "chiffre-aes-128--proprietaire"
 KEPT = "chiffre-aes-256--proprietaire"
+HYBRID = "p6--signe-hybride--sans-mot-de-passe"
 
 TRIALS = (
     # Les outils, à vide
@@ -532,6 +560,7 @@ TRIALS = (
     Trial("réécrite par pikepdf, rechiffrée à l'identique", REENCRYPTED, damage=edited(unchanged)),
     Trial("révision réémise telle quelle", SIGNED, damage=reemitted()),
     Trial("révision chiffrée réémise telle quelle", KEPT, damage=reemitted()),
+    Trial("révision hybride réémise telle quelle", HYBRID, damage=reemitted()),
     # La fiche
     Trial("fiche qui porte un problème", PLAIN, (Motif.FICHE,), fiche=lambda f: f["problems"].append("sabotage")),
     Trial("fiche d'un refus", PLAIN, (Motif.ISSUE,),
@@ -607,6 +636,10 @@ TRIALS = (
     Trial("/Encrypt gardé, mais changé", KEPT, (Motif.METHODE,),
           damage=lambda spot: spot.output.write_bytes(
               with_objects(spot.output.read_bytes(), encrypt_annotated(spot, spot.output.read_bytes())))),
+    # La seconde table d'un ajout à un fichier hybride : de la structure, un seul flux, et neuf (D-061, E2)
+    Trial("deux flux de références dans la révision", HYBRID, (Motif.REVISION,), damage=reemitted(table_stream_again)),
+    Trial("flux de références sous le numéro de /Info", HYBRID, (Motif.REVISION,),
+          damage=reemitted(table_stream_as_info)),
     # Par un tube
     Trial("par le tube, une autre sortie", "tube:petit", (Motif.TUBE,), damage=tube_retitled),
     Trial("fiche du tube qui porte un problème", "tube:petit", (Motif.FICHE,),
