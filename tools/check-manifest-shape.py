@@ -40,6 +40,12 @@ What is checked
    EmojiCompatInitializer removed — it fetches the emoji font from a downloadable-fonts provider, Google Play
    services' on most phones. And `<queries>` names packages only: an `<intent>` there would let the app list
    every app that answers it.
+7. The engine's service (docs D-060, decision 9), which opens every document the user hands the app: declared
+   once, in the process `:pdf` — the colon makes it private to the app; without it, a global process that
+   another app of the same signature and sharedUserId could join —, `exported` a literal "false", no intent
+   filter. Its binder checks its caller again, by uid; this checks what lets a caller reach it. And no
+   `sharedUserId` on <manifest>: it would give other apps of the same signature this app's uid, which the
+   binder admits.
 
 Usage
 -----
@@ -89,6 +95,11 @@ REQUIRED_APPLICATION_ATTRIBUTES = {
 FILE_PROVIDER = "androidx.core.content.FileProvider"
 FILE_PROVIDER_ATTRIBUTES = {"exported": "false", "grantUriPermissions": "true"}
 FILE_PROVIDER_DECLARED = False
+
+# The engine's service, in its private process, reachable by the app's own processes only (docs D-060, decision 9).
+# Literals, compared exactly: a resource reference could hold "true", or another process name.
+ENGINE_SERVICE = "com.pdftech.pdf_tech.engine.service.EngineService"
+ENGINE_SERVICE_ATTRIBUTES = {"process": ":pdf", "exported": "false"}
 
 # Package visibility (Android 11+): the packages the app names. None at this step. Another package here is an
 # app the port can enumerate, which the privacy text must then say.
@@ -188,6 +199,22 @@ def file_provider_problems(application: ET.Element, package: str) -> list[str]:
     return problems
 
 
+def engine_service_problems(application: ET.Element) -> list[str]:
+    """The engine's service: declared once, in `:pdf`, not exported, with no intent filter."""
+    services = [e for e in application.iter("service") if e.get(A + "name") == ENGINE_SERVICE]
+    if len(services) != 1:
+        return [f"{ENGINE_SERVICE} found {len(services)} times, expected once."]
+    service = services[0]
+    problems = [
+        f"{ENGINE_SERVICE}: android:{attribute} is {service.get(A + attribute)!r}, expected {expected!r}."
+        for attribute, expected in ENGINE_SERVICE_ATTRIBUTES.items()
+        if service.get(A + attribute) != expected
+    ]
+    if service.find("intent-filter") is not None:
+        problems.append(f"{ENGINE_SERVICE} has an intent filter: an implicit intent of another app could name it.")
+    return problems
+
+
 def main(argv: list[str]) -> int:
     args = argv[1:]
     replace = "--replace" in args
@@ -240,11 +267,17 @@ def main(argv: list[str]) -> int:
             if value != expected:
                 problems.append(f"{name}: android:{attribute} is {value!r}, expected {expected!r}.")
 
+    shared_user = root.get(A + "sharedUserId")
+    if shared_user is not None:
+        problems.append(f"<manifest android:sharedUserId={shared_user!r}>: apps of the same signature would share "
+                        "this app's uid, which the engine's binder admits.")
+
     for element in root.iter("meta-data"):
         if element.get(A + "name") in FORBIDDEN_META_DATA:
             problems.append(f"meta-data {element.get(A + 'name')} in the manifest: its initializer runs at start.")
 
     problems += file_provider_problems(application, expected_package)
+    problems += engine_service_problems(application)
     for tag in COMPONENT_TAGS + ("meta-data",):
         for element in application.iter(tag):
             name = element.get(A + "name") or ""
@@ -278,7 +311,7 @@ def main(argv: list[str]) -> int:
         fail(problems)
         return 1
     print()
-    print("OK: backup off, nothing debuggable, and exactly the reviewed exported components.")
+    print("OK: backup off, nothing debuggable, exactly the reviewed exported components, the engine private to the app.")
     return 0
 
 

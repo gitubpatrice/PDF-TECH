@@ -1,3 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Le manifeste du moteur. Le service du processus `:pdf` y sera déclaré, non exporté (docs/03-ARCHITECTURE.md §3). -->
-<manifest />
+<!--
+  Le manifeste du moteur (docs/03-ARCHITECTURE.md §3, D-060 décision 9). Son service tourne dans `:pdf` : le deux-points
+  rend ce processus privé à l'appli. Non exporté, sans filtre d'intention ni permission : seuls les processus de l'appli
+  s'y lient, et son binder le vérifie encore (`callerIsThisApp`). Ni `isolatedProcess` (il lit les espaces de travail,
+  dans les fichiers de l'appli), ni `largeHeap` (un attribut d'<application>, qui vaudrait pour tous ses processus).
+  tools/check-manifest-shape.py garde cette forme dans le manifeste fusionné et dans celui de l'APK.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <service
+            android:name="com.pdftech.pdf_tech.engine.service.EngineService"
+            android:exported="false"
+            android:process=":pdf" />
+    </application>
+</manifest>

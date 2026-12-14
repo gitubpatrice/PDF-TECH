@@ -3,8 +3,9 @@
 
 Chaque garde d'une suite est retirée à son tour, dans une copie du commit courant (`git archive HEAD`) : le test qui
 la couvre doit alors échouer. Sans sabotage, chacun de ces tests doit passer (témoins). Un sabotage « NON VU » veut
-dire qu'un test vert ne prouve pas ce qu'il dit. Un test est instrumenté (joué sur l'émulateur) ou JVM (les tests
-unitaires de `:engine`), selon sa classe (TESTS).
+dire qu'un test vert ne prouve pas ce qu'il dit ; « NON JOUÉ », que le sabotage ne compile plus contre le code (ou que
+l'émulateur n'a rien rendu) : c'est le banc qui est à corriger. Un test est instrumenté (joué sur l'émulateur) ou JVM
+(les tests unitaires de `:engine`), selon sa classe (TESTS).
 
 Suites :
   - `frontiere` : la frontière avec `:pdf` (§3 ; client, service, `FrontierTest`), dont les noms de PdfBox oubliés
@@ -42,7 +43,9 @@ Suites :
     la tâche et pour l'outil, la porte qui envoie à la fin de l'intervalle ce qu'elle a retenu, et rien après l'issue
     (`ProgressGateTest`, `FrontierTest`) ; ce que comptent la copie, la relecture, les
     empreintes et l'écriture, octets d'un ajout ou objets d'une réécriture (`InputCopyTest`, `SavePlanTest`,
-    `FullWriterTest`) ; le total sur un `Done` (`FrontierTest`).
+    `FullWriterTest`) ; le total sur un `Done` (`FrontierTest`) ;
+  - `service` : le service réel de `:pdf` et son répartiteur (D-060, décision 9) : la rotation de la demande, la
+    modification que la garde juge, les plafonds du bloc de l'outil (`EngineServiceTest`, `ToolsTest`).
 
 Une garde contre une course que l'émulateur ne montre pas (le système y traite une mort avant que le client la
 voie) porte où elle a été vue échouer : le banc la nomme sans la jouer, son témoin passe ici comme les autres, et
@@ -137,6 +140,8 @@ TESTS = {
     "SaturatingTest": ("document.SaturatingTest", JVM),
     "StepProgressTest": ("job.StepProgressTest", JVM),
     "ProgressGateTest": ("service.ProgressGateTest", JVM),
+    "EngineServiceTest": ("service.EngineServiceTest", INSTRUMENTED),
+    "ToolsTest": ("service.ToolsTest", JVM),
 }
 
 
@@ -293,7 +298,7 @@ FRONTIER = [Sabotage(*entry) for entry in [
      "DocumentStageTest#aPlanCrossesWithItsTermsAndWritesOnlyTheCopyOfItsInput"),
     ("le plan exécute l'outil", "job/DocumentTask.kt",
      "                    ?: Outcome.Done(JudgedPlan(allowed.terms, copy.fingerprint))",
-     "                    ?: save(document, allowed, revision, size.outputBytes)"
+     "                    ?: save(document, allowed, revision, size, StepProgress.ofRun { _, _ -> })"
      ".let { Outcome.Done(JudgedPlan(allowed.terms, copy.fingerprint)) }",
      "DocumentStageTest#aPlanCrossesWithItsTermsAndWritesOnlyTheCopyOfItsInput"),
     ("refus de la garde ignoré", "job/DocumentTask.kt",
@@ -1556,7 +1561,7 @@ PLAFONDS = [Sabotage(*entry) for entry in [
      "CeilingsTest#aRevisionOverItsCeilingIsRefusedAloneBeforeTheRoomItNeeds"),
     ("révision non plafonnée à l'exécution", "job/DocumentTask.kt",
      "                            refusedBySize(size, scope.workspace::makeRoom)",
-     "                            refusedBySize(SaveSize.ofRewrite(size.outputBytes), scope.workspace::makeRoom)",
+     "                            refusedBySize(SaveSize.ofRewrite(size.outputBytes, size.writeUnits), scope.workspace::makeRoom)",
      "CeilingsTest#theRevisionIsMeasuredAgainAtTheRun"),
     ("révision comptée dans une réécriture", "write/SavePlan.kt",
      "SaveSize(outputBytes, revisionBytes = 0, writeUnits = objects)",
@@ -1883,7 +1888,7 @@ PROGRESSION = [Sabotage(*entry) for entry in [
     ("écriture d'un ajout comptée sur sa révision", "write/SavePlan.kt",
      "            return SaveSize(outputBytes, revisionBytes, writeUnits = outputBytes)",
      "            return SaveSize(outputBytes, revisionBytes, writeUnits = revisionBytes)",
-     "SavePlanTest#an incremental save reports its fingerprints, then the bytes it writes up to the last"),
+     "SavePlanTest#an incremental save counts its input, the revision of what the tool announces and what it adds"),
     ("objets d'une réécriture non comptés", "write/FullWriter.kt",
      "            if (bytes === COSWriter.OBJ) written(++objects)",
      "            if (bytes === COSWriter.OBJ) objects++",
@@ -1898,6 +1903,24 @@ PROGRESSION = [Sabotage(*entry) for entry in [
      "SavePlanTest#a full save reports the objects it writes, up to those its bound counted"),
 ]]
 
+# Le service réel et son répartiteur (D-060, décision 9). Le manifeste, hors des sources du banc, a le contrôle négatif
+# de sa garde (tools/check-guards-negative-control.py) ; `EngineServiceTest` regarde le processus où il tourne.
+SERVICE = [Sabotage(*entry) for entry in [
+    ("rotation de la demande figée", "service/Tools.kt",
+     "            Rotate(request.rotation),",
+     "            Rotate(com.pdftech.pdf_tech.engine.contract.Rotation.QUARTER),",
+     "eachRotationTurnsEveryPageByWhatItAsksInThePdfProcess"),
+    ("modification de Pivoter non dite à la garde", "service/Tools.kt",
+     "            Modification(setOf(ModificationKind.ROTATE)),",
+     "            Modification(emptySet()),",
+     "aDocumentWhoseRightsForbidAssemblingIsRefusedAtThePlan"),
+    ("Pivoter hors de ses plafonds", "service/Tools.kt",
+     "            Limits.ROTATE,",
+     "            com.pdftech.pdf_tech.engine.document.ToolLimits(Long.MAX_VALUE, Long.MAX_VALUE, Long.MAX_VALUE,"
+     " Long.MAX_VALUE, Long.MAX_VALUE, Limits.ROTATE.working),",
+     "ToolsTest#Pivoter is judged as a rotation and held to the ceilings of Pivoter"),
+]]
+
 SUITES = {
     "frontiere": ("FrontierTest", FRONTIER),
     "document": ("DocumentOpenerTest", DOCUMENT),
@@ -1907,6 +1930,7 @@ SUITES = {
     "pivoter": ("PdfBoxLossTest", PIVOTER),
     "plafonds": ("CeilingsTest", PLAFONDS),
     "progression": ("StepProgressTest", PROGRESSION),
+    "service": ("EngineServiceTest", SERVICE),
 }
 
 
@@ -1930,6 +1954,12 @@ class Test(NamedTuple):
 
 def run(args: list[str], cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
     return subprocess.run(args, cwd=cwd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+
+
+# Ce que dit un sabotage, selon que son test a échoué (False), passé (True) ou rien dit (None : la copie sabotée ne
+# compile pas, ou l'émulateur ne rend pas de résultat). Les deux derniers sont des défauts, mais pas du même ordre :
+# NON VU, le test ne prouve pas ce qu'il dit ; NON JOUÉ, le sabotage ne suit plus le code, et le banc est à corriger.
+VERDICTS = {False: "vu", True: "NON VU", None: "NON JOUÉ (voir ci-dessus)"}
 
 
 class Bench:
@@ -2039,11 +2069,11 @@ def main() -> int:
                 continue
             path.write_bytes(pristine.replace(sabotage.old, sabotage.new).encode("utf-8"))
             try:
-                seen = bench.judge(Test.of(sabotage.test, suite_class)) is False
+                passed = bench.judge(Test.of(sabotage.test, suite_class))
             finally:
                 path.write_bytes(pristine.encode("utf-8"))
-            print(f"{sabotage.name:42} {sabotage.test:62} {'vu' if seen else 'NON VU'}", flush=True)
-            failures += 0 if seen else 1
+            print(f"{sabotage.name:42} {sabotage.test:62} {VERDICTS[passed]}", flush=True)
+            failures += 0 if passed is False else 1
         if not bench.install():
             return 1
         for test in sorted({sabotage.test for sabotage in sabotages}):

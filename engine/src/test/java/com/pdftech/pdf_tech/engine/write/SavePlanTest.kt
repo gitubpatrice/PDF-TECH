@@ -141,7 +141,8 @@ class SavePlanTest {
     /**
      * Ce que compte R-20 pour un ajout : l'entrée, recopiée en tête, la révision que font écrire les objets que l'outil
      * annonce ([WrittenSize.ofRevision], prouvé dans `RevisionSizeTest`), et ce qu'il dit ajouter ; ces deux derniers
-     * font la révision, que lit son plafond (R-13, D-060, décision 3).
+     * font la révision, que lit son plafond (R-13, D-060, décision 3). Son écriture se compte en octets de toute la
+     * sortie, l'entrée recopiée comprise : la progression de l'écriture avance dès la recopie (D-060, décision 8).
      */
     @Test
     fun `an incremental save counts its input, the revision of what the tool announces and what it adds`() {
@@ -156,6 +157,7 @@ class SavePlanTest {
 
             assertThat(counted.revisionBytes).isEqualTo(rewritten + ROTATE_BYTES)
             assertThat(counted.outputBytes).isEqualTo(input.length() + counted.revisionBytes)
+            assertThat(counted.writeUnits).isEqualTo(counted.outputBytes)
         }
     }
 
@@ -180,25 +182,19 @@ class SavePlanTest {
 
     /**
      * En incrémental, l'enregistrement dit ses deux empreintes, puis les octets qu'il écrit, jusqu'au dernier : la
-     * progression de l'écriture va au bout de sa phase (D-060, décision 8), dans l'unité de sa borne, qui les majore.
+     * progression de l'écriture avance jusqu'à la taille de la sortie, l'unité de sa borne (D-060, décision 8).
      */
     @Test
     fun `an incremental save reports its fingerprints, then the bytes it writes up to the last`() {
-        val input = plain()
         val progress = RecordedSaveScope()
-        val counted = TestOpenings.opened(input, folder).use { document ->
-            SavePlan.measure(document, SaveMode.INCREMENTAL, input.length(), firstPageRotation(document), checkpoint = {})
-                .writeUnits
-        }
 
-        val output = saved(input, SaveMode.INCREMENTAL, progress = progress)
+        val output = saved(plain(), SaveMode.INCREMENTAL, progress = progress)
 
         assertThat(progress.steps)
             .containsExactly(RecordedSaveScope.FINGERPRINTED, RecordedSaveScope.COMPARED, RecordedSaveScope.WRITING)
             .inOrder()
         assertThat(progress.units).isInOrder()
         assertThat(progress.units.last()).isEqualTo(output.size.toLong())
-        assertThat(progress.units.last()).isAtMost(counted)
     }
 
     /** En complet, il dit les objets qu'il écrit, jusqu'à ceux que sa borne a comptés ; il n'a pas d'empreintes. */

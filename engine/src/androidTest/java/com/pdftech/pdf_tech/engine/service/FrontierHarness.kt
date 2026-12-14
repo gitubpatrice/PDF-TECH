@@ -1,6 +1,7 @@
 package com.pdftech.pdf_tech.engine.service
 
 import android.app.ActivityManager
+import android.app.Service
 import android.content.ComponentName
 import android.content.Context
 import android.os.ParcelFileDescriptor
@@ -50,11 +51,12 @@ import java.util.concurrent.atomic.AtomicInteger
  *
  * Trois classes s'en servent : [FrontierTest] (le contrat d'un processus à l'autre, l'annulation, les morts),
  * [DocumentStageTest] (les étapes d'une tâche sur un document) et [InputsTest] (les entrées de l'appli et leur copie).
+ * [EngineServiceTest] le fait sur le vrai service ([serviceClass]), dans `:pdf`, avec ses vrais outils.
  */
-internal abstract class FrontierHarness {
+internal abstract class FrontierHarness(serviceClass: Class<out Service> = ProbeService::class.java) {
     protected val context: Context = InstrumentationRegistry.getInstrumentation().targetContext
     protected val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    protected val probe = ComponentName(context, ProbeService::class.java)
+    protected val service = ComponentName(context, serviceClass)
     protected val jobs = engineJobs(GRACE_MILLIS)
     private val workspaces = CopyOnWriteArrayList<WorkspaceRef>()
 
@@ -70,7 +72,7 @@ internal abstract class FrontierHarness {
         workspaces.forEach { directoryOf(it).deleteRecursively() }
     }
 
-    protected fun engineJobs(graceMillis: Long) = EngineJobs(context, probe, Dispatchers.IO, scope, graceMillis)
+    protected fun engineJobs(graceMillis: Long) = EngineJobs(context, service, Dispatchers.IO, scope, graceMillis)
 
     /** Un espace de travail neuf pour [probe], que [tearDown] supprime. */
     protected fun workspaceOf(probe: Probe): WorkspaceRef = probe.workspaceIn(context).also(::removedAtTheEnd)

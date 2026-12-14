@@ -284,7 +284,7 @@ internal class FrontierTest : FrontierHarness() {
      */
     @Test
     fun aLinkWhoseEngineIsStoppedWaitsUntilTheSystemForgetsIt() {
-        val link = EngineConnection(context, probe)
+        val link = EngineConnection(context, service)
         try {
             runBlocking { withTimeout(TIMEOUT_MILLIS) { checkNotNull(link.ready()) } }
             val pid = checkNotNull(pidOf(PROBE))

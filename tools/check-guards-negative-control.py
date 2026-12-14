@@ -57,6 +57,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from collections.abc import Callable
 
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -77,6 +78,12 @@ GUARD_ENV = {k: v for k, v in os.environ.items() if k not in ("GITHUB_ACTIONS", 
 ISOLATED = "com.pdftech.pdf_tech.next"
 FLUTTER = "com.pdftech.pdf_tech"
 MAIN_ACTIVITY = "com.pdftech.pdf_tech.MainActivity"
+# The engine's service as its manifest declares it (docs D-060, decision 9): written here, not read from the guard, so
+# that a guard expecting something else fails its positive witness.
+ENGINE_SERVICE = "com.pdftech.pdf_tech.engine.service.EngineService"
+ENGINE_SERVICE_ELEMENT = (
+    f'        <service android:name="{ENGINE_SERVICE}" android:exported="false" android:process=":pdf" />\n'
+)
 
 
 def guard_module(path: str):
@@ -154,6 +161,7 @@ def shape_manifest(file_provider: bool) -> str:
         '            <intent-filter><action android:name="androidx.profileinstaller.action.INSTALL_PROFILE" /></intent-filter>\n'
         '        </receiver>\n'
         '        <provider android:name="androidx.startup.InitializationProvider" android:exported="false" />\n'
+        f'{ENGINE_SERVICE_ELEMENT}'
         f'{FILE_PROVIDER_ELEMENT if file_provider else ""}'
         '    </application>\n'
         '</manifest>\n'
@@ -167,6 +175,24 @@ SHAPE_DECLARED_OK = shape_manifest(True)
 
 def in_application(content: str, extra: str) -> str:
     return content.replace("    </application>", extra + "    </application>", 1)
+
+
+def in_engine_service(content: str, change: Callable[[str], str]) -> str:
+    """[content] with [change] applied to the opening tag of the engine's service alone, wherever its attributes sit
+    (the merger and apkanalyzer order them differently). Absent, nothing changes: on a real manifest, mutated()
+    refuses the case."""
+    match = re.search(r"<service\b[^>]*\b" + re.escape(ENGINE_SERVICE) + r'"[^>]*>', content)
+    if match is None:
+        return content
+    return content[:match.start()] + change(match.group(0)) + content[match.end():]
+
+
+def engine_service_exported(content: str, value: str | None) -> str:
+    """The engine's service with `android:exported` set to [value] (quoted), or without it."""
+    def change(tag: str) -> str:
+        unsaid = re.sub(r'\s*android:exported="[^"]*"', "", tag, count=1)
+        return unsaid if value is None else unsaid.replace("<service", f"<service android:exported={value}", 1)
+    return in_engine_service(content, change)
 
 
 def queries(children: str) -> str:
@@ -551,6 +577,33 @@ def shape_cases(work: str, declared_guard: str) -> list[tuple]:
                               + EMOJI_INITIALIZER + '</provider>'),
              1, "meta-data androidx.emoji2.text.EmojiCompatInitializer in the manifest"),
     ]
+    service = f"{ENGINE_SERVICE}: android:"
+    cases += [
+        case("the engine's service absent", SHAPE_OK.replace(ENGINE_SERVICE_ELEMENT, ""),
+             1, f"{ENGINE_SERVICE} found 0 times, expected once"),
+        case("the engine's service declared twice", in_application(SHAPE_OK, ENGINE_SERVICE_ELEMENT),
+             1, f"{ENGINE_SERVICE} found 2 times, expected once"),
+        case("the engine's service in the app's main process", SHAPE_OK.replace(' android:process=":pdf"', ""),
+             1, service + "process is None"),
+        case("the engine's service in another private process", SHAPE_OK.replace('":pdf"', '":other"'),
+             1, service + "process is ':other'"),
+        case("the engine's service in a global process (no colon)", SHAPE_OK.replace('":pdf"', '"pdf"'),
+             1, service + "process is 'pdf'"),
+        case("the engine's service exported", engine_service_exported(SHAPE_OK, '"true"'),
+             1, service + "exported is 'true'"),
+        case("the engine's service exported by a resource reference", engine_service_exported(SHAPE_OK, '"@bool/x"'),
+             1, service + "exported is '@bool/x'"),
+        case("the engine's service without its exported attribute (unsaid, though false by default)",
+             engine_service_exported(SHAPE_OK, None), 1, service + "exported is None"),
+        case("the engine's service with an intent filter",
+             SHAPE_OK.replace(ENGINE_SERVICE_ELEMENT, ENGINE_SERVICE_ELEMENT.replace(
+                 " />\n", '>\n            <intent-filter><action android:name="x.ENGINE" /></intent-filter>\n'
+                          '        </service>\n')),
+             1, f"{ENGINE_SERVICE} has an intent filter"),
+        case("a shared user id (other apps of the signature in the engine's uid)",
+             SHAPE_OK.replace(f'package="{ISOLATED}">', f'package="{ISOLATED}" android:sharedUserId="x.shared">'),
+             1, "<manifest android:sharedUserId='x.shared'>"),
+    ]
     if not FILE_PROVIDER_DECLARED:
         cases.append(case("a FileProvider before its phase", in_application(SHAPE_OK, FILE_PROVIDER_ELEMENT),
                           1, "FileProvider found 1 times, expected none yet"))
@@ -743,6 +796,16 @@ def real_cases(work: str, path: str, merged: bool) -> list[tuple] | None:
         (f"REAL {kind} without its per-app language list", SHAPE_CHECK, shape,
          lambda: manifest_case(work, mutated(real, re.sub(r'\s*android:localeConfig="[^"]*"', "", real, count=1))),
          1, "android:localeConfig> is None"),
+        (f"REAL {kind}, the engine's service in the app's main process", SHAPE_CHECK, shape,
+         lambda: manifest_case(work, mutated(real, in_engine_service(
+             real, lambda tag: re.sub(r'\s*android:process="[^"]*"', "", tag, count=1)))),
+         1, f"{ENGINE_SERVICE}: android:process is None"),
+        (f"REAL {kind}, the engine's service exported", SHAPE_CHECK, shape,
+         lambda: manifest_case(work, mutated(real, engine_service_exported(real, '"true"'))),
+         1, f"{ENGINE_SERVICE}: android:exported is 'true'"),
+        (f"REAL {kind} with a shared user id", SHAPE_CHECK, shape,
+         lambda: manifest_case(work, mutated(real, real.replace("<manifest", '<manifest android:sharedUserId="x.shared"', 1))),
+         1, "<manifest android:sharedUserId='x.shared'>"),
         (f"REAL {kind} + the telemetry transport's scheduler", SHAPE_CHECK, shape,
          lambda: manifest_case(work, mutated(real, real.replace("</application>", TELEMETRY_SERVICE + "    </application>", 1))),
          1, "Proprietary component in the manifest: <service> com.google.android.datatransport."),
