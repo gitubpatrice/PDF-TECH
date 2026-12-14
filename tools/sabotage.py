@@ -45,7 +45,8 @@ Suites :
     empreintes et l'écriture, octets d'un ajout ou objets d'une réécriture (`InputCopyTest`, `SavePlanTest`,
     `FullWriterTest`) ; le total sur un `Done` (`FrontierTest`) ;
   - `service` : le service réel de `:pdf` et son répartiteur (D-060, décision 9) : la rotation de la demande, la
-    modification que la garde juge, les plafonds du bloc de l'outil (`EngineServiceTest`, `ToolsTest`) ;
+    modification que la garde juge, les plafonds du bloc de l'outil (`EngineServiceTest`, `ToolsTest`) ; la bombe du
+    tas (D-061, E1, point 5) : un manque de mémoire dit pour ce qu'il est, `:pdf` arrêté par le client ;
   - `matrice` : la matrice corpus × Pivoter (D-061, E1 ; `PivoterMatrixTest`), un seul test qui doit voir chacun de
     ses jugements trompé : le mode et les termes que la garde choisit, l'ordre des refus, les dimensions des pages
     tournées, la progression totale, l'espace laissé propre et rien d'écrit hors de lui, le manque de place jamais
@@ -1926,6 +1927,7 @@ PROGRESSION = [Sabotage(*entry) for entry in [
 
 # Le service réel et son répartiteur (D-060, décision 9). Le manifeste, hors des sources du banc, a le contrôle négatif
 # de sa garde (tools/check-guards-negative-control.py) ; `EngineServiceTest` regarde le processus où il tourne.
+HEAP_BOMB = "aDocumentThatExhaustsTheHeapFailsAndTheNextTaskRunsInAFreshEngine"
 SERVICE = [Sabotage(*entry) for entry in [
     ("rotation de la demande figée", "service/Tools.kt",
      "            Rotate(request.rotation),",
@@ -1940,6 +1942,19 @@ SERVICE = [Sabotage(*entry) for entry in [
      "            com.pdftech.pdf_tech.engine.document.ToolLimits(Long.MAX_VALUE, Long.MAX_VALUE, Long.MAX_VALUE,"
      " Long.MAX_VALUE, Long.MAX_VALUE, Limits.ROTATE.working),",
      "ToolsTest#Pivoter is judged as a rotation and held to the ceilings of Pivoter"),
+    # La bombe du tas (D-061, E1, point 5) : le chemin du manque de mémoire, par PdfBox dans le vrai service.
+    ("tas épuisé pris pour un fichier mal formé", "document/DocumentOpener.kt",
+     "    } catch (expected: StackOverflowError) {\n        malformed",
+     "    } catch (expected: VirtualMachineError) {\n        malformed",
+     HEAP_BOMB),
+    ("tas épuisé dit interne", "service/ToolLane.kt",
+     "        JobEnd.Failed(Failure.OutOfMemory)",
+     "        JobEnd.Failed(Failure.Internal)",
+     HEAP_BOMB),
+    ("tas épuisé laissé vivant, par PdfBox", "client/EngineJobs.kt",
+     "                if (result.exhaustsEngine) link.kill()",
+     "                result.hashCode()",
+     HEAP_BOMB),
 ]]
 
 # Chaque sabotage d'une partie de ce que juge la matrice, un seul test : la matrice entière doit le voir.
@@ -2055,16 +2070,18 @@ COEUR = [Sabotage(*entry) for entry in [
      "            if (!committed) part.exists()",
      HEART),
     ("écriture d'une réécriture complète sans point d'annulation", "write/PendingOutput.kt",
-     "            checkpoint()\n            admit(length)",
-     "            admit(length)",
+     "            checkpoint()\n            if (length > limitBytes - written)",
+     "            if (length > limitBytes - written)",
      HEART),
     ("écriture d'une sortie sans point d'annulation", "write/PendingOutput.kt",
-     "            checkpoint()\n            admit(length)",
-     "            admit(length)",
+     "            checkpoint()\n            if (length > limitBytes - written)",
+     "            if (length > limitBytes - written)",
      "WorkspaceTest#an output checks for cancellation before each write and its count"),
     ("annulation d'une écriture après son compte", "write/PendingOutput.kt",
-     "            checkpoint()\n            admit(length)",
-     "            admit(length)\n            checkpoint()",
+     "            checkpoint()\n            if (length > limitBytes - written) throw OutputOverrunException(limitBytes)\n"
+     "            written += length",
+     "            if (length > limitBytes - written) throw OutputOverrunException(limitBytes)\n"
+     "            written += length\n            checkpoint()",
      "WorkspaceTest#an output checks for cancellation before each write and its count"),
 ]]
 

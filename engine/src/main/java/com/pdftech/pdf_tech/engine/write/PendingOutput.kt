@@ -63,18 +63,18 @@ internal class PendingOutput internal constructor(
         private var written = 0L
 
         override fun write(byte: Int) {
-            checkpoint()
             admit(1)
             out.write(byte)
         }
 
         override fun write(bytes: ByteArray, offset: Int, length: Int) {
-            checkpoint()
             admit(length)
             out.write(bytes, offset, length)
         }
 
+        /** Une écriture de [length] octets : annulée, la tâche s'arrête avant elle ; au-delà de la borne, aussi. */
         private fun admit(length: Int) {
+            checkpoint()
             if (length > limitBytes - written) throw OutputOverrunException(limitBytes)
             written += length
         }

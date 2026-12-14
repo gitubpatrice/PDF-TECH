@@ -3,16 +3,19 @@ package com.pdftech.pdf_tech.engine.service
 import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.Truth.assertWithMessage
 import com.pdftech.pdf_tech.engine.contract.DocumentRight
+import com.pdftech.pdf_tech.engine.contract.Failure
 import com.pdftech.pdf_tech.engine.contract.InputRef
 import com.pdftech.pdf_tech.engine.contract.Outcome
 import com.pdftech.pdf_tech.engine.contract.Refusal
 import com.pdftech.pdf_tech.engine.contract.RotatePages
 import com.pdftech.pdf_tech.engine.contract.Rotation
 import com.pdftech.pdf_tech.engine.document.Corpus
+import com.pdftech.pdf_tech.engine.document.heapBomb
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import org.junit.Before
 import org.junit.Test
+import java.io.File
 
 /**
  * Le vrai service, dans `:pdf` (D-060, décision 9) : le client s'y lie comme l'appli le fera, et chaque demande y trouve
@@ -54,6 +57,37 @@ internal class EngineServiceTest : FrontierHarness(EngineService::class.java) {
         assertThat(plan).isEqualTo(Outcome.Refused(listOf(Refusal.RightDenied(DocumentRight.MODIFY_ASSEMBLY))))
     }
 
+    /**
+     * Un document qui épuise le tas de `:pdf` y finit en manque de mémoire (D-060, F2 ; D-061, E1, point 5), que rien
+     * n'a jugé d'avance : ni un plafond ni un refus. Le client arrête alors `:pdf`, et la tâche suivante part dans un
+     * neuf. L'espace de la tâche ne garde que la copie de l'entrée. `FrontierTest` prouve ce chemin par la sonde ; il
+     * l'est ici par PdfBox, dans le vrai service.
+     */
+    @Test
+    fun aDocumentThatExhaustsTheHeapFailsAndTheNextTaskRunsInAFreshEngine() {
+        val rotated = opener(Corpus.file(ROTATED))
+        assertThat(outcome(RotatePages(InputRef(0), newWorkspace(), Rotation.QUARTER), rotated))
+            .isInstanceOf(Outcome.Done::class.java)
+        val pid = checkNotNull(pidOf(PDF))
+        val workspace = newWorkspace()
+        val bomb = File.createTempFile(HEAP_BOMB, ".pdf", context.cacheDir)
+        try {
+            heapBomb(HEAP_BOMB_MIB).write(bomb)
+
+            val planned = plan(RotatePages(InputRef(0), workspace, Rotation.QUARTER), opener(bomb), jobs, HEAP_BOMB_MILLIS)
+
+            assertThat(planned).isEqualTo(Outcome.Failed(Failure.OutOfMemory))
+        } finally {
+            bomb.delete()
+        }
+
+        assertThat(AppFiles.inside(directoryOf(workspace)) - LEFT_BY_A_TASK).isEmpty()
+        assertThat(outputsIn(workspace)).isEmpty()
+        assertThat(outcome(RotatePages(InputRef(0), newWorkspace(), Rotation.QUARTER), rotated))
+            .isInstanceOf(Outcome.Done::class.java)
+        assertThat(pidOf(PDF)).isNotEqualTo(pid)
+    }
+
     private fun rotationsOf(document: ByteArray): List<Int> = PDDocument.load(document).use { pdf ->
         pdf.pages.map { it.rotation }
     }
@@ -66,5 +100,22 @@ internal class EngineServiceTest : FrontierHarness(EngineService::class.java) {
         const val NO_ASSEMBLY = "chiffre-proprietaire-seul.pdf"
 
         const val FULL_TURN = 360
+
+        const val HEAP_BOMB = "bombe-du-tas"
+
+        /**
+         * 56 Mio de `[]` : environ 850 Mio de tas dans PdfBox, bien plus que le plus grand tas d'une appli de nos
+         * appareils (512 Mio, l'émulateur API 26, sans limite de croissance ; 256 sur le S9, 192 sur l'API 34). Décodés,
+         * ils restent sous la base du plafond de la mémoire de travail, 64 Mio : la bombe n'est pas refusée avant.
+         */
+        const val HEAP_BOMB_MIB = 56
+
+        /**
+         * Le délai du plan de la bombe, qui suit ce que PdfBox analyse et non la taille du fichier. Sous Android 8, ART
+         * ne lève le manque qu'après une série de ramasse-miettes complets à la limite du tas : 37 s mesurées sur
+         * l'émulateur API 26 seul, contre 8 à 24 s sur l'API 34 et 10 s sur le S9 (D-061). Plusieurs fois autant, pour
+         * trois appareils qui tournent ensemble.
+         */
+        const val HEAP_BOMB_MILLIS = 180_000L
     }
 }

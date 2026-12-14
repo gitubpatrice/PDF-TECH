@@ -53,8 +53,16 @@ import java.util.UUID
  */
 class CancelledInEachPhaseTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
-    private val workspaces =
-        Workspaces(Workspaces.rootIn(context), AndroidDiskSpace(context.getSystemService(StorageManager::class.java)))
+
+    /**
+     * Sans mémoire principale, comme les tests du ménage : chaque tampon de PdfBox est un fichier de `scratch/`, et
+     * celui qu'une tâche annulée ne fermerait pas s'y voit, encore ouvert. En mémoire, il ne se verrait pas.
+     */
+    private val workspaces = Workspaces(
+        Workspaces.rootIn(context),
+        AndroidDiskSpace(context.getSystemService(StorageManager::class.java)),
+        mainMemoryBytes = 0,
+    )
     private val created = mutableListOf<File>()
 
     @Before

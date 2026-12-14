@@ -2,6 +2,7 @@ package com.pdftech.pdf_tech.engine.document
 
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.OutputStream
 
 /**
  * Un PDF écrit octet par octet, sans PdfBox, pour les tests JVM et instrumentés (`src/sharedTest`). Les objets sont
@@ -32,9 +33,27 @@ internal class HandWrittenPdf {
         }
         var encoded = ascii("$header$body")
         repeat(flatePasses) { encoded = deflated(encoded) }
+        putObjectStream(number, objects.size, header.length, flatePasses, encoded)
+    }
+
+    /**
+     * Le flux d'objets [number], qui ne porte que l'objet [member], dont [body] écrit le corps : il est compressé au fil
+     * de l'écriture, sans être jamais tenu entier en mémoire ([heapBomb]).
+     */
+    fun putStream(number: Int, member: Int, body: (OutputStream) -> Unit): HandWrittenPdf = apply {
+        val header = "$member 0 "
+        members[member] = number to 0
+        val encoded = deflated { out ->
+            out.write(ascii(header))
+            body(out)
+        }
+        putObjectStream(number, count = 1, header.length, flatePasses = 1, encoded)
+    }
+
+    /** Le flux d'objets [number] : [count] objets, le premier à [first], et [encoded] compressé [flatePasses] fois. */
+    private fun putObjectStream(number: Int, count: Int, first: Int, flatePasses: Int, encoded: ByteArray) {
         val filters = List(flatePasses) { "/FlateDecode" }.joinToString(" ", "[", "]")
-        val dictionary = "<< /Type /ObjStm /N ${objects.size} /First ${header.length} /Filter $filters " +
-            "/Length ${encoded.size} >>"
+        val dictionary = "<< /Type /ObjStm /N $count /First $first /Filter $filters /Length ${encoded.size} >>"
         plain[number] = stream(dictionary, encoded)
     }
 
