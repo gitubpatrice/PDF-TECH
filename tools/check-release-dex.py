@@ -58,7 +58,10 @@ STDIO_REVIEWED: dict[str, tuple[int, str]] = {
         2, "Compose : avertissements « FocusRelatedWarning » à texte fixe, pour le développeur"),
     "androidx.compose.ui.platform.AndroidComposeView": (
         3, "Compose : avertissements « FocusRelatedWarning » à texte fixe, pour le développeur"),
-    "androidx.compose.ui.layout.PlaceableKt$$ExternalSyntheticLambda0": (
+    # R8 fusionne des lambdas en une classe, nommée d'après l'une d'elles : le nom suit ce qu'il fusionne. Il était
+    # `PlaceableKt$$ExternalSyntheticLambda0` avant que le moteur n'entre dans la release (D-060, décision 9) ; site
+    # relu dans le dex : `Locale.forLanguageTag`, puis « The language tag … is not well-formed » sur System.err.
+    "androidx.compose.ui.node.OwnerSnapshotObserver$$ExternalSyntheticLambda7": (
         1, "Compose (classe synthétique fusionnée par R8) : étiquette de langue du système mal formée, texte fixe"),
 }
 
@@ -170,12 +173,12 @@ def self_test() -> int:
     calls, stdio = scan(SELF_TEST_DUMP.splitlines(), SELF_TEST_MAPPING)
     seen = [call.split(" : ")[0] for call in calls]
     problems = stdio_problems(stdio)
+    in_dump = set(SELF_TEST_MAPPING.values())
     expected_problems = {
         "androidx.compose.ui.focus.FocusOwnerImpl : 1 lecture(s), 2",  # relue, mais pas au bon compte
-        "androidx.compose.ui.platform.AndroidComposeView : 0 lecture(s), 3",  # relue, absente
-        "PlaceableKt$$ExternalSyntheticLambda0 : 0 lecture(s), 1",  # relue, absente
         "com.example.Unreviewed : 1 lecture(s), 0",  # pas relue
-    }
+    } | {  # relue, absente : chaque autre classe de la liste, sans recopier ses noms, que R8 change
+        f"{cls} : 0 lecture(s), {count}" for cls, (count, _) in STDIO_REVIEWED.items() if cls not in in_dump}
     ok = seen == SELF_TEST_CALLS and len(problems) == len(expected_problems) and all(
         any(fragment in problem for problem in problems) for fragment in expected_problems)
     for line in seen + problems:
