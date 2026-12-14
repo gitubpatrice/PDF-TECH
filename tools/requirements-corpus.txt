@@ -1,5 +1,6 @@
-# Environnement des générateurs du corpus (tools/make_corpus.py, tools/make_corpus_p6.py, tools/make_corpus_limites.py)
-# et de sa garde des polices (tools/check_corpus_fonts.py, qui a aussi le sien, réduit : requirements-font-guard.txt).
+# Environnement des générateurs du corpus (tools/make_corpus.py, tools/make_corpus_p6.py, tools/make_corpus_limites.py),
+# de sa garde des polices (tools/check_corpus_fonts.py, qui a aussi le sien, réduit : requirements-font-guard.txt), et
+# du juge des sorties de Pivoter et de ses sabotages (tools/check_pivoter.py, tools/sabotage_juge_pivoter.py, D-061 E2).
 # Versions exactes relevées le 2026-12-08 dans l'environnement qui a produit corpus/ (Python 3.14.6, Windows) :
 # les racines, puis toutes leurs dépendances. Edge headless (Chromium) n'est pas un paquet Python : sa version est
 # dans corpus/README.md.
@@ -22,6 +23,8 @@ pyhanko-certvalidator==0.33.0   # chemin de confiance des signatures de p6, sans
 cryptography==51.0.1            # clés et certificats jetables
 asn1crypto==1.5.1               # certificats passés à pyHanko
 fonttools==4.68.0               # la version des polices embarquées (garde des polices)
+pypdfium2==5.15.2               # PDFium, le lecteur de PdfRenderer : rotation et rendu des sorties (juge de Pivoter)
+numpy==2.5.5                    # l'écart des rendus, pixel par pixel (juge de Pivoter)
 
 # Dépendances des racines
 aiohappyeyeballs==2.7.1
