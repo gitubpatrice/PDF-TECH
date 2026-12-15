@@ -85,7 +85,8 @@ internal object HeapNeed {
 
     /**
      * L'essai que dit la fiche d'une mesure prise sous lest. Le lest doit avoir été tenu pendant les étapes : le tas
-     * échantillonné le compte. Sinon la recherche ne mesurerait rien, et l'essai est troublé.
+     * échantillonné le compte. Sinon la recherche ne mesurerait rien, et l'essai est troublé. Un lest qui ne se prend
+     * pas, ou une mesure qui manque de mémoire hors de ses tâches, n'a pas d'étape : l'essai manque de mémoire.
      */
     fun trialOf(fiche: JSONObject): Trial {
         val outcomes = Fiche.outcomes(fiche)
@@ -93,6 +94,7 @@ internal object HeapNeed {
         val heap = Fiche.heapMax(fiche)
         return when {
             fiche.optBoolean(Fiche.BALLAST_REFUSED) -> Trial.OutOfMemory
+            fiche.optBoolean(Fiche.MEASUREMENT_OUT_OF_MEMORY) -> Trial.OutOfMemory
             heap < ballast -> Trial.Disturbed("lest non tenu : tas de $heap octets au plus, sous $ballast de lest")
             Fiche.OUT_OF_MEMORY in outcomes -> Trial.OutOfMemory
             fiche.optBoolean(Fiche.ADMITTED) -> Trial.Passed

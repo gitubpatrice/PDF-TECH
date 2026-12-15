@@ -74,20 +74,40 @@ internal class MeasureService : Service() {
     }
 }
 
-/** Une mesure : `check`, puis `run` si le plan tient, chacun sous son [MeasureScope] ; sa fiche, écrite en JSON. */
+/**
+ * Une mesure : `check`, puis `run` si le plan tient, chacun sous son [MeasureScope] ; sa fiche, écrite en JSON.
+ *
+ * Le lest ne couvre que les deux étapes (D-061, E3.3) : la fiche se construit une fois qu'il est rendu, et ce qui la
+ * remplit (le JSON, le mode de la sortie, la passe de la mémoire de travail) ne pèse pas sur l'essai.
+ */
 private class Measurement(private val context: Context, private val request: MeasureRequest) {
     private val root = Workspaces.rootIn(context)
     private val memory = MemoryProbe()
 
     /** Mesure, écrit la fiche, puis efface l'espace de travail, comme l'appli le purge. */
     fun write() {
-        val workspace = WorkspaceRef("mesure-${UUID.randomUUID()}")
-        val directory = File(root, workspace.name)
+        val ref = WorkspaceRef("mesure-${UUID.randomUUID()}")
+        val directory = File(root, ref.name)
         check(directory.mkdirs()) { "espace de travail non créé" }
         try {
+            val workspace = Workspaces(root, AndroidDiskSpace(context.getSystemService(StorageManager::class.java)))
+                .resolve(ref)
+            val routed = Tools.route(request.case.request(ref))
+            val work =
+                DocumentWork(routed.request, routed.modification, MeasuringTool(routed.tool, memory), routed.limits)
             val fiche = when (val ballast = Ballast.take(request.ballastMiB)) {
                 null -> header().put(Fiche.BALLAST_REFUSED, true)
-                else -> measure(workspace, directory).put(Fiche.BALLAST_BYTES, ballast.release())
+                else -> {
+                    // Un manque de mémoire hors des tâches, dans la tenue de la mesure, est celui de l'essai.
+                    val stages = try {
+                        stages(work, workspace)
+                    } catch (expected: OutOfMemoryError) {
+                        null
+                    }
+                    val held = ballast.release()
+                    (stages?.let { fiche(it, directory, routed.limits) } ?: header())
+                        .put(Fiche.MEASUREMENT_OUT_OF_MEMORY, stages == null).put(Fiche.BALLAST_BYTES, held)
+                }
             }
             request.fiche.parentFile?.mkdirs()
             request.fiche.writeText(fiche.toString(1))
@@ -96,30 +116,33 @@ private class Measurement(private val context: Context, private val request: Mea
         }
     }
 
-    private fun measure(ref: WorkspaceRef, directory: File): JSONObject {
-        val workspace = Workspaces(root, AndroidDiskSpace(context.getSystemService(StorageManager::class.java)))
-            .resolve(ref)
-        val routed = Tools.route(request.case.request(ref))
-        val work = DocumentWork(routed.request, routed.modification, MeasuringTool(routed.tool, memory), routed.limits)
-        val fiche = header()
+    /** Sous le lest : `check`, puis `run` si le plan tient ; rien d'autre. */
+    private fun stages(work: DocumentWork, workspace: Workspace): Stages {
         val checked = stage(Stage.CHECK, workspace) { DocumentTask(work, it).check() }
-        fiche.put(Stage.CHECK.name, checked.json)
-        when (val outcome = checked.outcome) {
+        val ran = (checked.outcome as? Outcome.Done)?.value?.let { plan ->
+            stage(Stage.RUN, workspace) {
+                DocumentTask(work, it).run(plan.terms, plan.fingerprint, plan.terms.consequences)
+            }
+        }
+        return Stages(checked, ran)
+    }
+
+    /** La fiche de [stages], le lest rendu : chaque étape, puis la sortie, son mode, l'issue jugée par l'oracle. */
+    private fun fiche(stages: Stages, directory: File, limits: ToolLimits): JSONObject {
+        val fiche = header().put(Stage.CHECK.name, stages.checked.json())
+        when (val outcome = stages.checked.outcome) {
             null -> Unit
             is Outcome.Refused -> fiche.put(Fiche.ADMITTED, request.case.admits(outcome, null, null))
             is Outcome.Failed -> fiche.put(Fiche.ADMITTED, request.case.admits(outcome, null, null))
-            is Outcome.Done -> run(outcome.value, work, workspace, directory, fiche)
+            is Outcome.Done -> stages.ran?.let { ran(it, outcome.value, directory, fiche) }
         }
         // Après les étapes : la passe de plus ne chauffe pas le JIT de la mesure.
-        return fiche.put("working", working(routed.limits))
+        return fiche.put("working", working(limits))
     }
 
     /** `run` du plan [plan], dans la fiche : l'étape, et la sortie, son mode, l'issue jugée par l'oracle. */
-    private fun run(plan: JudgedPlan, work: DocumentWork, workspace: Workspace, directory: File, fiche: JSONObject) {
-        val ran = stage(Stage.RUN, workspace) {
-            DocumentTask(work, it).run(plan.terms, plan.fingerprint, plan.terms.consequences)
-        }
-        fiche.put(Stage.RUN.name, ran.json)
+    private fun ran(ran: Staged<Outputs>, plan: JudgedPlan, directory: File, fiche: JSONObject) {
+        fiche.put(Stage.RUN.name, ran.json())
         val output = (ran.outcome as? Outcome.Done<Outputs>)?.value?.files?.single()
             ?.let { File(directory, "${Workspace.OUT}/${it.name}") }
         val mode = output?.let { PivoterOracle.modeOf(it, request.input) }
@@ -154,29 +177,54 @@ private class Measurement(private val context: Context, private val request: Mea
     }
 
     /**
-     * [task] sous un scope neuf, échantillonné : l'issue, et l'étape en JSON. Une annulation, un manque de mémoire ou
-     * une autre erreur s'y écrivent au lieu d'une issue : la fiche dit ce qui s'est passé, il n'y a pas d'issue à juger.
+     * [task] sous un scope neuf, échantillonné : l'étape telle qu'elle a tourné. L'échantillonnage s'arrête et le
+     * document de l'étape est oublié (`MemoryProbe.forget`) quoi qu'il arrive, manque de mémoire de la mesure compris.
      */
     private fun <T> stage(stage: Stage, workspace: Workspace, task: (MeasureScope) -> Outcome<T>): Staged<T> {
         val cancelAt = request.cancel?.takeIf { it.stage == stage }?.value
         val scope = MeasureScope(workspace, request.input, cancelAt, memory)
         val sampler = Sampler(scope, memory).apply { start() }
-        val outcome = runCatching { task(scope) }
-        val end = System.nanoTime()
-        sampler.finish()
-        return Staged(outcome.getOrNull(), scope.toJson(end).put(Fiche.OUTCOME, describe(outcome)))
+        try {
+            val result = runCatching { task(scope) }
+            return Staged(result, scope, System.nanoTime())
+        } finally {
+            sampler.finish()
+            memory.forget()
+        }
     }
 
-    private class Staged<T>(val outcome: Outcome<T>?, val json: JSONObject)
+    /** Les étapes d'une mesure : `check`, et `run` si son plan a tenu. */
+    private class Stages(val checked: Staged<JudgedPlan>, val ran: Staged<Outputs>?)
+
+    /**
+     * Une étape telle qu'elle a tourné, décrite en JSON par [json] une fois le lest rendu. Une annulation, un manque de
+     * mémoire ou une autre erreur s'y écrivent au lieu d'une issue : la fiche dit ce qui s'est passé, il n'y a pas
+     * d'issue à juger.
+     */
+    private class Staged<T>(private val result: Result<Outcome<T>>, private val scope: MeasureScope, private val end: Long) {
+        val outcome: Outcome<T>? get() = result.getOrNull()
+
+        fun json(): JSONObject = scope.toJson(end).put(
+            Fiche.OUTCOME,
+            result.fold(
+                onSuccess = { it.toString() },
+                onFailure = { if (it is JobCancelledException) Fiche.CANCELLED else Fiche.error(it.javaClass) },
+            ),
+        )
+    }
 
     /**
      * Le lest (D-061, E3.3, précisions de conception, point 3) : des tableaux de 1 Mio, pour qu'un tas fragmenté ne
-     * refuse pas un seul gros tableau, tenus pendant la mesure. [release] le rend après elle et avant la fiche, qui doit
-     * s'écrire même après un manque de mémoire ; cet appel le garde atteignable jusque-là.
+     * refuse pas un seul gros tableau, tenus pendant les étapes. [release] le rend après elles et avant la fiche ; cet
+     * appel le garde atteignable jusque-là.
      */
     private class Ballast private constructor(private var blocks: List<ByteArray>?) {
-        /** Rend le lest ; les octets tenus. */
-        fun release(): Long = blocks.orEmpty().sumOf { it.size.toLong() }.also { blocks = null }
+        /** Rend le lest ; les octets tenus. Sans rien allouer : il suit peut-être un manque de mémoire. */
+        fun release(): Long {
+            val held = (blocks?.size ?: 0) * BLOCK_BYTES.toLong()
+            blocks = null
+            return held
+        }
 
         companion object {
             private const val BLOCK_BYTES = 1 shl 20
@@ -193,10 +241,5 @@ private class Measurement(private val context: Context, private val request: Mea
     private companion object {
         fun starts(stage: Stage) =
             JSONArray(stage.starts().map { (phase, start) -> JSONObject().put("phase", phase.name).put("start", start) })
-
-        fun describe(outcome: Result<Outcome<*>>): String = outcome.fold(
-            onSuccess = { it.toString() },
-            onFailure = { if (it is JobCancelledException) Fiche.CANCELLED else Fiche.error(it.javaClass) },
-        )
     }
 }

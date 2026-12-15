@@ -71,6 +71,8 @@ class HeapNeedTest {
         assertThat(HeapNeed.trialOf(fiche(Fiche.OUT_OF_MEMORY))).isEqualTo(Trial.OutOfMemory)
         assertThat(HeapNeed.trialOf(JSONObject().put(Fiche.BALLAST_MIB, 64).put(Fiche.BALLAST_REFUSED, true)))
             .isEqualTo(Trial.OutOfMemory)
+        assertThat(HeapNeed.trialOf(JSONObject().put(Fiche.BALLAST_MIB, 180).put(Fiche.MEASUREMENT_OUT_OF_MEMORY, true)))
+            .isEqualTo(Trial.OutOfMemory)
         assertThat(HeapNeed.trialOf(fiche("Done", "Done").put(Fiche.ADMITTED, false)))
             .isEqualTo(Trial.Disturbed("Done puis Done"))
         assertThat(HeapNeed.trialOf(fiche("Done", Fiche.error(StackOverflowError::class.java))))

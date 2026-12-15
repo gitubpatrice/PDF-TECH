@@ -28,6 +28,15 @@ internal class MemoryProbe {
         scratch = SCRATCH_FILE.get(document.document) as ScratchFile
     }
 
+    /**
+     * Oublie le document, à la fin d'une étape : `close` ne rend pas les pages de la mémoire principale
+     * (`inMemoryStoragePages`, bytecode de PdfBox-Android 2.0.27), et une `ScratchFile` gardée ici les ferait porter à
+     * l'étape suivante, jusqu'à 32 Mio que `:pdf` n'a pas.
+     */
+    fun forget() {
+        scratch = null
+    }
+
     private companion object {
         val SCRATCH_FILE = COSDocument::class.java.getDeclaredField("scratchFile").apply { isAccessible = true }
         val PAGE_COUNT = ScratchFile::class.java.getDeclaredField("pageCount").apply { isAccessible = true }

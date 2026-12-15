@@ -49,6 +49,8 @@ DEVICE_FILE = "appareil.json"
 NEEDS_FILE = "besoins.json"
 NOT_FICHES = {DEVICE_FILE, NEEDS_FILE}
 BALLAST = "ballast_mib"
+# La mesure a manqué de mémoire hors des tâches de ses étapes : la fiche n'a pas d'étape (E3.3).
+MEASUREMENT_OUT_OF_MEMORY = "measurement_out_of_memory"
 STAGES = ("CHECK", "RUN")
 AFTER_THE_END = "après la fin"
 
@@ -168,6 +170,8 @@ def read_fiche(path: Path) -> Fiche:
     data = json.loads(path.read_text(encoding="utf-8"))
     if data.get(BALLAST, 0):
         raise FicheError(f"{path.name} : prise sous {data[BALLAST]} Mio de lest, ses durées ne valent rien")
+    if data.get(MEASUREMENT_OUT_OF_MEMORY):
+        raise FicheError(f"{path.name} : la mesure a manqué de mémoire hors de ses étapes, elle n'en a aucune")
     fiche = Fiche(
         path=path,
         case=data["case"],
@@ -485,6 +489,9 @@ def auto_test() -> int:
         refused("résumé des besoins pris pour une fiche", lambda: read_run(Path(folder)), "aucune fiche")
         (Path(folder) / "mesures--x--lest-64.json").write_text(f'{{"{BALLAST}": 64}}', encoding="utf-8")
         refused("fiche sous lest", lambda: read_run(Path(folder)), "64 Mio de lest")
+        (Path(folder) / "mesures--x--lest-64.json").write_text(
+            f'{{"{BALLAST}": 0, "{MEASUREMENT_OUT_OF_MEMORY}": true}}', encoding="utf-8")
+        refused("fiche sans étape, par manque de mémoire", lambda: read_run(Path(folder)), "hors de ses étapes")
 
     for failure in failures:
         print(f"ÉCHEC {failure}")

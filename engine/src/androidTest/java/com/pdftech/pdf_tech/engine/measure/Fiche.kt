@@ -32,6 +32,12 @@ internal object Fiche {
     /** Le lest n'a pas pu se prendre : le tas ne le laissait pas, et rien n'a été mesuré. */
     const val BALLAST_REFUSED = "ballast_refused"
 
+    /**
+     * La mesure a manqué de mémoire hors des tâches de ses étapes, dans sa propre tenue (le scope, l'échantillonneur),
+     * sous lest : ses étapes sont perdues, et la fiche n'en a aucune.
+     */
+    const val MEASUREMENT_OUT_OF_MEMORY = "measurement_out_of_memory"
+
     /** Une étape arrêtée par un manque de mémoire. */
     val OUT_OF_MEMORY = error(OutOfMemoryError::class.java)
 
