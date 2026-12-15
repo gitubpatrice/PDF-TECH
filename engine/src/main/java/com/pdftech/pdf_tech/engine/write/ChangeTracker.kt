@@ -10,7 +10,6 @@ import com.tom_roush.pdfbox.cos.COSObjectKey
 import com.tom_roush.pdfbox.cos.COSStream
 import com.tom_roush.pdfbox.cos.COSUpdateInfo
 import java.io.ByteArrayOutputStream
-import java.nio.ByteBuffer
 import java.security.MessageDigest
 import java.util.IdentityHashMap
 
@@ -118,18 +117,31 @@ internal class ChangeTracker private constructor(private val before: Map<COSObje
  */
 private class CanonicalForm(private val graph: ObjectGraph, private val checkpoint: () -> Unit) {
 
+    /** Un encodeur pour tous les objets : un document en compte des centaines de milliers. */
+    private val encoder = Encoder(DigestSink(MessageDigest.getInstance(SHA_256)), MessageDigest.getInstance(SHA_256))
+
     fun digests(): Map<COSObjectKey, ByteArray> = graph.numbered.mapValues { (_, holder) ->
         checkpoint()
-        MessageDigest.getInstance(SHA_256).also { Encoder(it).inline(holder.getObject()) }.digest()
+        encoder.digestOf(holder.getObject())
     }
 
-    private inner class Encoder(private val digest: MessageDigest) {
+    /**
+     * La forme d'un objet après l'autre, dans [digest] ; [content] empreint les octets d'un flux. Chacune se remet à
+     * zéro en rendant son empreinte. Une forme interrompue (annulée, une lecture qui échoue) arrête tout [digests].
+     */
+    private inner class Encoder(private val digest: DigestSink, private val content: MessageDigest) {
 
         /** Les objets sans numéro en cours d'écriture, et leur profondeur : un cycle s'écrit par elle. */
         private val open = IdentityHashMap<COSBase, Int>()
 
         /** Les octets de la dernière feuille, dans un tampon réutilisé : un document en compte des millions. */
         private val written = LeafBytes()
+
+        /** L'empreinte de la forme en ligne de [value], un objet numéroté. */
+        fun digestOf(value: COSBase): ByteArray {
+            inline(value)
+            return digest.digest()
+        }
 
         fun write(value: COSBase?) {
             val numbered = (value as? COSDictionary)?.let(graph::keyOf)
@@ -204,7 +216,6 @@ private class CanonicalForm(private val graph: ObjectGraph, private val checkpoi
          * [leaf] y fait entrer un nombre et des octets : la forme reste sans ambiguïté.
          */
         private fun content(stream: COSStream) {
-            val content = MessageDigest.getInstance(SHA_256)
             var count = 0L
             stream.createRawInputStream().use { input ->
                 val buffer = ByteArray(CHUNK_BYTES)
@@ -217,17 +228,63 @@ private class CanonicalForm(private val graph: ObjectGraph, private val checkpoi
                 }
             }
             integer(count)
-            digest.update(content.digest())
+            val digested = content.digest()
+            digest.bytes(digested, 0, digested.size)
         }
 
-        private fun tag(value: Int) = digest.update(value.toByte())
+        private fun tag(value: Int) = digest.byte(value)
 
-        private fun integer(value: Long) = digest.update(ByteBuffer.allocate(Long.SIZE_BYTES).putLong(value).array())
+        private fun integer(value: Long) = digest.long(value)
     }
 
     /** Un tampon qui se vide sans rendre sa mémoire, et se lit sans copie. */
     private class LeafBytes : ByteArrayOutputStream() {
-        fun digestInto(digest: MessageDigest) = digest.update(buf, 0, count)
+        fun digestInto(digest: DigestSink) = digest.bytes(buf, 0, count)
+    }
+
+    /**
+     * Ce qui entre dans une empreinte, par blocs de [BLOCK_BYTES] : le SHA-256 d'Android (Conscrypt) traverse JNI à
+     * chaque `update`, et une forme canonique en ferait des dizaines par objet, d'un octet ou de huit (mesuré sur un
+     * fichier de 127 000 objets, D-061 : la moitié d'un enregistrement incrémental). L'empreinte est celle des mêmes
+     * octets passés un à un.
+     */
+    private class DigestSink(private val digest: MessageDigest) {
+        private val block = ByteArray(BLOCK_BYTES)
+        private var count = 0
+
+        fun byte(value: Int) {
+            if (count == block.size) flush()
+            block[count++] = value.toByte()
+        }
+
+        /** [value] sur huit octets, de poids fort d'abord. */
+        fun long(value: Long) {
+            if (block.size - count < Long.SIZE_BYTES) flush()
+            for (shift in Long.SIZE_BITS - Byte.SIZE_BITS downTo 0 step Byte.SIZE_BITS) {
+                block[count++] = (value ushr shift).toByte()
+            }
+        }
+
+        fun bytes(source: ByteArray, offset: Int, length: Int) {
+            if (length > block.size - count) flush()
+            if (length > block.size) {
+                digest.update(source, offset, length)
+            } else {
+                System.arraycopy(source, offset, block, count, length)
+                count += length
+            }
+        }
+
+        /** L'empreinte de tout ce qui est entré depuis la précédente. */
+        fun digest(): ByteArray {
+            flush()
+            return digest.digest()
+        }
+
+        private fun flush() {
+            if (count > 0) digest.update(block, 0, count)
+            count = 0
+        }
     }
 
     private companion object {
@@ -242,5 +299,8 @@ private class CanonicalForm(private val graph: ObjectGraph, private val checkpoi
 
         /** Lecture d'un flux par morceaux de 64 Kio. */
         const val CHUNK_BYTES = 64 * 1024
+
+        /** Ce que [DigestSink] passe à l'empreinte d'un coup. */
+        const val BLOCK_BYTES = 8 * 1024
     }
 }

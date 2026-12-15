@@ -102,15 +102,28 @@ internal class ToolLimits(
     fun admission(source: ByteSource, checkpoint: () -> Unit): Admission {
         val size = source.length
         inputBytes.refusal(size)?.let { return Admission.Refused(listOf(it)) }
-        // Un document admis a au plus le plafond d'objets d'entrées de type 1.
-        val largest = working.of(size, filed = objects.ceiling)
-        val count = ObjectCount.of(source, objects.ceiling, largest.ceiling, checkpoint)
+        val count = count(source, checkpoint)
         val encrypted = encryptedInputBytes.refusal(size)
             ?.takeIf { count.namesEncryption ?: StructureCheck.namesEncryption(source) }
-        val decoded = largest.exceeded.takeIf { count.decodesTooMuch }
+        val decoded = largestWorking(size).exceeded.takeIf { count.decodesTooMuch }
         val refusals = listOfNotNull(encrypted, objects.refusal(count.objects), decoded)
         return if (refusals.isEmpty()) Admission.Admitted(working.of(size, count.filed)) else Admission.Refused(refusals)
     }
+
+    /**
+     * Ce que la passe d'avant PdfBox compte de [source] sous ces plafonds ([ObjectCount]) : jusqu'au plafond d'objets,
+     * ses flux de références décodés au plus jusqu'au plus grand plafond de mémoire de travail qu'il pourrait avoir.
+     *
+     * @throws java.io.IOException les octets de [source] ne se lisent pas.
+     */
+    fun count(source: ByteSource, checkpoint: () -> Unit): ObjectCount =
+        ObjectCount.of(source, objects.ceiling, largestWorking(source.length).ceiling, checkpoint)
+
+    /**
+     * Le plus grand plafond de mémoire de travail d'un document de [size] octets : admis, il a au plus le plafond
+     * d'objets d'entrées de type 1.
+     */
+    private fun largestWorking(size: Long) = working.of(size, filed = objects.ceiling)
 
     /** [verdict], celui de la garde, avec le refus de [pageCount] pages au-delà de leur plafond, tout à la fois (R-11). */
     fun withPages(verdict: Verdict, pageCount: Int): Verdict {

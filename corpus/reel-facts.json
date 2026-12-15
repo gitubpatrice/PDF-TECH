@@ -1,0 +1,16 @@
+{
+ "about": "Faits de chaque PDF du corpus réel (corpus/reel.json), lus comme ceux de FACTS.json par tools/fetch_corpus_reel.py sur les fichiers téléchargés et vérifiés ; clés : corpus/README.md",
+ "files": {
+  "reel/word-365-hybride.pdf": {"damaged": false, "pages": 17, "encryption": null, "signatures": 0, "certification": null, "signature_lock": null, "locks": [], "usage_rights": false, "append_only": false, "structure_sound": true},
+  "reel/word-quatre-revisions.pdf": {"damaged": false, "pages": 7, "encryption": null, "signatures": 0, "certification": null, "signature_lock": null, "locks": [], "usage_rights": false, "append_only": false, "structure_sound": true},
+  "reel/formulaire-irs-1040-2020.pdf": {"damaged": false, "pages": 2, "encryption": null, "signatures": 0, "certification": null, "signature_lock": null, "locks": [], "usage_rights": true, "append_only": true, "structure_sound": true},
+  "reel/signe-bgbl-2024-1.pdf": {"damaged": false, "pages": 5, "encryption": null, "signatures": 1, "certification": null, "signature_lock": null, "locks": [], "usage_rights": false, "append_only": true, "structure_sound": true},
+  "reel/libreoffice-7-writer.pdf": {"damaged": false, "pages": 4, "encryption": null, "signatures": 0, "certification": null, "signature_lock": null, "locks": [], "usage_rights": false, "append_only": false, "structure_sound": true},
+  "reel/latex-pdfetex.pdf": {"damaged": false, "pages": 14, "encryption": null, "signatures": 0, "certification": null, "signature_lock": null, "locks": [], "usage_rights": false, "append_only": false, "structure_sound": true},
+  "reel/latex-xdvipdfmx-flux-xref.pdf": {"damaged": false, "pages": 31, "encryption": null, "signatures": 0, "certification": null, "signature_lock": null, "locks": [], "usage_rights": false, "append_only": false, "structure_sound": true},
+  "reel/scan-jpeg-copieur.pdf": {"damaged": false, "pages": 4, "encryption": null, "signatures": 0, "certification": null, "signature_lock": null, "locks": [], "usage_rights": false, "append_only": false, "structure_sound": true},
+  "reel/iso-32000-chiffre-rc4.pdf": {"damaged": false, "pages": 756, "encryption": {"filter": "Standard", "revision": 3, "permissions": -28, "user": "", "owner": null, "user_rights": ["accessibility", "modify_annotation", "modify_assembly", "modify_form", "print_highres", "print_lowres"], "reencryptable": null}, "signatures": 0, "certification": null, "signature_lock": null, "locks": [], "usage_rights": false, "append_only": false, "structure_sound": true},
+  "reel/aes-256-droits-retires.pdf": {"damaged": false, "pages": 7, "encryption": {"filter": "Standard", "revision": 6, "permissions": -1340, "user": "", "owner": null, "user_rights": ["accessibility", "print_highres", "print_lowres"], "reencryptable": null}, "signatures": 0, "certification": null, "signature_lock": null, "locks": [], "usage_rights": false, "append_only": false, "structure_sound": true},
+  "reel/cartes-acrobat-63-mio.pdf": {"damaged": false, "pages": 49, "encryption": null, "signatures": 0, "certification": null, "signature_lock": null, "locks": [], "usage_rights": false, "append_only": false, "structure_sound": true}
+ }
+}

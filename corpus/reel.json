@@ -1,0 +1,95 @@
+{
+ "about": "Corpus réel (D-061, E2) : des PDF publics, d'autres producteurs que ceux du corpus versionné, que tools/fetch_corpus_reel.py télécharge dans corpus-reel/ (ignoré par Git, jamais dans l'APK), vérifie par leur empreinte, puis dont il écrit les faits dans corpus/reel-facts.json. Choisis le 2026-12-15 pour leur adresse stable : un dépôt Zenodo (une version n'y change plus), un commit épinglé, un journal officiel. Un fichier changé arrête le téléchargeur : son entrée se refait à la main.",
+ "files": [
+  {
+   "name": "word-365-hybride.pdf",
+   "url": "https://zenodo.org/api/records/4419062/files/ENVRI-FAIR%20D%2010-6%20Initial%20report%20on%20EPOS%20policies%20and%20governance%20for%20FAIR%20and%20EOSC.pdf/content",
+   "sha256": "26ba4f4b57133d539fca4f4a0e550071b405ca6c219d27e7b3c740157827935e",
+   "bytes": 493074,
+   "producer": "Microsoft Word pour Office 365",
+   "why": "La table hybride que Word écrit lui-même (une table complète, puis une section vide dont le dictionnaire de fin porte /Prev et /XRefStm), des flux d'objets, un document balisé. Le PDF le plus courant qu'un utilisateur fera tourner. Zenodo, CC-BY-4.0."
+  },
+  {
+   "name": "word-quatre-revisions.pdf",
+   "url": "https://zenodo.org/api/records/17033599/files/WJARR-2025-0477.pdf/content",
+   "sha256": "e91bff580a4770ade1700182b57048ff9854f1f5f19d7e94d36d4e1687c804ae",
+   "bytes": 484389,
+   "producer": "Microsoft Word LTSC",
+   "why": "Quatre %%EOF, trois dictionnaires de fin à /XRefStm, et un dernier /Prev qui ne vise aucun startxref : la chaîne des révisions telle qu'un outil réel la laisse. Zenodo."
+  },
+  {
+   "name": "formulaire-irs-1040-2020.pdf",
+   "url": "https://www.irs.gov/pub/irs-prior/f1040--2020.pdf",
+   "sha256": "b2c79abc644629ebc293b63582908132b14ca51cd34fc4ff8b7506c9a38e611d",
+   "bytes": 150184,
+   "producer": "Adobe LiveCycle Designer ES 9.0",
+   "why": "Un formulaire officiel : 128 champs AcroForm et un XFA, des droits d'usage /UR3, /SigFlags 2, du JavaScript, linéarisé, des flux de références seuls. Domaine public, archive des années passées de l'IRS (Last-Modified 2020-12-11)."
+  },
+  {
+   "name": "signe-bgbl-2024-1.pdf",
+   "url": "https://www.ris.bka.gv.at/Dokumente/BgblAuth/BGBLA_2024_I_1/BGBLA_2024_I_1.pdfsig",
+   "sha256": "4989f74bbc333475b9723b3aa75bdeaeae4e2104fe6a0e9b9f6d4b70d74bd37e",
+   "bytes": 378699,
+   "producer": "3-Heights PDF/A Converter 6.14, signé par la Chancellerie fédérale autrichienne",
+   "why": "Une vraie signature (ETSI.CAdES.detached) ajoutée par une révision, intacte, sans DocMDP : Pivoter doit garder la révision signée. Édition authentique du Journal officiel autrichien ; les lois n'y sont pas protégées (§ 7 UrhG)."
+  },
+  {
+   "name": "libreoffice-7-writer.pdf",
+   "url": "https://zenodo.org/api/records/4748517/files/9%20Tosic-PSSOH-2020.pdf/content",
+   "sha256": "d2e8a6002e80711a9d660c2105fc95cf6aa081c525a26f86df306d9164a8e961",
+   "bytes": 1334288,
+   "producer": "LibreOffice 7.0 (Writer)",
+   "why": "La table classique et le balisage de LibreOffice. Zenodo."
+  },
+  {
+   "name": "latex-pdfetex.pdf",
+   "url": "https://raw.githubusercontent.com/mozilla/pdf.js/9c6a8476a30115733b887ae7b4ba5b7d0bdd6f40/test/pdfs/tracemonkey.pdf",
+   "sha256": "3662ff519e485810520552bf301d8c3b2b917fd2f83303f4965d7abed367e113",
+   "bytes": 1016315,
+   "producer": "pdfeTeX 1.21a",
+   "why": "Un article LaTeX en PDF 1.4, table classique sans flux d'objets : le fichier d'essai de pdf.js, à un commit épinglé."
+  },
+  {
+   "name": "latex-xdvipdfmx-flux-xref.pdf",
+   "url": "https://zenodo.org/api/records/23944820/files/Filsecker_Lieval-The_Limits_to_Adjustment-v.0.3.pdf/content",
+   "sha256": "1b5bf0337a2910784df6c4f27d514aa68a8fe347af72e68a5408351f8180d4db",
+   "bytes": 145846,
+   "producer": "xdvipdfmx 20220710 (LaTeX, par pandoc)",
+   "why": "Des flux de références seuls et trois flux d'objets, d'un autre moteur TeX. Zenodo."
+  },
+  {
+   "name": "scan-jpeg-copieur.pdf",
+   "url": "https://static.data.gouv.fr/resources/proces-verbal-du-conseil-municipal-du-09-06-2023/20230925-092015/pv-du-09-06-2023.pdf",
+   "sha256": "c54b4d03bd4fb6fb09886387671ef7dd2eeb8a19438373d343ad4e05e852f6c4",
+   "bytes": 3028134,
+   "producer": "SECnvtToPDF (copieur TOSHIBA e-STUDIO5516AC)",
+   "why": "Un scan : des pages faites d'une image JPEG chacune, sans police ni texte, comme un copieur les écrit. Procès-verbal public d'un conseil municipal, publié sur data.gouv.fr (date de dépôt dans l'adresse)."
+  },
+  {
+   "name": "iso-32000-chiffre-rc4.pdf",
+   "url": "https://raw.githubusercontent.com/adobe/dc-acrobat-sdk-docs/304d6fd400d76dd01f41779ddbdb83a482cced27/docs/pdfstandards/PDF32000_2008.pdf",
+   "sha256": "9de0ca9e8570d6209e8bd48a355be8eb6ec376acfc3fc3ae97cd8730351417ff",
+   "bytes": 22491828,
+   "producer": "Acrobat Distiller 8.1.0 (FrameMaker 8.0)",
+   "why": "Un gros document balisé de 756 pages, chiffré en RC4 40 bits (R3) au mot de passe utilisateur vide, l'assemblage permis : le rechiffrement d'un vrai fichier. La norme ISO 32000-1 publiée par Adobe, à un commit épinglé.",
+   "user": ""
+  },
+  {
+   "name": "aes-256-droits-retires.pdf",
+   "url": "https://zenodo.org/api/records/14887283/files/D5.1_U4S_Report-on-evaluation-workshop_version1.0.pdf/content",
+   "sha256": "2a1f5d288da0f6ead3d4f181196d7c82c4cfd75c45914b2bdfd8a831023e64ef",
+   "bytes": 364840,
+   "producer": "Adobe PDFMaker 24 pour Word",
+   "why": "Chiffré en AES-256 (R6) au mot de passe utilisateur vide, l'assemblage et la modification interdits : ce que Pivoter doit refuser sans le mot de passe propriétaire. Linéarisé, flux de références. Zenodo, CC-BY-4.0.",
+   "user": ""
+  },
+  {
+   "name": "cartes-acrobat-63-mio.pdf",
+   "url": "https://zenodo.org/api/records/18191390/files/Index%20of%2063%20or%2050%20k%20scale%20maps%20of%20Survey%20of%20India%2012-2025.pdf/content",
+   "sha256": "d531f27944d82611cfeee371fcb7978253157b045364a601688a2642bb054bf4",
+   "bytes": 62908925,
+   "producer": "Adobe Acrobat 10.1.16 (module de conversion d'images)",
+   "why": "Le gros fichier réel (60 Mio) : 49 pages de cartes, une image JPEG chacune, linéarisé (qpdf n'y voit que des avertissements des tables d'indices), flux de références, balisé. Ce que la mémoire et le temps du moteur tiennent sur un téléphone. Zenodo, CC-BY-4.0 (empreinte MD5 publiée par Zenodo, recoupée)."
+  }
+ ]
+}

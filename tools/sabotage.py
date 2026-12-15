@@ -956,6 +956,19 @@ ECRITURE = [Sabotage(*entry) for entry in [
      "        checkpoint()" + NL,
      "    fun digests(): Map<COSObjectKey, ByteArray> = graph.numbered.mapValues { (_, holder) ->" + NL,
      "ChangeTrackerTest"),
+    # L'empreinte par blocs (D-061, E2 : le corpus réel l'a montrée coûteuse octet par octet).
+    ("empreinte sans son dernier bloc", "write/ChangeTracker.kt",
+     "            flush()" + NL + "            return digest.digest()",
+     "            return digest.digest()",
+     "sees a change at the end of a form longer than a block"),
+    ("feuille plus longue qu'un bloc hors de l'empreinte", "write/ChangeTracker.kt",
+     "                digest.update(source, offset, length)",
+     "                source.hashCode()",
+     "sees a change at the end of a leaf longer than a block"),
+    ("nombres écrits l'un sur l'autre dans le bloc", "write/ChangeTracker.kt",
+     "                block[count++] = (value ushr shift).toByte()",
+     "                block[count] = (value ushr shift).toByte()",
+     "a reference to another object is a change"),
     # L'enregistrement selon la garde (D-057) : SavePlan exécute le mode, et rechiffre à l'identique.
     ("droits d'usage gardés à la réécriture", "write/SavePlan.kt",
      "        if (Consequence.UsageRightsLost in terms.consequences) removeUsageRights(document)",
@@ -1810,8 +1823,8 @@ PLAFONDS = [Sabotage(*entry) for entry in [
      "                    decodesTooMuch = false",
      "LimitsTest#a cross-reference stream that decodes beyond any working ceiling is refused with the others"),
     ("borne de décodage prise au plafond du document", "document/Limits.kt",
-     "        val largest = working.of(size, filed = objects.ceiling)",
-     "        val largest = working.of(size, filed = null)",
+     "    private fun largestWorking(size: Long) = working.of(size, filed = objects.ceiling)",
+     "    private fun largestWorking(size: Long) = working.of(size, filed = null)",
      "LimitsTest#a cross-reference stream that decodes beyond any working ceiling is refused with the others"),
 ]]
 

@@ -1,6 +1,7 @@
 package com.pdftech.pdf_tech.engine.service
 
 import android.content.Context
+import com.pdftech.pdf_tech.engine.document.Corpus
 import java.io.File
 
 /**
@@ -17,8 +18,15 @@ internal class AppFiles private constructor(private val entries: Map<String, Str
     companion object {
         private const val DIRECTORY = "dossier"
 
-        /** Les dossiers de [context], sans [excluded] ni ce qu'ils contiennent : les dossiers propres au test. */
-        fun of(context: Context, excluded: Collection<File>): AppFiles {
+        /**
+         * Les dossiers de [context] hors de ceux du test (le corpus copié, le corpus réel, les exports) et de
+         * [workspace], l'espace de travail d'une tâche, que le test juge à part.
+         */
+        fun beside(context: Context, workspace: File): AppFiles =
+            of(context, listOf(Corpus.copies, Corpus.realFolder, ProofExport.root(context), workspace))
+
+        /** Les dossiers de [context], sans [excluded] ni ce qu'ils contiennent. */
+        private fun of(context: Context, excluded: Collection<File>): AppFiles {
             val roots = listOfNotNull(
                 context.filesDir,
                 context.noBackupFilesDir,

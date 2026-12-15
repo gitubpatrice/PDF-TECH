@@ -1,12 +1,14 @@
 """Écrit corpus/pivoter.json, l'oracle de la matrice corpus × Pivoter (D-061, E1) : pour chaque fichier du corpus
-(la base, p6/, limites/) et chaque ouverture qui a un sens, la rotation demandée, l'issue attendue, et ce que
-PdfRenderer peut ouvrir.
+(la base, p6/, limites/, puis le corpus réel, `reel/`) et chaque ouverture qui a un sens, la rotation demandée,
+l'issue attendue, et ce que PdfRenderer peut ouvrir.
 
 Usage :
     python -I -X utf8 tools/make_oracle_pivoter.py corpus
 
-Il ne lit que corpus/FACTS.json (les faits de chaque fichier, relus par qpdf) et n'écrit que corpus/pivoter.json :
-régénérer le corpus refait les signatures avec une clé jetable, donc d'autres octets. La règle de choix est celle de
+Il ne lit que des faits, relus par qpdf : corpus/FACTS.json, et corpus/reel-facts.json, qu'écrit
+tools/fetch_corpus_reel.py (D-061, E2) ; il n'écrit que corpus/pivoter.json. Régénérer le corpus refait les
+signatures avec une clé jetable, donc d'autres octets. Un fichier réel chiffré ne s'essaie qu'en utilisateur : son
+propriétaire n'est pas connu. La règle de choix est celle de
 tools/make_corpus_p6.py (`expected`, D-049, D-056), écrite une seule fois et reprise ici ; ce script y ajoute ce
 qui la précède :
 - l'ouverture, comme PdfBox la fait : le mot de passe donné (aucun vaut le mot de passe vide) ouvre en propriétaire
@@ -30,6 +32,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # -I retire le dossier du script du chemin d'import
+from fetch_corpus_reel import FACTS as REAL_FACTS  # noqa: E402
+from fetch_corpus_reel import MANIFEST as REAL_MANIFEST  # noqa: E402
+from fetch_corpus_reel import PREFIX as REAL_PREFIX  # noqa: E402
 from make_corpus import RIGHTS  # noqa: E402
 from make_corpus_p6 import Case, Encryption, Facts, Kind, Source, expected  # noqa: E402
 
@@ -94,7 +99,8 @@ DAMAGED_ENCRYPTED = {
         "lisible."),
 }
 
-# Un cas par famille : la matrice les annule à chaque phase, et les fait passer par un tube.
+# Un cas par famille : la matrice les annule à chaque phase, et les fait passer par un tube. Celle du corpus réel est
+# le fichier qu'un utilisateur fera le plus tourner, de taille moyenne : un Word à table hybride.
 FAMILIES = {
     "petit": "texte-latin.pdf",
     "gros": "long-250p.pdf",
@@ -102,6 +108,7 @@ FAMILIES = {
     "signe": "p6/approbation.pdf",
     "incremental": "p6/ajouts-seulement.pdf",
     "complet": "tailles-variees.pdf",
+    "reel": REAL_PREFIX + "word-365-hybride.pdf",
 }
 
 
@@ -117,8 +124,8 @@ class Opening:
 def openings(encryption: dict) -> list[Opening]:
     """Chaque ouverture qui a un sens pour un chiffré standard : aucun mot de passe, celui de l'utilisateur, celui du
     propriétaire ; deux qui ouvrent de même par le même mot de passe n'en font qu'une."""
-    user, owner = encryption["user"], encryption["owner"]
-    tried = [None] + [p for p in dict.fromkeys((user, owner)) if p != ""]
+    user, owner = encryption["user"], encryption["owner"]  # le propriétaire d'un fichier réel n'est pas connu (None)
+    tried = [None] + [p for p in dict.fromkeys((user, owner)) if p not in ("", None)]
     return [opening(password, user, owner) for password in tried]
 
 
@@ -191,8 +198,10 @@ def case(name: str, password: str | None, opened_as: str | None, outcome: dict, 
             "pdfium": {"input": pdfium_opens_input, "output": output}}
 
 
-def oracle(facts: dict[str, dict]) -> dict:
-    cases = [c for name in sorted(facts) for c in cases_of(name, facts[name])]
+def oracle(facts: dict[str, dict], real: dict[str, dict]) -> dict:
+    """Les cas du corpus versionné, puis ceux du corpus réel : ajouter un fichier réel ne change aucune rotation du
+    premier."""
+    cases = [c for group in (facts, real) for name in sorted(group) for c in cases_of(name, group[name])]
     for index, c in enumerate(cases):
         c["rotation"] = ROTATIONS[index % len(ROTATIONS)]
     ids = [c["id"] for c in cases]
@@ -203,8 +212,8 @@ def oracle(facts: dict[str, dict]) -> dict:
         if seen != set(ROTATIONS):
             raise SystemExit(f"le mode {mode} ne voit pas chaque rotation : {sorted(seen)}")
     return {"about": ("Oracle de la matrice corpus × Pivoter (D-061, E1), écrit par tools/make_oracle_pivoter.py "
-                      "depuis FACTS.json : une issue par cas ; celle d'un fichier abîmé, écrite à la main, avec sa "
-                      "raison."),
+                      "depuis FACTS.json et reel-facts.json (le corpus réel, entrées « reel/… », D-061, E2) : une "
+                      "issue par cas ; celle d'un fichier abîmé, écrite à la main, avec sa raison."),
             "families": {family: family_case(cases, choice) for family, choice in FAMILIES.items()},
             "cases": cases}
 
@@ -220,11 +229,15 @@ def family_case(cases: list[dict], choice: str | tuple[str, str]) -> str:
 def main() -> int:
     root = Path(sys.argv[1])
     facts = json.loads((root / "FACTS.json").read_text(encoding="utf-8"))["files"]
-    result = oracle(facts)
+    real = json.loads((root / REAL_FACTS).read_text(encoding="utf-8"))["files"]
+    listed = {REAL_PREFIX + entry["name"] for entry in json.loads((root / REAL_MANIFEST).read_text("utf-8"))["files"]}
+    if set(real) != listed:
+        raise SystemExit(f"{REAL_FACTS} ne suit pas {REAL_MANIFEST} : relancer tools/fetch_corpus_reel.py")
+    result = oracle(facts, real)
     # LF partout, comme le veut .gitattributes (sous Windows, write_text écrirait CRLF).
     (root / "pivoter.json").write_text(json.dumps(result, ensure_ascii=False, indent=1) + "\n", encoding="utf-8",
                                        newline="\n")
-    print(f"pivoter.json : {len(result['cases'])} cas sur {len(facts)} fichiers")
+    print(f"pivoter.json : {len(result['cases'])} cas sur {len(facts)} fichiers versionnés et {len(real)} réels")
     return 0
 
 

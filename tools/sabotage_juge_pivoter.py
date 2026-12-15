@@ -11,11 +11,16 @@ Les témoins :
 Les sabotages : une vraie sortie, sa fiche ou son annonce, gâtées d'une seule chose — par pikepdf (sorties
 complètes), octet par octet dans la révision ajoutée (sorties incrémentales), ou dans les fiches. Chaque essai est jugé
 seul, dans un dossier à lui, par les fonctions du juge (`judge_case`, `judge_tube`) ; chacun des motifs attendus doit
-être dit.
+être dit. Le passage lui-même aussi : un cas en moins, un cas de l'autre part du corpus, une famille en moins
+(`check_cases`, `check_families`).
+
+Un passage du corpus réel (D-061, E2 : `matrice-reel/`, `familles-reel/`) a ses propres essais, sur des sorties de
+fichiers que personne n'a écrits pour le juge, et un de plus : l'entrée de la famille réelle qui n'est plus celle du
+manifeste. Il se passe de `--revision` : la révision ne se mesure que sur le corpus versionné.
 
 Usage :
-  python -I -X utf8 tools/sabotage_juge_pivoter.py <passage de la matrice> --revision <passage> --tubes <passage>
-      [--corpus corpus]
+  python -I -X utf8 tools/sabotage_juge_pivoter.py <passage de la matrice> [--revision <passage>] --tubes <passage>
+      [--corpus corpus] [--reel corpus-reel]
 Code de sortie : 0 si chaque témoin passe et si chaque sabotage est vu.
 
 Les assembleurs d'octets (`with_objects`, `last_body`, `with_entry`, `last_revision`, `emitted`, `reemitted`, …) sont
@@ -25,6 +30,7 @@ from __future__ import annotations
 
 import argparse
 import copy
+import dataclasses
 import json
 import re
 import shutil
@@ -646,6 +652,47 @@ TRIALS = (
           fiche=lambda f: f["problems"].append("sabotage")),
 )
 
+# Le corpus réel (D-061, E2) : le juge voit-il un écart sur des fichiers que personne n'a écrits pour lui ?
+REAL_FULL = "reel--word-365-hybride--sans-mot-de-passe"
+REAL_SIGNED = "reel--signe-bgbl-2024-1--sans-mot-de-passe"
+REAL_KEPT = "reel--iso-32000-chiffre-rc4--sans-mot-de-passe"
+REAL_REFUSED = "reel--aes-256-droits-retires--sans-mot-de-passe"
+
+REAL_TRIALS = (
+    # Les outils, à vide
+    Trial("réel : réécrite par pikepdf, rien de changé", REAL_FULL, damage=edited(unchanged)),
+    Trial("réel : révision signée réémise telle quelle", REAL_SIGNED, damage=reemitted()),
+    Trial("réel : révision chiffrée réémise telle quelle", REAL_KEPT, damage=reemitted()),
+    # La fiche et l'entrée
+    Trial("réel : fiche au mauvais mode", REAL_SIGNED, (Motif.ISSUE,), fiche=lambda f: f.update(mode="full")),
+    Trial("réel : refus de l'oracle, mais une sortie", REAL_REFUSED, (Motif.ISSUE,), damage=output_of(REAL_FULL)),
+    Trial("réel : entrée exportée qui n'est pas le fichier du manifeste", REAL_FULL, (Motif.ENTREE,),
+          damage=input_byte_flipped),
+    # Une sortie complète
+    Trial("réel : une page de moins", REAL_FULL, (Motif.PAGES,), damage=edited(last_page_dropped)),
+    Trial("réel : deuxième page tournée deux fois", REAL_FULL, (Motif.ROTATION, Motif.RENDU),
+          damage=edited(second_page_turned_again)),
+    Trial("réel : clé de plus au catalogue", REAL_FULL, (Motif.OBJETS,), damage=edited(catalog_page_mode)),
+    Trial("réel : un carré dessiné", REAL_FULL, (Motif.RENDU, Motif.OBJETS), damage=edited(square_drawn)),
+    # Une sortie incrémentale
+    Trial("réel : un octet de l'entrée signée changé", REAL_SIGNED, (Motif.PREFIXE, Motif.SIGNATURES),
+          damage=original_byte_flipped),
+    Trial("réel : la valeur de la signature changée", REAL_SIGNED, (Motif.SIGNATURES,),
+          damage=lambda spot: spot.output.write_bytes(
+              with_objects(spot.output.read_bytes(), signature_value_flipped(spot, spot.output.read_bytes())))),
+    Trial("réel : une page tournée de travers", REAL_SIGNED, (Motif.ROTATION,), damage=reemitted(page_turned_wrong)),
+    # En RC4, révision 3, /P entre dans la clé du fichier (ISO 32000-1 §7.6.3.3, algorithme 2) : changé, le mot de
+    # passe n'ouvre plus. Une entrée de plus n'y entre pas : le dictionnaire gardé est alors comparé.
+    Trial("réel : /P du chiffrement gardé, changé", REAL_KEPT, (Motif.MOTS_DE_PASSE,),
+          damage=lambda spot: spot.output.write_bytes(
+              with_objects(spot.output.read_bytes(), permissions_widened(spot, spot.output.read_bytes())))),
+    Trial("réel : /Encrypt gardé, mais changé", REAL_KEPT, (Motif.METHODE,),
+          damage=lambda spot: spot.output.write_bytes(
+              with_objects(spot.output.read_bytes(), encrypt_annotated(spot, spot.output.read_bytes())))),
+    # Par un tube
+    Trial("réel : par le tube, une autre sortie", "tube:reel", (Motif.TUBE,), damage=tube_retitled),
+)
+
 
 # --- Le banc ------------------------------------------------------------------------------------------------------
 
@@ -657,7 +704,7 @@ class Bench:
     tubes: Path
     fiches: dict[str, dict]
     tube_fiches: dict[str, dict]
-    announced: dict[str, list[str]]
+    announced: dict[str, list[str]] | None  # nul sans passage de la révision, comme pour le juge
     work: Path
 
     def run(self, trial: Trial, number: int) -> judge.Report:
@@ -689,57 +736,115 @@ class Bench:
         return judge.judge_case(self.corpus, self.fiches[case_id], folder, None, SEED)
 
 
+# --- Le passage entier : ses cas, ses familles (D-061, E2) ----------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class RunTrial:
+    """Un sabotage du passage lui-même, jugé par la seule fonction du juge qui le regarde."""
+
+    name: str
+    expected: str
+    judged: Callable[[Bench], judge.Report]
+
+
+def judged_cases(fiches: list[dict], corpus: judge.Corpus) -> judge.Report:
+    report = judge.Report()
+    judge.check_cases(fiches, corpus, report)
+    return report
+
+
+def judged_families(bench: Bench, fiches: list[dict]) -> judge.Report:
+    report = judge.Report()
+    judge.check_families(fiches, bench.corpus, judge.part_of(list(bench.fiches.values())), report)
+    return report
+
+
+def case_of_the_other_part(bench: Bench) -> judge.Report:
+    """Un cas de l'autre part du corpus, ajouté au passage : un passage ne mêle pas les deux."""
+    real = judge.part_of(list(bench.fiches.values()))
+    other = next(case for case in bench.corpus.cases.values() if case.real != real)
+    return judged_cases([*bench.fiches.values(), {"id": other.id, "input": other.input}], bench.corpus)
+
+
+def real_input_changed(bench: Bench) -> judge.Report:
+    """L'entrée locale de la famille réelle, un octet changé : ce n'est plus le fichier du manifeste."""
+    family, fiche = next(iter(bench.tube_fiches.items()))
+    case = bench.corpus.cases[bench.corpus.families[family]]
+    folder = bench.work / "reel-change"
+    folder.mkdir()
+    data = bytearray(bench.corpus.input_of(case).read_bytes())
+    data[len(data) // 2] ^= 0x01
+    (folder / case.input.removeprefix(judge.REAL_PREFIX)).write_bytes(bytes(data))
+    corpus = dataclasses.replace(bench.corpus, real_folder=folder)
+    return judge.judge_tube(corpus, fiche, bench.tubes / family, bench.announced, SEED)
+
+
+RUN_TRIALS = (
+    RunTrial("passage amputé d'un cas", Motif.FICHE, lambda bench: judged_cases(list(bench.fiches.values())[1:],
+                                                                                 bench.corpus)),
+    RunTrial("passage qui joue un cas de l'autre corpus", Motif.FICHE, case_of_the_other_part),
+    RunTrial("tubes amputés d'une famille", Motif.FICHE,
+             lambda bench: judged_families(bench, list(bench.tube_fiches.values())[1:])),
+)
+REAL_RUN_TRIALS = (
+    RunTrial("famille réelle dont l'entrée n'est plus celle du manifeste", Motif.ENTREE, real_input_changed),
+)
+
+
+def verdict(name: str, expected: tuple[str, ...], absent: tuple[str, ...], report: judge.Report) -> bool:
+    """Un sabotage vu pour chacun de ses motifs et aucun des absents, ou un témoin qui passe ; écrit, puis rendu."""
+    motifs = report.motifs()
+    if expected:
+        seen = set(expected) <= motifs and not set(absent) & motifs
+        never = f", jamais {list(absent)}" if absent else ""
+        print(f"{'vu' if seen else 'PAS VU':>9}  {name} : attendu {list(expected)}{never}, dit {sorted(motifs)}")
+        return seen
+    print(f"{'témoin OK' if not report.problems else 'TÉMOIN EN ÉCHEC'}  {name}")
+    for problem in report.problems:
+        print(f"           {problem.label} [{problem.motif}] {problem.message[:200]}")
+    return not report.problems
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("matrix", type=Path)
-    parser.add_argument("--revision", type=Path, required=True)
+    parser.add_argument("--revision", type=Path, help="le passage de la révision : exigé pour le corpus versionné")
     parser.add_argument("--tubes", type=Path, required=True)
     parser.add_argument("--corpus", type=Path, default=Path("corpus"))
+    parser.add_argument("--reel", type=Path, default=Path("corpus-reel"), help="le corpus réel téléchargé")
     args = parser.parse_args()
-    corpus = judge.Corpus.load(args.corpus)
-    failures = 0
-
-    whole = judge.check_run(args.matrix, corpus, args.revision, args.tubes, SEED)
-    print(f"{'témoin OK' if not whole.problems else 'TÉMOIN EN ÉCHEC'}  le passage, tel que l'appareil l'a écrit "
-          f"({len(whole.problems)} échec(s))")
-    for problem in whole.problems:
-        print(f"           {problem.label} [{problem.motif}] {problem.message[:200]}")
-    failures += bool(whole.problems)
-
+    corpus = judge.Corpus.load(args.corpus, args.reel)
     fiches = {f["id"]: f for f in json.loads((args.matrix / judge.FICHES).read_text(encoding="utf-8"))}
     tube_fiches = {f["family"]: f for f in json.loads((args.tubes / judge.TUBES).read_text(encoding="utf-8"))}
+    real = judge.part_of(list(fiches.values()))
+    if not real and args.revision is None:
+        parser.error("--revision : exigé pour un passage du corpus versionné")
+    trials = REAL_TRIALS if real else TRIALS
+    run_trials = RUN_TRIALS + (REAL_RUN_TRIALS if real else ())
+
+    whole = judge.check_run(args.matrix, corpus, args.revision, args.tubes, SEED)
+    failures = not verdict(f"le passage, tel que l'appareil l'a écrit ({len(whole.problems)} échec(s))", (), (),
+                           whole)
     with tempfile.TemporaryDirectory(prefix="juge-pivoter-") as work:
         bench = Bench(corpus, args.matrix, args.tubes, fiches, tube_fiches, judge.read_announced(args.revision),
                       Path(work))
-        full =sorted(c.id for c in corpus.cases.values() if c.mode == "full")
+        full = sorted(case.id for case in corpus.of_part(real)[0].values() if case.mode == "full")
         for number, case_id in enumerate(full):
-            report = bench.witness_by_qpdf(case_id, number)
-            ok = not report.problems
-            failures += not ok
-            print(f"{'témoin OK' if ok else 'TÉMOIN EN ÉCHEC'}  {case_id} tournée par qpdf")
-            for problem in report.problems:
-                print(f"           [{problem.motif}] {problem.message[:200]}")
-        for number, trial in enumerate(TRIALS):
+            failures += not verdict(f"{case_id} tournée par qpdf", (), (), bench.witness_by_qpdf(case_id, number))
+        for number, trial in enumerate(trials):
             try:
                 report = bench.run(trial, number)
             except Exception as error:  # noqa: BLE001 - un outil qui gâte mal est un échec du banc, nommé
                 failures += 1
                 print(f"OUTIL EN ÉCHEC  {trial.name} ({type(error).__name__} : {error})")
                 continue
-            motifs = report.motifs()
-            if trial.expected:
-                seen = set(trial.expected) <= motifs and not set(trial.absent) & motifs
-                absent = f", jamais {list(trial.absent)}" if trial.absent else ""
-                print(f"{'vu' if seen else 'PAS VU':>9}  {trial.name} : attendu {list(trial.expected)}{absent}, "
-                      f"dit {sorted(motifs)}")
-            else:
-                seen = not report.problems
-                print(f"{'témoin OK' if seen else 'TÉMOIN EN ÉCHEC'}  {trial.name}")
-                for problem in report.problems:
-                    print(f"           [{problem.motif}] {problem.message[:200]}")
-            failures += not seen
-    witnesses = 1 + len(full) + sum(1 for t in TRIALS if not t.expected)
-    print(f"{witnesses} témoins, {sum(1 for t in TRIALS if t.expected)} sabotages : {failures} échec(s) du banc")
+            failures += not verdict(trial.name, trial.expected, trial.absent, report)
+        for trial in run_trials:
+            failures += not verdict(trial.name, (trial.expected,), (), trial.judged(bench))
+    witnesses = 1 + len(full) + sum(1 for t in trials if not t.expected)
+    sabotages = sum(1 for t in trials if t.expected) + len(run_trials)
+    print(f"{witnesses} témoins, {sabotages} sabotages : {failures} échec(s) du banc")
     return 1 if failures else 0
 
 

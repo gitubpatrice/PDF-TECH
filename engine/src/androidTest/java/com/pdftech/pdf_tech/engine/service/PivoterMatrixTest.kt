@@ -35,16 +35,25 @@ import java.io.IOException
  */
 internal class PivoterMatrixTest : FrontierHarness(EngineService::class.java) {
     private val production = engineJobs(Frontier.GRACE_MILLIS)
-    private val exportRoot = ProofExport.root(context)
 
     @After
     fun closeProduction() = production.close()
 
     @Test
-    fun everyCaseOfTheCorpusEndsAsAnOutcomeTheOracleAdmits() {
-        val cases = PivoterOracle.cases
-        assertCovers(cases)
-        val export = ProofExport.run(context, EXPORT)
+    fun everyCaseOfTheVersionedCorpusEndsAsAnOutcomeTheOracleAdmits() = everyCaseEndsAsAnOutcomeTheOracleAdmits(
+        CorpusPart.VERSIONED,
+    )
+
+    @Test
+    fun everyCaseOfTheRealCorpusEndsAsAnOutcomeTheOracleAdmits() = everyCaseEndsAsAnOutcomeTheOracleAdmits(
+        CorpusPart.REAL,
+    )
+
+    private fun everyCaseEndsAsAnOutcomeTheOracleAdmits(part: CorpusPart) {
+        part.assumeOnTheDevice()
+        val cases = PivoterOracle.cases(part)
+        assertCovers(cases, part)
+        val export = ProofExport.run(context, part.export(EXPORT))
         val fiches = cases.map { played(it, File(export, it.id)) }
         ProofExport.write(File(export, FICHES), fiches.map(Fiche::json))
 
@@ -60,8 +69,7 @@ internal class PivoterMatrixTest : FrontierHarness(EngineService::class.java) {
         val input = Corpus.file(case.input)
         val bytes = input.readBytes()
         val workspace = newWorkspace()
-        val excluded = listOf(Corpus.copies, exportRoot, directoryOf(workspace))
-        val before = AppFiles.of(context, excluded)
+        val before = AppFiles.beside(context, directoryOf(workspace))
         val inputs = opener(input)
         val timeout = timeoutFor(input)
         fiche.freeBytes = context.noBackupFilesDir.usableSpace
@@ -76,7 +84,8 @@ internal class PivoterMatrixTest : FrontierHarness(EngineService::class.java) {
             fiche.problems += "délai de $timeout ms dépassé (${late.message})"
             stopEngine()
         }
-        fiche.problems += AppFiles.of(context, excluded).changedSince(before).map { "hors de son espace : $it" }
+        fiche.problems += AppFiles.beside(context, directoryOf(workspace)).changedSince(before)
+            .map { "hors de son espace : $it" }
         export.mkdirs()
         input.copyTo(File(export, EXPORTED_INPUT), overwrite = true)
         outputFileIn(workspace).takeIf(File::exists)?.copyTo(File(export, EXPORTED_OUTPUT), overwrite = true)
@@ -179,16 +188,19 @@ internal class PivoterMatrixTest : FrontierHarness(EngineService::class.java) {
     }
 
     /**
-     * L'oracle couvre chaque genre d'issue, et des sorties que PdfRenderer relit avec leur entrée : régénéré plus
-     * pauvre, il ferait passer ce test à vide.
+     * L'oracle joue chaque fichier de [part] ; sur le corpus versionné, il couvre en plus chaque genre d'issue, et des
+     * sorties que PdfRenderer relit avec leur entrée : régénéré plus pauvre, il ferait passer ce test à vide. Le corpus
+     * réel n'a pas à tout couvrir : ses fichiers sont choisis pour leurs producteurs, pas pour leurs issues.
      */
-    private fun assertCovers(cases: List<OracleCase>) {
+    private fun assertCovers(cases: List<OracleCase>, part: CorpusPart) {
+        val files = if (part == CorpusPart.REAL) Corpus.realFacts else Corpus.facts
+        assertThat(cases.map { it.input }.toSet()).containsExactlyElementsIn(files.keys)
+        if (part == CorpusPart.REAL) return
         assertThat(cases.map { it.expected.getString("mode") }.toSet())
             .containsExactly("refused", PivoterOracle.FULL, PivoterOracle.INCREMENTAL)
         assertThat(cases.filter { it.pdfiumOpensInput && it.pdfiumOpensOutput }.map { it.rotation }.toSet())
             .containsExactlyElementsIn(Rotation.entries)
         assertThat(cases.map { it.rotation }.toSet()).containsExactlyElementsIn(Rotation.entries)
-        assertThat(cases.map { it.input }.toSet()).hasSize(Corpus.facts.size)
     }
 
     /** Ce qu'un cas a donné, ce qu'on en a vu, et ce qui ne va pas : exportée pour la relecture sur PC. */

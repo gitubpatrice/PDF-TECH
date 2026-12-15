@@ -16,6 +16,7 @@ import com.pdftech.pdf_tech.engine.document.SaveMode
 import com.pdftech.pdf_tech.engine.document.TestLimits
 import com.pdftech.pdf_tech.engine.document.Verdict
 import com.pdftech.pdf_tech.engine.job.RecordingScope
+import com.pdftech.pdf_tech.engine.service.CorpusPart
 import com.pdftech.pdf_tech.engine.service.OracleCase
 import com.pdftech.pdf_tech.engine.service.PivoterOracle
 import com.pdftech.pdf_tech.engine.service.ProofExport
@@ -64,7 +65,7 @@ class SaveSizeOnTheCorpusTest {
 
     @Test
     fun everySaveOfTheCorpusHoldsItsBoundAndEachAdditionWritesWhatItAnnounces() {
-        val cases = PivoterOracle.cases.filter { it.expected.getString(MODE) != REFUSED }
+        val cases = PivoterOracle.cases(CorpusPart.VERSIONED).filter { it.expected.getString(MODE) != REFUSED }
         val export = ProofExport.run(context, EXPORT)
         val fiches = cases.map { saved(it, File(export, it.id)) }
         ProofExport.write(File(export, FICHES), fiches.map(Fiche::json))

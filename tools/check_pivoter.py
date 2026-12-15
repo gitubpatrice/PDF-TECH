@@ -10,16 +10,22 @@ Ce qu'il juge, dans un passage de la matrice rapatrié de l'appareil (`out/parti
 - chaque sortie, contre son entrée, selon l'oracle : qpdf l'ouvre sans erreur ; mêmes pages ; la rotation que lit
   PDFium est celle de l'entrée plus la demandée ; **rien d'autre ne change**, sur le graphe atteint depuis `/Root` et
   `/Info`, comparé chemin par chemin (les flux décodés), et sur des listes lisibles (signets, `/Info`, XMP,
-  annotations, boîtes, champs, destinations) ; le rendu de chaque page égale celui de l'entrée tourné (32 niveaux
-  par canal ; 50 pages tirées au sort au-delà, la graine écrite) ; le chiffrement attendu (`none`, `kept`,
+  annotations, boîtes, champs, destinations) ; le rendu de chaque page égale celui de l'entrée tournée par qpdf
+  (`Judged.turned_source` ; 32 niveaux par canal ; 50 pages tirées au sort au-delà, la graine écrite) ; le chiffrement attendu (`none`, `kept`,
   `reencrypted`) ; les droits d'usage ; en ajout, une seule révision de plus, qui ne récrit que les pages et n'y
   change que `/Rotate`, les objets que l'outil annonce (`--revision`, la fiche du point 7 d'E1), chaque signature
   telle qu'elle était dans l'entrée ; en complet, aucune révision d'avant ni sentinelle, aucune signature intacte ;
 - par un tube, la même sortie que par un fichier, une fois déchiffrée (`--tubes`, un passage des familles).
 
+Un passage joue une part du corpus (D-061, E2) : le corpus versionné, ou le corpus réel (`matrice-reel/`,
+`familles-reel/`), dont les faits sont dans `corpus/reel-facts.json`. Il doit en jouer tous les cas, et aucun autre.
+L'entrée exportée d'un cas réel se compare à l'empreinte de `corpus/reel.json` ; celle d'une famille réelle se lit
+dans le corpus réel téléchargé (`--reel`). Un fichier réel chiffré n'a pas de propriétaire connu : son rôle ne se juge
+pas.
+
 Usage :
   python -I -X utf8 tools/check_pivoter.py <passage de la matrice> [--revision <passage>] [--tubes <passage>]
-      [--corpus corpus] [--graine N]
+      [--corpus corpus] [--reel corpus-reel] [--graine N]
 Code de sortie : 0 si tout passe.
 
 Repris du prototype (`pdf_tech_kotlin_proto/tools/check_p6.py`, P6) : la lecture des révisions (`pdf_sections.py`),
@@ -31,6 +37,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import hashlib
 import io
 import json
 import logging
@@ -60,6 +67,9 @@ from pyhanko.sign.validation import validate_pdf_signature  # noqa: E402
 from pyhanko_certvalidator import ValidationContext  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # -I retire le dossier du script du chemin d'import
+from fetch_corpus_reel import FACTS as REAL_FACTS  # noqa: E402
+from fetch_corpus_reel import MANIFEST as REAL_MANIFEST  # noqa: E402
+from fetch_corpus_reel import PREFIX as REAL_PREFIX  # noqa: E402
 from pdf_sections import StructureError, last_startxref, sections, startxref_repaired  # noqa: E402
 
 logging.getLogger("pyhanko").setLevel(logging.CRITICAL)  # son analyse des révisions parle beaucoup ; on lit son verdict
@@ -160,7 +170,12 @@ class Report:
 @dataclass(frozen=True)
 class Passwords:
     user: str
-    owner: str
+    owner: str | None  # inconnu pour un fichier réel (reel-facts.json), sauf s'il est l'utilisateur
+
+    @property
+    def strongest(self) -> str:
+        """Le mot de passe qui ouvre avec le plus de droits connus : le propriétaire, sinon l'utilisateur."""
+        return self.user if self.owner is None else self.owner
 
 
 @dataclass(frozen=True)
@@ -181,6 +196,11 @@ class Case:
     def degrees(self) -> int:
         return DEGREES[self.rotation]
 
+    @property
+    def real(self) -> bool:
+        """Du corpus réel (D-061, E2) : son entrée n'est pas dans le dépôt, mais dans corpus-reel/."""
+        return self.input.startswith(REAL_PREFIX)
+
     def consequence(self, name: str) -> bool:
         return name in self.expected.get("consequences", [])
 
@@ -188,28 +208,49 @@ class Case:
 @dataclass(frozen=True)
 class Corpus:
     root: Path
+    real_folder: Path  # où tools/fetch_corpus_reel.py a téléchargé le corpus réel
     cases: dict[str, Case]
     families: dict[str, str]
-    facts: dict[str, dict]
+    facts: dict[str, dict]  # FACTS.json, puis reel-facts.json
+    real_digests: dict[str, str]  # l'empreinte SHA-256 de chaque fichier réel, par son nom dans l'oracle (reel.json)
     certificate: x509.Certificate  # la racine de confiance des signatures de p6/
     sentinels: dict[str, list[str]]
 
     @staticmethod
-    def load(root: Path) -> Corpus:
+    def load(root: Path, real_folder: Path) -> Corpus:
         oracle = json.loads((root / ORACLE).read_text(encoding="utf-8"))
         cases = {c["id"]: Case(c["id"], c["input"], c["password"], c["rotation"], c["expected"], c["pages"],
                                c["pdfium"]) for c in oracle["cases"]}
         plan = json.loads((root / PLAN).read_text(encoding="utf-8"))
         _, _, der = pem.unarmor((root / plan["certificate"]).read_bytes())
-        facts = json.loads((root / FACTS).read_text(encoding="utf-8"))["files"]
-        return Corpus(root, cases, oracle["families"], facts, x509.Certificate.load(der), plan["sentinels"])
+        facts = {name: entry for path in (FACTS, REAL_FACTS)
+                 for name, entry in json.loads((root / path).read_text(encoding="utf-8"))["files"].items()}
+        digests = {REAL_PREFIX + item["name"]: item["sha256"]
+                   for item in json.loads((root / REAL_MANIFEST).read_text(encoding="utf-8"))["files"]}
+        return Corpus(root, real_folder, cases, oracle["families"], facts, digests, x509.Certificate.load(der),
+                      plan["sentinels"])
+
+    def input_of(self, case: Case) -> Path:
+        """L'entrée de [case] sur ce PC : dans le dépôt, ou dans corpus-reel/."""
+        return self.real_folder / case.input.removeprefix(REAL_PREFIX) if case.real else self.root / case.input
+
+    def is_input(self, case: Case, data: bytes) -> bool:
+        """[data] est l'entrée de [case] : celle du dépôt, ou le fichier réel que fixe son empreinte dans reel.json."""
+        if case.real:
+            return hashlib.sha256(data).hexdigest() == self.real_digests[case.input]
+        return data == self.input_of(case).read_bytes()
+
+    def of_part(self, real: bool) -> tuple[dict[str, Case], dict[str, str]]:
+        """Les cas et les familles du corpus versionné, ou du réel : un passage n'en joue qu'un (D-061, E2)."""
+        cases = {id_: case for id_, case in self.cases.items() if case.real == real}
+        return cases, {family: id_ for family, id_ in self.families.items() if id_ in cases}
 
     def judged(self, case: Case, source: Path, output: Path, label: str | None = None) -> Judged:
-        """Une sortie à juger, avec ce que FACTS.json dit de son entrée : abîmée ou non, ses signatures, et ses deux
+        """Une sortie à juger, avec ce que les faits disent de son entrée : abîmée ou non, ses signatures, et ses deux
         mots de passe si elle est chiffrée."""
         facts = self.facts[case.input]
         encryption = facts.get("encryption")
-        passwords = Passwords(encryption["user"] or "", encryption["owner"] or "") if encryption else None
+        passwords = Passwords(encryption["user"] or "", encryption["owner"]) if encryption else None
         return Judged(case, label or case.id, source, output, passwords, bool(facts["damaged"]),
                       facts.get("signatures"))
 
@@ -259,8 +300,8 @@ def check_fiche(fiche: dict, case: Case, folder: Path, corpus: Corpus, report: R
                      f"{fiche['outcome']}, {fiche['mode']}, {fiche['consequences']}, {fiche['notices']} ; "
                      f"attendu {expected}")
     exported = folder / INPUT
-    report.check(exported.exists() and exported.read_bytes() == (corpus.root / case.input).read_bytes(), label,
-                 Motif.ENTREE, "l'entrée exportée n'est pas celle du corpus")
+    report.check(exported.exists() and corpus.is_input(case, exported.read_bytes()), label, Motif.ENTREE,
+                 "l'entrée exportée n'est pas celle du corpus")
     report.check((folder / OUTPUT).exists() == (expected["mode"] != "refused"), label, Motif.ISSUE,
                  "une sortie sans Done, ou un Done sans sortie")
 
@@ -305,6 +346,20 @@ class Judged:
                 pdf.save(buffer)
             return pdfium.PdfDocument(buffer.getvalue())
         return pdfium.PdfDocument(self.read(path), password=password or None)
+
+    def turned_source(self) -> pdfium.PdfDocument:
+        """L'entrée, la référence du rendu : chaque page reçoit par qpdf, en mémoire et en clair, le /Rotate attendu
+        (celui que PDFium lit, plus la rotation demandée), puis passe à PDFium. Rendue ainsi, elle suit le chemin de la
+        sortie. Le paramètre de rotation du rendu compose la page autrement : sur de vrais fichiers, des images se
+        rééchantillonnent et des bords se lissent autrement, et même une rotation par qpdf différait de milliers de
+        pixels (D-061, E2)."""
+        rotations = rotations_by_pdfium(self, self.source)
+        with self.open(self.source) as pdf:
+            for page, rotation in zip(pdf.pages, rotations, strict=True):
+                page.obj.Rotate = (rotation + self.case.degrees) % 360
+            buffer = io.BytesIO()
+            pdf.save(buffer, encryption=False)
+        return pdfium.PdfDocument(buffer.getvalue())
 
 
 def judge_output(corpus: Corpus, case: Case, source: Path, output: Path, announced: list[str] | None = None,
@@ -625,15 +680,14 @@ def check_lists(judged: Judged, report: Report) -> None:
 # --- Le rendu -----------------------------------------------------------------------------------------------------
 
 
-def render(page: pdfium.PdfPage, rotation: int = 0) -> Image.Image:
-    """La page rendue par PDFium, widgets compris ; [rotation] (0, 90, 180, 270) s'ajoute à son /Rotate (check_p3)."""
-    return page.render(scale=RENDER_PPI / 72, rotation=rotation, draw_annots=True,
-                       may_draw_forms=True).to_pil().convert("RGB")
+def render(page: pdfium.PdfPage) -> Image.Image:
+    """La page rendue par PDFium, selon son /Rotate, widgets compris."""
+    return page.render(scale=RENDER_PPI / 72, draw_annots=True, may_draw_forms=True).to_pil().convert("RGB")
 
 
 def check_rendering(judged: Judged, report: Report, seed: int) -> None:
-    """Chaque page de la sortie, rendue, égale celle de l'entrée rendue tournée de la rotation demandée."""
-    source, output = judged.pdfium(judged.source), judged.pdfium(judged.output)
+    """Chaque page de la sortie, rendue, égale celle de l'entrée tournée par qpdf de la rotation demandée."""
+    source, output = judged.turned_source(), judged.pdfium(judged.output)
     source.init_forms()  # sans environnement de formulaire, PDFium ne dessine aucun widget
     output.init_forms()
     try:
@@ -642,7 +696,7 @@ def check_rendering(judged: Judged, report: Report, seed: int) -> None:
             indexes = sorted(random.Random(seed).sample(indexes, SAMPLED_PAGES))
             report.note(judged.label, f"{SAMPLED_PAGES} pages rendues sur {len(source)}, graine {seed}")
         for index in indexes:
-            before, after = render(source[index], judged.case.degrees), render(output[index])
+            before, after = render(source[index]), render(output[index])
             if not report.check(before.size == after.size, judged.label, Motif.RENDU,
                                 f"page {index + 1}, rendu {after.size}, attendu {before.size}"):
                 continue
@@ -659,8 +713,8 @@ def check_rendering(judged: Judged, report: Report, seed: int) -> None:
 
 def check_encryption(judged: Judged, report: Report) -> None:
     """`none` : en clair. `kept` : le même /Encrypt. `reencrypted` : AES-256, R6. Dans les deux derniers, les deux
-    mots de passe d'origine ouvrent chacun dans son rôle, les droits sont ceux de l'entrée (`allow`, qui lit /P quel
-    que soit le mot de passe), et un faux est refusé."""
+    mots de passe d'origine ouvrent chacun dans son rôle (le propriétaire, s'il est connu), les droits sont ceux de
+    l'entrée (`allow`, qui lit /P quel que soit le mot de passe), et un faux est refusé."""
     label, expected = judged.label, judged.case.expected["encryption"]
     if expected == "none":
         with judged.open(judged.output) as pdf:
@@ -670,15 +724,15 @@ def check_encryption(judged: Judged, report: Report) -> None:
     if not report.check(passwords is not None, label, Motif.CHIFFREMENT, "chiffrement attendu, entrée en clair"):
         return
     try:
-        owner = pikepdf.open(judged.output, password=passwords.owner)
+        owner = pikepdf.open(judged.output, password=passwords.strongest)
         user = pikepdf.open(judged.output, password=passwords.user)
     except pikepdf.PasswordError:
         report.check(False, label, Motif.MOTS_DE_PASSE, "un mot de passe d'origine n'ouvre plus la sortie")
         return
-    with owner, user, judged.open(judged.source, passwords.owner) as source:
+    with owner, user, judged.open(judged.source, passwords.strongest) as source:
         if not report.check(owner.is_encrypted, label, Motif.CHIFFREMENT, "sortie en clair, chiffrement attendu"):
             return
-        report.check(owner.owner_password_matched, label, Motif.MOTS_DE_PASSE,
+        report.check(owner.owner_password_matched or passwords.owner is None, label, Motif.MOTS_DE_PASSE,
                      "le mot de passe propriétaire d'origine n'ouvre pas en propriétaire")
         report.check(user.user_password_matched or passwords.user == passwords.owner, label, Motif.MOTS_DE_PASSE,
                      "le mot de passe utilisateur d'origine n'ouvre pas en utilisateur")
@@ -981,7 +1035,7 @@ def texts_found(texts: list[str], parts: list[bytes]) -> list[str]:
 # --- Par un tube --------------------------------------------------------------------------------------------------
 
 
-def judge_tube(corpus: Corpus, fiche: dict, folder: Path, announced: dict[str, list[str]], seed: int) -> Report:
+def judge_tube(corpus: Corpus, fiche: dict, folder: Path, announced: dict[str, list[str]] | None, seed: int) -> Report:
     """Une famille, par un tube ([folder] : ses deux sorties) : la fiche de l'appareil sans problème ; la sortie par
     le tube jugée comme toute autre, contre l'entrée du corpus ; la même que par un fichier, une fois déchiffrée (le
     graphe entier), au même chiffrement."""
@@ -993,7 +1047,11 @@ def judge_tube(corpus: Corpus, fiche: dict, folder: Path, announced: dict[str, l
     by_file, by_pipe = folder / BY_FILE, folder / BY_PIPE
     if not report.check(by_file.exists() and by_pipe.exists(), label, Motif.TUBE, "sorties non exportées"):
         return report
-    report.merge(judge_output(corpus, case, corpus.root / case.input, by_pipe, announced.get(case.id), label, seed))
+    source = corpus.input_of(case)
+    if not report.check(source.exists() and corpus.is_input(case, source.read_bytes()), label, Motif.ENTREE,
+                        f"{source} n'est pas l'entrée du corpus : relancer tools/fetch_corpus_reel.py"):
+        return report
+    report.merge(judge_output(corpus, case, source, by_pipe, claimed(announced, case), label, seed))
     judged = corpus.judged(case, by_file, by_pipe, label)
     with judged.open(by_file) as first, judged.open(by_pipe) as second:
         found = differences(root_pairs(first, second), None)
@@ -1003,23 +1061,38 @@ def judge_tube(corpus: Corpus, fiche: dict, folder: Path, announced: dict[str, l
     return report
 
 
-def check_tubes(folder: Path, corpus: Corpus, announced: dict[str, list[str]], seed: int, report: Report) -> None:
-    """Chaque famille de l'oracle, par un tube."""
-    fiches = json.loads((folder / TUBES).read_text(encoding="utf-8"))
-    report.check(sorted(f["family"] for f in fiches) == sorted(corpus.families), "tubes", Motif.FICHE,
+def check_families(fiches: list[dict], corpus: Corpus, real: bool, report: Report) -> dict[str, str]:
+    """Les familles de la part du corpus ([real]) du passage : les tubes les jouent toutes, et aucune autre."""
+    _, families = corpus.of_part(real)
+    report.check(sorted(f["family"] for f in fiches) == sorted(families), "tubes", Motif.FICHE,
                  "les familles du passage ne sont pas celles de l'oracle")
+    return families
+
+
+def check_tubes(folder: Path, corpus: Corpus, real: bool, announced: dict[str, list[str]] | None, seed: int,
+                report: Report) -> None:
+    """Chaque famille de l'oracle, dans la part du corpus ([real]) du passage de la matrice, par un tube."""
+    fiches = json.loads((folder / TUBES).read_text(encoding="utf-8"))
+    families = check_families(fiches, corpus, real, report)
     for fiche in fiches:
-        report.merge(judge_tube(corpus, fiche, folder / fiche["family"], announced, seed))
+        if fiche["family"] in families:
+            report.merge(judge_tube(corpus, fiche, folder / fiche["family"], announced, seed))
 
 
 # --- Le passage ---------------------------------------------------------------------------------------------------
 
 
-def read_announced(folder: Path | None) -> dict[str, list[str]]:
+def read_announced(folder: Path | None) -> dict[str, list[str]] | None:
+    """Les annonces du passage de la révision, par cas d'ajout ; nulles sans ce passage : aucune ne se vérifie."""
     if folder is None:
-        return {}
+        return None
     fiches = json.loads((folder / FICHES).read_text(encoding="utf-8"))
     return {f["id"]: f["announced"] for f in fiches if f["mode"] == "incremental"}
+
+
+def claimed(announced: dict[str, list[str]] | None, case: Case) -> list[str] | None:
+    """Ce que l'outil annonce pour [case] ; rien sans passage de la révision."""
+    return announced.get(case.id) if announced is not None else None
 
 
 def judge_case(corpus: Corpus, fiche: dict, folder: Path, announced: dict[str, list[str]] | None, seed: int) -> Report:
@@ -1032,22 +1105,36 @@ def judge_case(corpus: Corpus, fiche: dict, folder: Path, announced: dict[str, l
         return report
     if case.mode == "incremental" and announced is not None:
         report.check(case.id in announced, case.id, Motif.ANNONCE, "aucune annonce dans la fiche de la révision")
-    claimed = announced.get(case.id) if announced is not None else None
-    report.merge(judge_output(corpus, case, folder / INPUT, folder / OUTPUT, claimed, seed=seed))
+    report.merge(judge_output(corpus, case, folder / INPUT, folder / OUTPUT, claimed(announced, case), seed=seed))
     return report
 
 
+def part_of(fiches: list[dict]) -> bool:
+    """La part du corpus d'un passage, que dit l'entrée de ses fiches : réelle (vrai) ou versionnée. Un passage mêlé,
+    ou vide, se juge comme versionné : il n'en a pas tous les cas, ce que [check_run] refuse."""
+    return bool(fiches) and all(f["input"].startswith(REAL_PREFIX) for f in fiches)
+
+
+def check_cases(fiches: list[dict], corpus: Corpus, report: Report) -> dict[str, Case]:
+    """Les cas de la part du corpus du passage : il les joue tous, et aucun autre."""
+    real = part_of(fiches)
+    cases, _ = corpus.of_part(real)
+    report.check({f["id"] for f in fiches} == set(cases), "passage", Motif.FICHE,
+                 f"les cas du passage ne sont pas ceux du corpus {'réel' if real else 'versionné'} de l'oracle")
+    return cases
+
+
 def check_run(matrix: Path, corpus: Corpus, revision: Path | None, tubes: Path | None, seed: int) -> Report:
+    """Un passage de la matrice, qui joue tous les cas de sa part du corpus et aucun autre ; ses tubes, de même."""
     report = Report()
     fiches = json.loads((matrix / FICHES).read_text(encoding="utf-8"))
-    report.check({f["id"] for f in fiches} == set(corpus.cases), "passage", Motif.FICHE,
-                 "les cas du passage ne sont pas ceux de l'oracle")
+    cases = check_cases(fiches, corpus, report)
     announced = read_announced(revision)
     for fiche in fiches:
-        if fiche["id"] in corpus.cases:
-            report.merge(judge_case(corpus, fiche, matrix / fiche["id"], announced if revision else None, seed))
+        if fiche["id"] in cases:
+            report.merge(judge_case(corpus, fiche, matrix / fiche["id"], announced, seed))
     if tubes is not None:
-        check_tubes(tubes, corpus, announced, seed, report)
+        check_tubes(tubes, corpus, part_of(fiches), announced, seed, report)
     return report
 
 
@@ -1057,17 +1144,18 @@ def main() -> int:
     parser.add_argument("--revision", type=Path)
     parser.add_argument("--tubes", type=Path)
     parser.add_argument("--corpus", type=Path, default=Path("corpus"))
+    parser.add_argument("--reel", type=Path, default=Path("corpus-reel"), help="le corpus réel téléchargé")
     parser.add_argument("--graine", type=int, default=int(time.time()))
     args = parser.parse_args()
-    corpus = Corpus.load(args.corpus)
+    corpus = Corpus.load(args.corpus, args.reel)
     report = check_run(args.matrix, corpus, args.revision, args.tubes, args.graine)
     for note in report.notes:
         print(f"  note  {note}")
     for problem in report.problems:
         print(f"ÉCHEC  {problem.label} [{problem.motif}] {problem.message}")
-    outputs = sum(1 for case in corpus.cases.values() if (args.matrix / case.id / OUTPUT).exists())
-    print(f"{len(corpus.cases)} cas, {outputs} sorties jugées, graine {args.graine} : "
-          f"{len(report.problems)} échec(s)")
+    played = [f["id"] for f in json.loads((args.matrix / FICHES).read_text(encoding="utf-8"))]
+    outputs = sum(1 for id_ in played if (args.matrix / id_ / OUTPUT).exists())
+    print(f"{len(played)} cas, {outputs} sorties jugées, graine {args.graine} : {len(report.problems)} échec(s)")
     return 1 if report.problems else 0
 
 

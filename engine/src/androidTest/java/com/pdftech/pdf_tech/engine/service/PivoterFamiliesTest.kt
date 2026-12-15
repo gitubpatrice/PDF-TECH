@@ -53,25 +53,41 @@ internal class PivoterFamiliesTest : FrontierHarness(EngineService::class.java) 
     fun closeProduction() = production.close()
 
     @Test
-    fun throughAPipeEachFamilyEndsAsThroughAFile() {
-        val export = ProofExport.run(context, EXPORT)
-        val fiches = PivoterOracle.families.map { (family, case) -> piped(family, case, File(export, family)) }
+    fun throughAPipeEachVersionedFamilyEndsAsThroughAFile() = throughAPipe(CorpusPart.VERSIONED)
+
+    @Test
+    fun throughAPipeTheRealFamilyEndsAsThroughAFile() = throughAPipe(CorpusPart.REAL)
+
+    @Test
+    fun eachVersionedFamilyCancelledAtEachPhaseEndsWithinASecondAndLeavesNothingBehind() = cancelled(
+        CorpusPart.VERSIONED,
+    )
+
+    @Test
+    fun theRealFamilyCancelledAtEachPhaseEndsWithinASecondAndLeavesNothingBehind() = cancelled(CorpusPart.REAL)
+
+    private fun throughAPipe(part: CorpusPart) {
+        part.assumeOnTheDevice()
+        val export = ProofExport.run(context, part.export(EXPORT))
+        val fiches = PivoterOracle.families(part).map { (family, case) -> piped(family, case, File(export, family)) }
         ProofExport.write(File(export, PIPES), fiches.map(PipeFiche::json))
 
         val problems = fiches.flatMap { fiche -> fiche.problems.map { "${fiche.family} : $it" } }
         assertWithMessage("problèmes :\n${problems.joinToString("\n")}").that(problems).isEmpty()
     }
 
-    @Test
-    fun eachFamilyCancelledAtEachPhaseEndsWithinASecondAndLeavesNothingBehind() {
-        val fiches = PivoterOracle.families.flatMap { (family, case) -> cancellations(family, case) }
-        ProofExport.write(File(ProofExport.run(context, EXPORT), CANCELLATIONS), fiches.map(CancelFiche::json))
+    private fun cancelled(part: CorpusPart) {
+        part.assumeOnTheDevice()
+        val families = PivoterOracle.families(part)
+        val fiches = families.flatMap { (family, case) -> cancellations(family, case) }
+        val export = ProofExport.run(context, part.export(EXPORT))
+        ProofExport.write(File(export, CANCELLATIONS), fiches.map(CancelFiche::json))
 
         val problems = fiches.flatMap { fiche -> fiche.problems.map { "${fiche.name} : $it" } }
         assertWithMessage("problèmes :\n${problems.joinToString("\n")}").that(problems).isEmpty()
         // Chaque famille, à chaque étape, a fini au moins une fois en `Cancelled` : sinon ce test passerait à vide.
         assertThat(fiches.filter { it.end == JobEnd.Cancelled }.map { it.family to it.stage }.toSet())
-            .containsExactlyElementsIn(PivoterOracle.families.keys.flatMap { family -> Stage.entries.map { family to it } })
+            .containsExactlyElementsIn(families.keys.flatMap { family -> Stage.entries.map { family to it } })
     }
 
     /** [case] par un fichier, puis par un tube des mêmes octets ; leurs sorties exportées dans [export]. */
@@ -142,14 +158,14 @@ internal class PivoterFamiliesTest : FrontierHarness(EngineService::class.java) 
                     JobStage.Run(accepted.seen, accepted.fingerprint, accepted.consented)
                 }
             }
-            val excluded = listOf(Corpus.copies, ProofExport.root(context), directoryOf(workspace))
-            val before = AppFiles.of(context, excluded)
+            val before = AppFiles.beside(context, directoryOf(workspace))
             val job = rawJob(request, stage, inputs, fiche.phase?.let(fiche.stage::startOf), timeout)
             fiche.judge(job, outputFileIn(workspace).takeIf(File::exists)?.readBytes(), reference, fingerprint)
             if (job.end == null) stopEngine()
             fiche.problems += AppFiles.inside(directoryOf(workspace)).filterNot(LEFT_BY_A_TASK::contains)
                 .map { "laissé dans l'espace de travail : $it" }
-            fiche.problems += AppFiles.of(context, excluded).changedSince(before).map { "hors de son espace : $it" }
+            fiche.problems += AppFiles.beside(context, directoryOf(workspace)).changedSince(before)
+                .map { "hors de son espace : $it" }
             if (job.pid != pidOf(PDF)) fiche.problems += ":pdf a changé : ${job.pid}, puis ${pidOf(PDF)}"
         } catch (late: TimeoutCancellationException) {
             fiche.problems += "plan au-delà de $timeout ms (${late.message})"

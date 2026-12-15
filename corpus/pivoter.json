@@ -1,12 +1,13 @@
 {
- "about": "Oracle de la matrice corpus × Pivoter (D-061, E1), écrit par tools/make_oracle_pivoter.py depuis FACTS.json : une issue par cas ; celle d'un fichier abîmé, écrite à la main, avec sa raison.",
+ "about": "Oracle de la matrice corpus × Pivoter (D-061, E1), écrit par tools/make_oracle_pivoter.py depuis FACTS.json et reel-facts.json (le corpus réel, entrées « reel/… », D-061, E2) : une issue par cas ; celle d'un fichier abîmé, écrite à la main, avec sa raison.",
  "families": {
   "petit": "texte-latin--sans-mot-de-passe",
   "gros": "long-250p--sans-mot-de-passe",
   "chiffre": "chiffre-aes-256--proprietaire",
   "signe": "p6--approbation--sans-mot-de-passe",
   "incremental": "p6--ajouts-seulement--sans-mot-de-passe",
-  "complet": "tailles-variees--sans-mot-de-passe"
+  "complet": "tailles-variees--sans-mot-de-passe",
+  "reel": "reel--word-365-hybride--sans-mot-de-passe"
  },
  "cases": [
   {
@@ -2209,6 +2210,225 @@
     "output": true
    },
    "rotation": "HALF"
+  },
+  {
+   "id": "reel--aes-256-droits-retires--sans-mot-de-passe",
+   "input": "reel/aes-256-droits-retires.pdf",
+   "password": null,
+   "opening": "user",
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "permission",
+      "permission": "modify_assembly"
+     }
+    ]
+   },
+   "pages": 7,
+   "why": null,
+   "pdfium": {
+    "input": true,
+    "output": false
+   },
+   "rotation": "THREE_QUARTERS"
+  },
+  {
+   "id": "reel--cartes-acrobat-63-mio--sans-mot-de-passe",
+   "input": "reel/cartes-acrobat-63-mio.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "full",
+    "consequences": [],
+    "notices": [],
+    "encryption": "none"
+   },
+   "pages": 49,
+   "why": null,
+   "pdfium": {
+    "input": true,
+    "output": true
+   },
+   "rotation": "QUARTER"
+  },
+  {
+   "id": "reel--formulaire-irs-1040-2020--sans-mot-de-passe",
+   "input": "reel/formulaire-irs-1040-2020.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "incremental",
+    "consequences": [
+     "history_kept",
+     "usage_rights_lost"
+    ],
+    "notices": [],
+    "encryption": "none"
+   },
+   "pages": 2,
+   "why": null,
+   "pdfium": {
+    "input": true,
+    "output": true
+   },
+   "rotation": "HALF"
+  },
+  {
+   "id": "reel--iso-32000-chiffre-rc4--sans-mot-de-passe",
+   "input": "reel/iso-32000-chiffre-rc4.pdf",
+   "password": null,
+   "opening": "user",
+   "expected": {
+    "mode": "incremental",
+    "consequences": [
+     "history_kept"
+    ],
+    "notices": [],
+    "encryption": "kept"
+   },
+   "pages": 756,
+   "why": null,
+   "pdfium": {
+    "input": true,
+    "output": true
+   },
+   "rotation": "THREE_QUARTERS"
+  },
+  {
+   "id": "reel--latex-pdfetex--sans-mot-de-passe",
+   "input": "reel/latex-pdfetex.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "full",
+    "consequences": [],
+    "notices": [],
+    "encryption": "none"
+   },
+   "pages": 14,
+   "why": null,
+   "pdfium": {
+    "input": true,
+    "output": true
+   },
+   "rotation": "QUARTER"
+  },
+  {
+   "id": "reel--latex-xdvipdfmx-flux-xref--sans-mot-de-passe",
+   "input": "reel/latex-xdvipdfmx-flux-xref.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "full",
+    "consequences": [],
+    "notices": [],
+    "encryption": "none"
+   },
+   "pages": 31,
+   "why": null,
+   "pdfium": {
+    "input": true,
+    "output": true
+   },
+   "rotation": "HALF"
+  },
+  {
+   "id": "reel--libreoffice-7-writer--sans-mot-de-passe",
+   "input": "reel/libreoffice-7-writer.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "full",
+    "consequences": [],
+    "notices": [],
+    "encryption": "none"
+   },
+   "pages": 4,
+   "why": null,
+   "pdfium": {
+    "input": true,
+    "output": true
+   },
+   "rotation": "THREE_QUARTERS"
+  },
+  {
+   "id": "reel--scan-jpeg-copieur--sans-mot-de-passe",
+   "input": "reel/scan-jpeg-copieur.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "full",
+    "consequences": [],
+    "notices": [],
+    "encryption": "none"
+   },
+   "pages": 4,
+   "why": null,
+   "pdfium": {
+    "input": true,
+    "output": true
+   },
+   "rotation": "QUARTER"
+  },
+  {
+   "id": "reel--signe-bgbl-2024-1--sans-mot-de-passe",
+   "input": "reel/signe-bgbl-2024-1.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "incremental",
+    "consequences": [],
+    "notices": [
+     "signed_revision_kept"
+    ],
+    "encryption": "none"
+   },
+   "pages": 5,
+   "why": null,
+   "pdfium": {
+    "input": true,
+    "output": true
+   },
+   "rotation": "HALF"
+  },
+  {
+   "id": "reel--word-365-hybride--sans-mot-de-passe",
+   "input": "reel/word-365-hybride.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "full",
+    "consequences": [],
+    "notices": [],
+    "encryption": "none"
+   },
+   "pages": 17,
+   "why": null,
+   "pdfium": {
+    "input": true,
+    "output": true
+   },
+   "rotation": "THREE_QUARTERS"
+  },
+  {
+   "id": "reel--word-quatre-revisions--sans-mot-de-passe",
+   "input": "reel/word-quatre-revisions.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "full",
+    "consequences": [],
+    "notices": [],
+    "encryption": "none"
+   },
+   "pages": 7,
+   "why": null,
+   "pdfium": {
+    "input": true,
+    "output": true
+   },
+   "rotation": "QUARTER"
   }
  ]
 }

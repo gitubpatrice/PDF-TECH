@@ -12,9 +12,20 @@ import java.io.File
  * `make_corpus_limites.py`, D-054),
  * asset de l'APK de test, et ses faits (`corpus/FACTS.json`), relus par pikepdf sur chaque fichier produit : les
  * attentes des tests viennent du générateur, jamais de la mémoire de l'auteur (docs/03-ARCHITECTURE.md §12).
+ *
+ * S'y ajoute le corpus réel (D-061, E2), nommé `reel/…` : des PDF publics, jamais dans le dépôt ni dans l'APK,
+ * téléchargés et vérifiés par leur empreinte sur PC (`tools/fetch_corpus_reel.py`), puis poussés par `adb` dans
+ * [realFolder]. Ses faits, lus de même, sont l'asset `reel-facts.json`.
  */
 internal object Corpus {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
+
+    /** Le préfixe d'un fichier du corpus réel, dans l'oracle et dans ses faits. */
+    const val REAL = "reel/"
+
+    /** Où `adb` pousse le corpus réel : le stockage externe du test, que les photographies de l'appli laissent. */
+    val realFolder: File =
+        File(checkNotNull(instrumentation.targetContext.getExternalFilesDir(null)), "corpus-reel")
 
     /**
      * Où [file] copie les assets : un dossier du test, que les photographies de l'espace de l'appli laissent hors champ.
@@ -25,20 +36,29 @@ internal object Corpus {
     val copies: File = instrumentation.targetContext.getDir("corpus", Context.MODE_PRIVATE)
 
     /** Les faits de chaque fichier, par chemin relatif à `corpus/` (`p6/…` pour le corpus de P6). */
-    val facts: Map<String, FileFacts> by lazy {
-        val files = JSONObject(instrumentation.context.assets.open("FACTS.json").use { String(it.readBytes()) })
+    val facts: Map<String, FileFacts> by lazy { factsOf("FACTS.json") }
+
+    /** Les faits de chaque fichier du corpus réel, par son nom dans l'oracle (`reel/…`). */
+    val realFacts: Map<String, FileFacts> by lazy { factsOf("reel-facts.json") }
+
+    private fun factsOf(asset: String): Map<String, FileFacts> {
+        val files = JSONObject(instrumentation.context.assets.open(asset).use { String(it.readBytes()) })
             .getJSONObject("files")
-        files.keys().asSequence().associateWith { FileFacts(files.getJSONObject(it)) }
+        return files.keys().asSequence().associateWith { FileFacts(files.getJSONObject(it)) }
     }
 
     private val copied = HashSet<String>()
 
     /**
-     * [name], copié de l'asset dans [copies], une fois par exécution (une copie d'une exécution précédente peut venir
-     * d'un autre corpus) : PdfBox lit un descripteur, pas un flux.
+     * [name] : un fichier du corpus réel, là où `adb` l'a poussé ; sinon l'asset, copié dans [copies] une fois par
+     * exécution (une copie d'une exécution précédente peut venir d'un autre corpus) : PdfBox lit un descripteur, pas
+     * un flux.
      */
+    fun file(name: String): File =
+        if (name.startsWith(REAL)) File(realFolder, name.removePrefix(REAL)) else copied(name)
+
     @Synchronized
-    fun file(name: String): File = File(copies, name).also { copy ->
+    private fun copied(name: String): File = File(copies, name).also { copy ->
         if (copied.add(name)) {
             copy.parentFile?.mkdirs()
             instrumentation.context.assets.open(name).use { input -> copy.outputStream().use { input.copyTo(it) } }

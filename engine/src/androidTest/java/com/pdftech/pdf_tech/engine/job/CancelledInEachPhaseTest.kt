@@ -18,6 +18,7 @@ import com.pdftech.pdf_tech.engine.document.Corpus
 import com.pdftech.pdf_tech.engine.document.HandWrittenPdf
 import com.pdftech.pdf_tech.engine.document.TestLimits
 import com.pdftech.pdf_tech.engine.service.AppFiles
+import com.pdftech.pdf_tech.engine.service.CorpusPart
 import com.pdftech.pdf_tech.engine.service.FrontierHarness
 import com.pdftech.pdf_tech.engine.service.PivoterOracle
 import com.pdftech.pdf_tech.engine.service.ProofExport
@@ -91,7 +92,7 @@ class CancelledInEachPhaseTest {
      */
     @Test
     fun aDocumentRefusedBeforePdfBoxLeavesNothingOpen() {
-        val case = PivoterOracle.families.getValue(SMALL)
+        val case = PivoterOracle.families(CorpusPart.VERSIONED).getValue(SMALL)
         val input = Corpus.file(case.input)
         val ref = newWorkspace()
         val routed = Tools.route(case.request(ref))
@@ -108,7 +109,7 @@ class CancelledInEachPhaseTest {
 
     @Test
     fun eachCaseCancelledInTheHeartOfEachPhaseLeavesByTheCancellationAndLeavesNothingBehind() {
-        val subjects = PivoterOracle.families.map { (family, case) ->
+        val subjects = PivoterOracle.families(CorpusPart.VERSIONED).map { (family, case) ->
             Subject(family, Corpus.file(case.input), case.expected.getString("mode") == PivoterOracle.INCREMENTAL) {
                 case.request(it)
             }
@@ -159,7 +160,7 @@ class CancelledInEachPhaseTest {
             fiche.problems += AppFiles.inside(directory).filterNot(LEFT_BY_A_CANCELLED_TASK::contains)
                 .map { "laissé dans l'espace de travail : $it" }
             fiche.problems += openUnder(directory, recording.subject.input).map { "encore ouvert : $it" }
-            fiche.problems += AppFiles.of(context, excludedWith(directory)).changedSince(before)
+            fiche.problems += AppFiles.beside(context, directory).changedSince(before)
                 .map { "hors de son espace : $it" }
         }
         fiche
@@ -175,7 +176,7 @@ class CancelledInEachPhaseTest {
         val directory = directoryOf(ref)
         try {
             val plan = if (stage == Stage.RUN) planned(subject, ref) else null
-            val before = AppFiles.of(context, excludedWith(directory))
+            val before = AppFiles.beside(context, directory)
             return TaskScope(workspaces.resolve(ref), subject.input, cancelAt).use { scope ->
                 val outcome = outcomeOf(DocumentTask(Tools.route(subject.request(ref)), scope), stage, plan)
                 Attempt(scope, outcome, directory, before).judge()
@@ -226,9 +227,6 @@ class CancelledInEachPhaseTest {
     }
 
     private fun directoryOf(ref: WorkspaceRef) = File(Workspaces.rootIn(context), ref.name)
-
-    /** Ce que les photographies des dossiers de l'appli laissent hors champ : ce qui est au test, et [workspace]. */
-    private fun excludedWith(workspace: File) = listOf(Corpus.copies, ProofExport.root(context), workspace)
 
     /** Un cas : son nom, son entrée, s'il s'enregistre par un ajout, et sa demande dans un espace. */
     private class Subject(

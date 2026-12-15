@@ -30,7 +30,11 @@ import com.pdftech.pdf_tech.engine.contract.Plan
 import com.pdftech.pdf_tech.engine.contract.PlanTerms
 import com.pdftech.pdf_tech.engine.contract.RotatePages
 import com.pdftech.pdf_tech.engine.contract.WorkspaceRef
+import com.pdftech.pdf_tech.engine.document.ChannelBytes
+import com.pdftech.pdf_tech.engine.document.ChannelReads
 import com.pdftech.pdf_tech.engine.document.Corpus
+import com.pdftech.pdf_tech.engine.document.Limits
+import com.pdftech.pdf_tech.engine.document.ToolLimits
 import com.pdftech.pdf_tech.engine.job.InputCopy
 import com.pdftech.pdf_tech.engine.write.AndroidDiskSpace
 import com.pdftech.pdf_tech.engine.write.Workspace
@@ -45,6 +49,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import java.io.File
+import java.io.FileInputStream
 import java.io.IOException
 import java.io.InterruptedIOException
 import java.security.MessageDigest
@@ -278,8 +283,19 @@ internal abstract class FrontierHarness(serviceClass: Class<out Service> = Probe
         return condition()
     }
 
-    /** Le délai d'une demande sur [input], qui suit sa taille : 20 s, plus une seconde par Mio. */
-    protected fun timeoutFor(input: File): Long = TIMEOUT_MILLIS + input.length() / MIB * MILLIS_PER_MIB
+    /**
+     * Le délai d'une demande sur [input], qui suit ce qu'elle coûte : 20 s, plus une seconde par Mio, plus une par
+     * millier d'objets, comptés comme Pivoter les compte avant PdfBox ([ToolLimits.count]). L'analyse de PdfBox suit
+     * les objets plus que la taille : mesuré sur le corpus réel (D-061, E2), un fichier de 21 Mio et 127 000 objets
+     * demande, `check` puis `run`, de 54 s (API 26) à 96 s (API 34) dans cet APK de test, qui est debuggable. Un délai
+     * de test, qui attrape un moteur bloqué ; les limites de production se mesurent sur une version non debuggable (E3).
+     */
+    protected fun timeoutFor(input: File): Long =
+        TIMEOUT_MILLIS + input.length() / MIB * MILLIS_PER_MIB + objectsIn(input) * MILLIS_PER_THOUSAND_OBJECTS / THOUSAND
+
+    private fun objectsIn(input: File): Long = FileInputStream(input).channel.use { channel ->
+        Limits.ROTATE.count(ChannelBytes(channel, ChannelReads()) {}) {}.objects
+    }
 
     companion object {
         const val PROBE = ":probe"
@@ -291,6 +307,8 @@ internal abstract class FrontierHarness(serviceClass: Class<out Service> = Probe
         const val POLL_MILLIS = 50L
         private const val MIB = 1024 * 1024
         private const val MILLIS_PER_MIB = 1_000L
+        private const val MILLIS_PER_THOUSAND_OBJECTS = 1_000L
+        private const val THOUSAND = 1_000L
 
         /** Le nom de la sortie d'un outil sur un document. */
         const val OUTPUT = "document.pdf"

@@ -178,3 +178,28 @@ réparation d'un R6 ouvert par son seul propriétaire.
 `p6/certificat-corpus.crt` (PEM, racine de confiance du juge). Il s'appelle `.crt`, pas `.pem` comme dans le
 prototype : le `.gitignore` du dépôt ignore tout `*.pem`, forme des clés. `signe-certificat.pdf` a son propre
 certificat, non gardé.
+
+## Corpus réel (`reel.json`, `reel-facts.json`) : des PDF publics, hors du dépôt (D-061, E2)
+
+Ce qu'aucun générateur n'écrit : Word et sa table hybride, LibreOffice, deux moteurs TeX, un formulaire LiveCycle à
+XFA et droits d'usage, une vraie signature CAdES ajoutée par une révision, un scan de copieur, un gros document
+chiffré en RC4 au mot de passe utilisateur vide, un AES-256 aux droits retirés, 60 Mio de cartes en JPEG. Onze
+fichiers, 88,5 Mio, choisis le 2026-12-15 pour leur adresse stable (Zenodo, commits épinglés, journal officiel) ;
+`reel.json` dit pour chacun l'adresse, l'empreinte SHA-256, la taille, le producteur et la raison.
+
+**Jamais dans le dépôt ni dans l'APK** : ils ne sont pas à nous. `tools/fetch_corpus_reel.py` les télécharge dans
+`corpus-reel/` (ignoré par Git), refuse un fichier dont l'empreinte diffère, puis écrit `reel-facts.json`, leurs faits
+relus comme ceux de `FACTS.json` (mêmes clés), sous `reel/<nom>`. Le propriétaire d'un chiffré n'est pas connu
+(`owner` null), sauf s'il est le mot de passe utilisateur, que qpdf voit. `tools/make_oracle_pivoter.py` en tire les
+cas réels de `pivoter.json`, après ceux du corpus versionné, que leur ajout ne change pas.
+
+```
+python -I -X utf8 tools/fetch_corpus_reel.py corpus corpus-reel
+python -I -X utf8 tools/make_oracle_pivoter.py corpus
+adb -s <série> push corpus-reel/. /sdcard/Android/data/com.pdftech.pdf_tech.engine.test/files/corpus-reel/
+```
+
+La matrice et les familles (tube, annulations) jouent chacune les deux parts du corpus : sans le corpus réel sur l'appareil
+(la CI), la part réelle s'arrête sur une hypothèse non tenue, sautée et jamais verte ; un corpus réel incomplet est un
+échec. Le juge (`tools/check_pivoter.py --reel corpus-reel`) compare l'entrée exportée d'un cas réel à l'empreinte de
+`reel.json`.

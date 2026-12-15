@@ -159,6 +159,7 @@ class Known:
     user: str | None = None
     owner: str | None = None
     structure_sound: bool = True
+    owner_known: bool = True  # faux pour un fichier réel (D-061, E2) : de ses mots de passe, seul l'utilisateur se sait
 
 
 KNOWN = {
@@ -660,15 +661,18 @@ def read_facts(path: Path, known: Known) -> tuple[dict, list[str]]:
 def standard_encryption(pdf: pikepdf.Pdf, raw: bytes, known: Known, problems: list[str]) -> dict:
     """Le chiffrement relu par qpdf sur le fichier ouvert avec le mot de passe utilisateur : filtre, R, P (entier
     signé de 32 bits), droits de l'utilisateur. Les mots de passe du générateur sont rejoués (utilisateur,
-    propriétaire), et un faux doit être refusé (contrôle négatif)."""
-    if known.user is None or known.owner is None:
+    propriétaire), et un faux doit être refusé (contrôle négatif). Le propriétaire d'un fichier réel n'est pas connu,
+    sauf s'il est le mot de passe utilisateur, que qpdf voit : PdfBox, qui l'essaie d'abord, ouvre alors en
+    propriétaire."""
+    if known.user is None or (known.owner is None and known.owner_known):
         problems.append("chiffré, et le générateur n'en donne pas les mots de passe")
     if not pdf.user_password_matched:
         problems.append(f"« {known.user} » n'est pas le mot de passe utilisateur")
-    if known.owner is not None:
-        with pikepdf.open(io.BytesIO(raw), password=known.owner) as as_owner:
+    owner = known.owner if known.owner_known or not pdf.owner_password_matched else known.user
+    if owner is not None:
+        with pikepdf.open(io.BytesIO(raw), password=owner) as as_owner:
             if not as_owner.owner_password_matched:
-                problems.append(f"« {known.owner} » n'est pas le mot de passe propriétaire")
+                problems.append(f"« {owner} » n'est pas le mot de passe propriétaire")
     if qpdf_opens(raw, "mauvais"):
         problems.append("s'ouvre avec un mauvais mot de passe")
     encrypt = pdf.trailer.Encrypt
@@ -678,10 +682,10 @@ def standard_encryption(pdf: pikepdf.Pdf, raw: bytes, known: Known, problems: li
         "revision": int(encrypt.R),
         "permissions": p - (1 << 32) if p & (1 << 31) else p,
         "user": known.user,
-        "owner": known.owner,
+        "owner": owner,
         "user_rights": sorted(right for right in RIGHTS if getattr(pdf.allow, right)),
-        "reencryptable": None if known.user is None or known.owner is None
-        else keeps_passwords(known.user, known.owner, int(encrypt.R)),
+        "reencryptable": None if known.user is None or owner is None
+        else keeps_passwords(known.user, owner, int(encrypt.R)),
     }
 
 
@@ -866,15 +870,21 @@ def corpus_facts(root: Path, scope: list[str], known: Callable[[str], Known]) ->
 def write_facts_json(root: Path, facts: dict[str, dict]) -> list[str]:
     """Écrit [root]/FACTS.json, un fichier par ligne, puis le relit : chaque PDF sous [root] doit y être, et rien
     d'autre."""
-    entries = ",\n".join(f"  {json.dumps(name, ensure_ascii=False)}: {json.dumps(value, ensure_ascii=False)}"
-                         for name, value in facts.items())
     path = root / "FACTS.json"
-    path.write_text(f'{{\n "about": {json.dumps(FACTS_ABOUT, ensure_ascii=False)},\n "files": {{\n{entries}\n }}\n}}\n',
-                    encoding="utf-8", newline="\n")  # LF partout, comme le veut .gitattributes
+    write_facts(path, FACTS_ABOUT, facts)
     written = set(json.loads(path.read_text(encoding="utf-8"))["files"])
     on_disk = pdfs_under(root)
     return ([f"{name} : sur le disque, absent de FACTS.json" for name in sorted(on_disk - written)]
             + [f"{name} : dans FACTS.json, absent du disque" for name in sorted(written - on_disk)])
+
+
+def write_facts(path: Path, about: str, facts: dict[str, dict]) -> None:
+    """Des faits au format de FACTS.json : [about], puis un fichier par ligne ; LF partout, comme le veut
+    .gitattributes (sous Windows, write_text écrirait CRLF)."""
+    entries = ",\n".join(f"  {json.dumps(name, ensure_ascii=False)}: {json.dumps(value, ensure_ascii=False)}"
+                         for name, value in facts.items())
+    path.write_text(f'{{\n "about": {json.dumps(about, ensure_ascii=False)},\n "files": {{\n{entries}\n }}\n}}\n',
+                    encoding="utf-8", newline="\n")
 
 
 def pdfs_under(root: Path) -> set[str]:

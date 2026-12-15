@@ -137,6 +137,36 @@ class ChangeTrackerTest {
         assertThat(tracker.changes(graph(), uncancelled).keys).containsExactly(key(6))
     }
 
+    /** L'empreinte passe par blocs : ce qui finit la forme, dans le dernier, compte autant que ce qui la commence. */
+    @Test
+    fun `sees a change at the end of a form longer than a block`() {
+        repeat(MANY_VALUES) { annots.add(COSInteger.get(it.toLong())) }
+        val tracker = ChangeTracker.snapshot(graph(), uncancelled)
+        annots.set(annots.size() - 1, COSInteger.get(-1))
+
+        assertThat(tracker.changes(graph(), uncancelled).keys).containsExactly(key(4))
+    }
+
+    /** Une feuille plus longue qu'un bloc entre dans l'empreinte sans y passer : jusqu'à son dernier octet. */
+    @Test
+    fun `sees a change at the end of a leaf longer than a block`() {
+        val long = ByteArray(LONG_LEAF_BYTES) { 'a'.code.toByte() }
+        annotation.setItem(COSName.CONTENTS, COSString(long))
+        val tracker = ChangeTracker.snapshot(graph(), uncancelled)
+        long[long.lastIndex] = 'b'.code.toByte()
+        annotation.setItem(COSName.CONTENTS, COSString(long))
+
+        assertThat(tracker.changes(graph(), uncancelled).keys).containsExactly(key(5))
+    }
+
+    @Test
+    fun `a reference to another object is a change`() {
+        val tracker = ChangeTracker.snapshot(graph(), uncancelled)
+        page.setItem(COSName.PARENT, objects[0])
+
+        assertThat(tracker.changes(graph(), uncancelled).keys).containsExactly(key(3))
+    }
+
     @Test
     fun `a reference and the numbered dictionary itself are the same thing`() {
         val tracker = ChangeTracker.snapshot(graph(), uncancelled)
@@ -332,6 +362,12 @@ class ChangeTrackerTest {
         /** Plus de deux morceaux de lecture de [ChangeTracker], et pas un multiple de leur taille. */
         const val LONG_STREAM_BYTES = 150_001
         const val LONG_STREAM_PIECES = 3
+
+        /** Des entiers dont la forme tient en plusieurs blocs de l'empreinte (8 Kio), le dernier entamé. */
+        const val MANY_VALUES = 5_001
+
+        /** Une chaîne plus longue qu'un bloc de l'empreinte. */
+        const val LONG_LEAF_BYTES = 20_000
 
         /** Assez de pages pour qu'un ordre de hasard ne tombe pas sur celui des numéros. */
         const val MANY_PAGES = 12

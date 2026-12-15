@@ -1,6 +1,7 @@
 package com.pdftech.pdf_tech.engine.service
 
 import androidx.test.platform.app.InstrumentationRegistry
+import com.google.common.truth.Truth.assertWithMessage
 import com.pdftech.pdf_tech.engine.contract.InputRef
 import com.pdftech.pdf_tech.engine.contract.Outcome
 import com.pdftech.pdf_tech.engine.contract.Outputs
@@ -9,10 +10,13 @@ import com.pdftech.pdf_tech.engine.contract.PlanTerms
 import com.pdftech.pdf_tech.engine.contract.RotatePages
 import com.pdftech.pdf_tech.engine.contract.Rotation
 import com.pdftech.pdf_tech.engine.contract.WorkspaceRef
+import com.pdftech.pdf_tech.engine.document.Corpus
 import com.pdftech.pdf_tech.engine.document.OracleVerdicts
 import com.pdftech.pdf_tech.engine.document.objects
 import com.pdftech.pdf_tech.engine.document.stringOrNull
 import org.json.JSONObject
+import org.junit.Assume.assumeTrue
+import java.io.File
 
 /**
  * L'oracle de Pivoter (D-061, E1) : `corpus/pivoter.json`, écrit hors du moteur par `tools/make_oracle_pivoter.py`,
@@ -28,16 +32,52 @@ internal object PivoterOracle {
         JSONObject(assets.open("pivoter.json").use { String(it.readBytes()) })
     }
 
-    val cases: List<OracleCase> by lazy { json.getJSONArray("cases").objects().map(::OracleCase) }
+    private val all: List<OracleCase> by lazy { json.getJSONArray("cases").objects().map(::OracleCase) }
 
-    /** Le cas de chaque famille, par son nom : petit, gros, chiffré, signé, incrémental, complet. */
-    val families: Map<String, OracleCase> by lazy {
-        val chosen = json.getJSONObject("families")
-        chosen.keys().asSequence().associateWith { family -> cases.single { it.id == chosen.getString(family) } }
+    private val chosen: Map<String, OracleCase> by lazy {
+        val families = json.getJSONObject("families")
+        families.keys().asSequence().associateWith { family -> all.single { it.id == families.getString(family) } }
     }
+
+    /** Les cas de [part]. */
+    fun cases(part: CorpusPart): List<OracleCase> = all.filter(part::holds)
+
+    /**
+     * Le cas de chaque famille de [part], par son nom : petit, gros, chiffré, signé, incrémental et complet pour le
+     * corpus versionné ; « reel » pour le corpus réel.
+     */
+    fun families(part: CorpusPart): Map<String, OracleCase> =
+        chosen.filterValues(part::holds).also { check(it.isNotEmpty()) { "aucune famille pour $part" } }
 
     /** Le mode d'enregistrement de [output] : un ajout commence par l'entrée, octet pour octet. */
     fun modeOf(output: ByteArray, input: ByteArray): String = if (output.startsWith(input)) INCREMENTAL else FULL
+}
+
+/**
+ * Les deux parts du corpus (D-061, E2) : le corpus versionné, asset de l'APK de test, et le corpus réel, que `adb`
+ * pousse sur l'appareil. Les tests de la partie E jouent l'une puis l'autre ; chacune exporte dans son dossier.
+ */
+internal enum class CorpusPart(private val suffix: String) {
+    VERSIONED(""),
+    REAL("-reel"),
+    ;
+
+    fun holds(case: OracleCase): Boolean = case.input.startsWith(Corpus.REAL) == (this == REAL)
+
+    /** Le dossier d'export de [suite] pour cette part : `matrice`, `matrice-reel`. */
+    fun export(suite: String): String = suite + suffix
+
+    /**
+     * Les fichiers de cette part sont sur l'appareil. Le corpus réel absent arrête le test sur une hypothèse : sauté,
+     * jamais vert (la CI n'a pas ces fichiers) ; présent en partie, c'est un échec : une copie interrompue ou périmée.
+     */
+    fun assumeOnTheDevice() {
+        if (this == VERSIONED) return
+        val files = Corpus.realFacts.keys.map(Corpus::file)
+        assumeTrue("corpus réel absent de ${Corpus.realFolder}", files.any(File::exists))
+        assertWithMessage("corpus réel incomplet dans ${Corpus.realFolder}").that(files.filterNot(File::exists))
+            .isEmpty()
+    }
 }
 
 /**
