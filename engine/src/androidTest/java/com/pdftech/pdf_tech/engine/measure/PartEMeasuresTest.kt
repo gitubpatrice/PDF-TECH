@@ -20,7 +20,7 @@ import java.io.File
  * l'appareil qui l'a prise (`appareil.json`), que `adb pull` rapatrie et que `tools/mesures_pivoter.py` lit (sauf les
  * fiches sous lest, dont les durées ne valent rien). Le test n'affirme que ce qui doit tenir : chaque issue est celle de
  * l'oracle, chaque annulation annule, chaque besoin en tas tient dans la moitié du tas, chaque livraison d'une entrée
- * donne la même empreinte.
+ * donne la même empreinte. `-e cas <texte>` restreint chaque test aux cas dont le nom le contient ([Measures.selected]).
  */
 class PartEMeasuresTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
@@ -62,8 +62,9 @@ class PartEMeasuresTest {
         Measures.describeDevice(run)
         val maxMemory = Runtime.getRuntime().maxMemory()
         val heapMiB = (maxMemory / MIB).toInt()
-        val cases = (MeasureCorpus.cases + PivoterOracle.cases(CorpusPart.REAL)).filter(OracleCase::writes)
-            .distinctBy(OracleCase::input)
+        val cases = Measures.selected(
+            (MeasureCorpus.cases + PivoterOracle.cases(CorpusPart.REAL)).filter(OracleCase::writes).distinctBy(OracleCase::input),
+        )
         val needs = cases.associateWith { case ->
             HeapNeed.search(heapMiB) { ballast ->
                 val fiche = measure(case, File(run, "${case.id}--lest-$ballast.json"), MeasureConditions(ballastMiB = ballast))
@@ -95,7 +96,7 @@ class PartEMeasuresTest {
         val run = ProofExport.run(context, COPY)
         Measures.describeDevice(run)
         val largest = MeasureCorpus.cases.filter(OracleCase::writes).maxBy { Corpus.file(it.input).length() }
-        val cases = (PivoterOracle.cases(CorpusPart.REAL) + largest).distinctBy(OracleCase::input)
+        val cases = Measures.selected((PivoterOracle.cases(CorpusPart.REAL) + largest).distinctBy(OracleCase::input))
         val problems = cases.flatMap { case ->
             val fiches = Delivery.entries.flatMap { delivery ->
                 (1..REPEATS).map { repeat ->
@@ -117,7 +118,8 @@ class PartEMeasuresTest {
         val run = ProofExport.run(context, CANCELLATIONS)
         Measures.describeDevice(run)
         val cancels = Stage.entries.flatMap { stage -> stage.starts().map { (phase, _) -> CancelPoint(stage, phase) } }
-        val problems = CorpusPart.entries.flatMap { PivoterOracle.families(it).values }.flatMap { case ->
+        val families = Measures.selected(CorpusPart.entries.flatMap { PivoterOracle.families(it).values })
+        val problems = families.flatMap { case ->
             cancels.mapNotNull { cancel ->
                 val fiche = measure(case, File(run, "${case.id}--${cancel.stage}-${cancel.phase}.json"), MeasureConditions(cancel = cancel))
                 val outcome = fiche.optJSONObject(cancel.stage.name)?.optString(Fiche.OUTCOME)
@@ -130,7 +132,7 @@ class PartEMeasuresTest {
     private fun measureEachThreeTimes(cases: List<OracleCase>, suite: String) {
         val run = ProofExport.run(context, suite)
         Measures.describeDevice(run)
-        val problems = cases.flatMap { case ->
+        val problems = Measures.selected(cases).flatMap { case ->
             (1..REPEATS).mapNotNull { repeat ->
                 val fiche = measure(case, File(run, "${case.id}--$repeat.json"))
                 if (fiche.optBoolean(Fiche.ADMITTED)) null else "${case.id} ($repeat) : ${outcomes(fiche)}"

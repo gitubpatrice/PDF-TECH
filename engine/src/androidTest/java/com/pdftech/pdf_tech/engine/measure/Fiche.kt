@@ -15,6 +15,9 @@ internal object Fiche {
 
     const val CANCELLED = "annulée"
 
+    /** Ce qu'une étape a levé, hors annulation, ses causes et le haut de leur pile ; absente sinon. */
+    const val TRACE = "trace"
+
     /** L'empreinte de l'entrée que le plan garde, « taille sha256 » (E3.4) ; absente sans plan. */
     const val FINGERPRINT = "fingerprint"
 

@@ -13,6 +13,7 @@ import android.os.Messenger
 import android.os.ParcelFileDescriptor
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.common.truth.Truth.assertWithMessage
+import com.pdftech.pdf_tech.engine.service.OracleCase
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assume.assumeTrue
@@ -32,6 +33,17 @@ internal object Measures {
         "mesures non demandées (-e $ARGUMENT 1)",
         InstrumentationRegistry.getArguments().getString(ARGUMENT) == "1",
     )
+
+    /**
+     * Les cas de [cases] dont le nom contient le texte de `-e cas <texte>`, tous sans lui : une mesure se rejoue sur un
+     * document. Un texte qui n'en garde aucun est une faute de frappe, pas un passage vide.
+     */
+    fun selected(cases: List<OracleCase>): List<OracleCase> {
+        val text = InstrumentationRegistry.getArguments().getString(CASE_ARGUMENT) ?: return cases
+        val kept = cases.filter { text in it.id }
+        assertWithMessage("aucun cas ne contient « $text »").that(kept).isNotEmpty()
+        return kept
+    }
 
     /**
      * Jamais dans un APK debuggable : ART l'interprète et CheckJNI vérifie chaque appel natif, ses durées ne sont pas
@@ -95,6 +107,7 @@ internal object Measures {
     }
 
     private const val ARGUMENT = "mesures"
+    private const val CASE_ARGUMENT = "cas"
     private const val DEVICE_FILE = "appareil.json"
     private const val COMPILATION = "compilation"
     private val PROPERTIES = listOf(

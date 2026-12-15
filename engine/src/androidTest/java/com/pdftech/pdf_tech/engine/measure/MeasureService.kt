@@ -223,7 +223,19 @@ private class Measurement(private val context: Context, private val request: Mea
                 onSuccess = { it.toString() },
                 onFailure = { if (it is JobCancelledException) Fiche.CANCELLED else Fiche.error(it.javaClass) },
             ),
+        ).put(Fiche.TRACE, result.exceptionOrNull()?.takeUnless { it is JobCancelledException }?.let(::trace))
+
+        /** Ce qu'a levé l'étape, et ses causes : chacune, son message et le haut de sa pile. */
+        private fun trace(thrown: Throwable): JSONArray = JSONArray(
+            generateSequence(thrown, Throwable::cause).take(MAX_CAUSES).flatMap { each ->
+                sequenceOf("$each") + each.stackTrace.take(MAX_FRAMES).map { "  à $it" }
+            }.toList(),
         )
+
+        private companion object {
+            const val MAX_CAUSES = 5
+            const val MAX_FRAMES = 40
+        }
     }
 
     /**
