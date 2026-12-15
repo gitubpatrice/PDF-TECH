@@ -15,6 +15,12 @@ internal object Fiche {
 
     const val CANCELLED = "annulée"
 
+    /** L'empreinte de l'entrée que le plan garde, « taille sha256 » (E3.4) ; absente sans plan. */
+    const val FINGERPRINT = "fingerprint"
+
+    /** La livraison de l'entrée ([Delivery], E3.4). */
+    const val DELIVERY = "delivery"
+
     /** Le tas du processus de mesure, `Runtime.maxMemory()`, en octets. */
     const val MAX_MEMORY = "max_memory"
 

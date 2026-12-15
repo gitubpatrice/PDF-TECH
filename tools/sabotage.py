@@ -63,6 +63,15 @@ Suites :
   - `lest` : le besoin en tas cherché par le lest (D-061, E3.3 ; `HeapNeedTest`), un outil de mesure des tests
     instrumentés : la dichotomie et ses pas, l'essai à vide, chaque fiche lue pour ce qu'elle dit, le lest tenu, la
     marge de deux. Quelques minutes.
+  - `livraison` : la livraison de l'entrée et la relance de `:pdf` (D-061, E3.4) : le fournisseur du corpus poussé ne
+    sert que lui, en lecture seule, le tube par un tube et chaque octet (`CorpusProviderTest`) ; à la mesure, chaque
+    livraison d'un document donne au plan les termes de l'oracle et la même empreinte (`PartEMeasuresTest`), et un plan
+    d'après l'arrêt vient d'un `:pdf` neuf (`RelaunchMeasuresTest`). Le corpus réel et le corpus de mesure poussés sur
+    l'émulateur. Une demi-heure environ.
+
+Un test des mesures (`PartEMeasuresTest`, `RelaunchMeasuresTest`) se joue dans l'APK des mesures, non debuggable
+(`-Ppdftech.mesures=true`), avec `-e mesures 1`. Une méthode nommée qui se saute (un corpus absent de l'émulateur) ne
+dit rien : son sabotage est NON JOUÉ, son témoin ROUGE.
 
 Une garde contre une course que l'émulateur ne montre pas (le système y traite une mort avant que le client la
 voie) porte où elle a été vue échouer : le banc la nomme sans la jouer, son témoin passe ici comme les autres, et
@@ -111,6 +120,9 @@ APK = "engine/build/outputs/apk/androidTest/debug/engine-debug-androidTest.apk"
 JVM_RESULTS = "engine/build/test-results/testDebugUnitTest"
 NL = chr(10)
 INSTRUMENTED, JVM = "instrumenté", "JVM"
+# Un test des mesures (D-061, E3) : instrumenté, mais dans l'APK des mesures, non debuggable (`-Ppdftech.mesures=true`),
+# et sur demande (`-e mesures 1`) ; sans quoi il se saute, et un sabotage paraîtrait vu par un test qui n'a pas tourné.
+MEASURED = "mesuré"
 
 # Chaque classe de test que nomme un sabotage, sous PACKAGE, et où elle tourne.
 TESTS = {
@@ -166,6 +178,9 @@ TESTS = {
     "CancelledInEachPhaseTest": ("job.CancelledInEachPhaseTest", INSTRUMENTED),
     "SaveSizeOnTheCorpusTest": ("write.SaveSizeOnTheCorpusTest", INSTRUMENTED),
     "HeapNeedTest": ("measure.HeapNeedTest", INSTRUMENTED),
+    "CorpusProviderTest": ("measure.CorpusProviderTest", INSTRUMENTED),
+    "PartEMeasuresTest": ("measure.PartEMeasuresTest", MEASURED),
+    "RelaunchMeasuresTest": ("service.RelaunchMeasuresTest", MEASURED),
 }
 
 
@@ -2181,6 +2196,50 @@ LEST = [Sabotage(*entry, sources=TEST_SOURCES) for entry in [
      "theMarginOfTwoHoldsUpToHalfTheHeap"),
 ]]
 
+# La livraison de l'entrée et la relance de `:pdf` (D-061, E3.4) : le fournisseur du corpus, ce qu'il sert et comment
+# (`CorpusProviderTest`, l'APK ordinaire) ; puis les mesures (l'APK des mesures) : la copie de chaque livraison, qui
+# doit voir un tube tronqué, une empreinte qui dépend de la livraison et des termes du plan faux, et la relance, qui
+# doit voir un plan d'après l'arrêt fait par le même `:pdf`.
+COPY_FINGERPRINT = "PartEMeasuresTest#eachDeliveryOfADocumentGivesItsPlanTheSameFingerprint"
+PROVIDER = "measure/CorpusProvider.kt"
+TRUNCATED_PIPE = ("FileInputStream(file).use { it.copyTo(FileOutputStream(write.fileDescriptor), CHUNK_BYTES) }",
+                  "FileOutputStream(write.fileDescriptor).write(file.readBytes().let { it.copyOf(it.size - 1) })")
+LIVRAISON = [Sabotage(*entry, sources=TEST_SOURCES) for entry in [
+    ("fournisseur hors du corpus poussé", PROVIDER,
+     "roots.none { file.startsWith(it) } ||",
+     "false ||",
+     "aNameThatLeavesThePushedCorpusIsRefusedByEachProvidedWay"),
+    ("livraisons du fournisseur ouvertes en direct", PROVIDER,
+     "checkNotNull(context.contentResolver.openFileDescriptor(CorpusProvider.uri(context, way, name), \"r\"))",
+     "checkNotNull(ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY))",
+     "aNameThatLeavesThePushedCorpusIsRefusedByEachProvidedWay"),
+    ("fournisseur en écriture", PROVIDER,
+     "if (mode != \"r\") throw",
+     "if (false) throw",
+     "onlyReadingIsServed"),
+    ("tube servi en fichier", PROVIDER,
+     "Delivery.PROVIDED_PIPE -> streamed(file)",
+     "Delivery.PROVIDED_PIPE -> ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)",
+     "eachDeliveryGivesTheBytesOfTheFileThePipeThroughAPipe"),
+    ("tube sans son dernier octet", PROVIDER, *TRUNCATED_PIPE,
+     "eachDeliveryGivesTheBytesOfTheFileThePipeThroughAPipe"),
+    ("tube sans son dernier octet, à la mesure", PROVIDER, *TRUNCATED_PIPE, COPY_FINGERPRINT),
+    ("empreinte qui dépend de la livraison", "measure/MeasureService.kt",
+     "\"${plan.fingerprint.size} ${plan.fingerprint.sha256}\"",
+     "\"${plan.fingerprint.size} ${plan.fingerprint.sha256} ${request.conditions.delivery}\"",
+     COPY_FINGERPRINT),
+    ("relance sans arrêt de :pdf", "service/RelaunchMeasuresTest.kt",
+     "if (afterStop) stopEngine()",
+     "if (afterStop) Unit",
+     "RelaunchMeasuresTest#eachPlanAfterAStoppedPdfIsMadeByAFreshPdf"),
+]] + [
+    # Le plan de chaque livraison jugé par ses termes (`PivoterOracle.plans`) : la garde qui tait l'historique gardé.
+    Sabotage("historique gardé non dit, à la copie", "document/Guard.kt",
+             "                PlanTerms(consequences = setOf(Consequence.HistoryKept) + lost),",
+             "                PlanTerms(consequences = lost),",
+             COPY_FINGERPRINT),
+]
+
 SUITES = {
     "frontiere": ("FrontierTest", FRONTIER),
     "document": ("DocumentOpenerTest", DOCUMENT),
@@ -2196,6 +2255,7 @@ SUITES = {
     "coeur": ("CancelledInEachPhaseTest", COEUR),
     "revision": (CORPUS_SIZES, REVISION),
     "lest": ("HeapNeedTest", LEST),
+    "livraison": ("CorpusProviderTest", LIVRAISON),
 }
 
 
@@ -2239,13 +2299,15 @@ class Bench:
         n'est pas un test qui échoue."""
         if test.where == JVM:
             return self.jvm(test)
-        if install and not self.install():
+        if install and not self.install(measured=test.where == MEASURED):
             return None
         return self.instrumented(test)
 
-    def install(self) -> bool:
-        """Compile l'APK de test de la copie et l'installe. Faux sur un échec : l'APK précédent serait jugé."""
-        for args, cwd in (([self.gradlew, "-q", ":engine:assembleDebugAndroidTest"], self.copy),
+    def install(self, measured: bool = False) -> bool:
+        """Compile l'APK de test de la copie, celui des mesures si [measured], et l'installe. Faux sur un échec : l'APK
+        précédent serait jugé."""
+        build = [self.gradlew, "-q", ":engine:assembleDebugAndroidTest"] + (["-Ppdftech.mesures=true"] if measured else [])
+        for args, cwd in ((build, self.copy),
                           ([self.adb, "-s", self.serial, "install", "-r", "-t", str(self.copy / APK)], None)):
             result = run(args, cwd=cwd)
             if result.returncode != 0:
@@ -2255,10 +2317,15 @@ class Bench:
 
     def instrumented(self, test: Test) -> bool | None:
         target = test.cls if test.method is None else f"{test.cls}#{test.method}"
-        output = run([self.adb, "-s", self.serial, "shell", "am", "instrument", "-w", "-r",
+        asked = ["-e", "mesures", "1"] if test.where == MEASURED else []
+        output = run([self.adb, "-s", self.serial, "shell", "am", "instrument", "-w", "-r", *asked,
                       "-e", "class", target, RUNNER]).stdout
         if "FAILURES!!!" in output or re.search(r"^INSTRUMENTATION_STATUS_CODE: -2$", output, re.MULTILINE):
             return False
+        # Une méthode nommée qui se saute (une hypothèse non tenue : un corpus absent de l'émulateur) n'a rien dit.
+        if test.method is not None and re.search(r"^INSTRUMENTATION_STATUS_CODE: -4$", output, re.MULTILINE):
+            print(output[-3000:])
+            return None
         if re.search(r"^OK \(\d+ tests?\)", output, re.MULTILINE):
             return True
         print(output[-3000:])
@@ -2288,7 +2355,7 @@ def unplayable(sabotages: list[Sabotage], suite_class: str, copy: Path) -> list[
         if (copy / sabotage.sources / sabotage.file).read_text(encoding="utf-8").count(sabotage.old) != 1:
             problems.append(f"{sabotage.name} : texte d'origine absent ou répété dans {sabotage.file}")
         test = Test.of(sabotage.test, suite_class)
-        source_set = "androidTest" if test.where == INSTRUMENTED else "test"
+        source_set = "test" if test.where == JVM else "androidTest"
         source = copy / "engine/src" / source_set / "java" / (test.cls.replace(".", "/") + ".kt")
         declared = rf"fun\s+`?{re.escape(test.method or '')}`?\s*\("
         if not source.exists() or (test.method and not re.search(declared, source.read_text(encoding="utf-8"))):
@@ -2339,12 +2406,16 @@ def main() -> int:
                 path.write_bytes(pristine.encode("utf-8"))
             print(f"{sabotage.name:42} {sabotage.test:62} {VERDICTS[passed]}", flush=True)
             failures += 0 if passed is False else 1
-        if not bench.install():
-            return 1
-        for test in sorted({sabotage.test for sabotage in sabotages}):
-            green = bench.judge(Test.of(test, suite_class), install=False) is True
-            print(f"{'(témoin)':42} {test:62} {'vert' if green else 'ROUGE'}", flush=True)
-            failures += 0 if green else 1
+        # Les témoins, sur la copie intacte : ceux de l'APK ordinaire, puis ceux de l'APK des mesures.
+        witnesses = sorted({sabotage.test for sabotage in sabotages})
+        for measured in (False, True):
+            tests = [test for test in witnesses if (Test.of(test, suite_class).where == MEASURED) == measured]
+            if tests and not bench.install(measured):
+                return 1
+            for test in tests:
+                green = bench.judge(Test.of(test, suite_class), install=False) is True
+                print(f"{'(témoin)':42} {test:62} {'vert' if green else 'ROUGE'}", flush=True)
+                failures += 0 if green else 1
         run([bench.gradlew, "--stop"], cwd=copy)
     print(f"{len(sabotages)} sabotages, {failures} défaut(s)")
     return 0 if failures == 0 else 1

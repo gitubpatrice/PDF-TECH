@@ -2,7 +2,8 @@
 <!--
   Les services de l'APK de test du moteur. La sonde tient le vrai binder du service dans un processus à elle, comme
   `:pdf` ; l'orphelin est un second client, dans un troisième processus, que le test tue pendant une tâche. Le service
-  des mesures (D-061, E3) fait une mesure par processus neuf, puis s'arrête.
+  des mesures (D-061, E3) fait une mesure par processus neuf, puis s'arrête ; le fournisseur du corpus lui livre
+  l'entrée depuis un autre processus.
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
@@ -24,5 +25,11 @@
             android:name="com.pdftech.pdf_tech.engine.measure.MeasureService"
             android:exported="false"
             android:process=":measure" />
+        <!-- Le fournisseur du corpus poussé (D-061, E3.4) : l'entrée d'une mesure vient d'un autre processus. -->
+        <provider
+            android:name="com.pdftech.pdf_tech.engine.measure.CorpusProvider"
+            android:authorities="${applicationId}.corpus"
+            android:exported="false"
+            android:process=":provider" />
     </application>
 </manifest>

@@ -95,7 +95,7 @@ private class Measurement(private val context: Context, private val request: Mea
             val routed = Tools.route(request.case.request(ref))
             val work =
                 DocumentWork(routed.request, routed.modification, MeasuringTool(routed.tool, memory), routed.limits)
-            val fiche = when (val ballast = Ballast.take(request.ballastMiB)) {
+            val fiche = when (val ballast = Ballast.take(request.conditions.ballastMiB)) {
                 null -> header().put(Fiche.BALLAST_REFUSED, true)
                 else -> {
                     // Un manque de mémoire hors des tâches, dans la tenue de la mesure, est celui de l'essai.
@@ -116,10 +116,10 @@ private class Measurement(private val context: Context, private val request: Mea
         }
     }
 
-    /** Sous le lest : `check`, puis `run` si le plan tient ; rien d'autre. */
+    /** Sous le lest : `check`, puis `run` si le plan tient et que la demande va jusque-là ; rien d'autre. */
     private fun stages(work: DocumentWork, workspace: Workspace): Stages {
         val checked = stage(Stage.CHECK, workspace) { DocumentTask(work, it).check() }
-        val ran = (checked.outcome as? Outcome.Done)?.value?.let { plan ->
+        val ran = (checked.outcome as? Outcome.Done)?.value?.takeIf { request.conditions.lastStage == Stage.RUN }?.let { plan ->
             stage(Stage.RUN, workspace) {
                 DocumentTask(work, it).run(plan.terms, plan.fingerprint, plan.terms.consequences)
             }
@@ -127,14 +127,24 @@ private class Measurement(private val context: Context, private val request: Mea
         return Stages(checked, ran)
     }
 
-    /** La fiche de [stages], le lest rendu : chaque étape, puis la sortie, son mode, l'issue jugée par l'oracle. */
+    /**
+     * La fiche de [stages], le lest rendu : chaque étape, l'empreinte du plan, puis la sortie, son mode, l'issue jugée
+     * par l'oracle. Un plan sans `run` (E3.4) est jugé par ses termes, comme le serait son refus.
+     */
     private fun fiche(stages: Stages, directory: File, limits: ToolLimits): JSONObject {
         val fiche = header().put(Stage.CHECK.name, stages.checked.json())
         when (val outcome = stages.checked.outcome) {
             null -> Unit
             is Outcome.Refused -> fiche.put(Fiche.ADMITTED, request.case.admits(outcome, null, null))
             is Outcome.Failed -> fiche.put(Fiche.ADMITTED, request.case.admits(outcome, null, null))
-            is Outcome.Done -> stages.ran?.let { ran(it, outcome.value, directory, fiche) }
+            is Outcome.Done -> {
+                val plan = outcome.value
+                fiche.put(Fiche.FINGERPRINT, "${plan.fingerprint.size} ${plan.fingerprint.sha256}")
+                when (val ran = stages.ran) {
+                    null -> fiche.put(Fiche.ADMITTED, request.case.plans(plan.terms))
+                    else -> ran(ran, plan, directory, fiche)
+                }
+            }
         }
         // Après les étapes : la passe de plus ne chauffe pas le JIT de la mesure.
         return fiche.put("working", working(limits))
@@ -157,9 +167,11 @@ private class Measurement(private val context: Context, private val request: Mea
         .put("sdk", Build.VERSION.SDK_INT)
         .put("debuggable", context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0)
         .put(Fiche.MAX_MEMORY, Runtime.getRuntime().maxMemory())
-        .put(Fiche.BALLAST_MIB, request.ballastMiB)
+        .put(Fiche.BALLAST_MIB, request.conditions.ballastMiB)
+        .put(Fiche.DELIVERY, request.conditions.delivery.name)
+        .put("last_stage", request.conditions.lastStage.name)
         .put("input_bytes", request.input.length())
-        .put("cancel", request.cancel?.let { JSONObject().put("stage", it.stage.name).put("phase", it.phase.name) })
+        .put("cancel", request.conditions.cancel?.let { JSONObject().put("stage", it.stage.name).put("phase", it.phase.name) })
         .put("starts", JSONObject().put(Stage.CHECK.name, starts(Stage.CHECK)).put(Stage.RUN.name, starts(Stage.RUN)))
 
     /**
@@ -181,8 +193,9 @@ private class Measurement(private val context: Context, private val request: Mea
      * document de l'étape est oublié (`MemoryProbe.forget`) quoi qu'il arrive, manque de mémoire de la mesure compris.
      */
     private fun <T> stage(stage: Stage, workspace: Workspace, task: (MeasureScope) -> Outcome<T>): Staged<T> {
-        val cancelAt = request.cancel?.takeIf { it.stage == stage }?.value
-        val scope = MeasureScope(workspace, request.input, cancelAt, memory)
+        val cancelAt = request.conditions.cancel?.takeIf { it.stage == stage }?.value
+        val opens = { request.conditions.delivery.open(context, request.case.input, request.input) }
+        val scope = MeasureScope(workspace, opens, cancelAt, memory)
         val sampler = Sampler(scope, memory).apply { start() }
         try {
             val result = runCatching { task(scope) }

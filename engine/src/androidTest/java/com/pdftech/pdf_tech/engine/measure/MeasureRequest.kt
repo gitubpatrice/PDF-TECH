@@ -36,23 +36,34 @@ internal data class CancelPoint(val stage: Stage, val phase: Phase) {
 }
 
 /**
- * Une mesure : le cas [case] de l'oracle, sur le fichier [input], `check` puis `run`, éventuellement annulée à
- * [cancel], sous un lest de [ballastMiB] Mio (E3.3) ; sa fiche s'écrit dans [fiche]. Elle traverse vers le processus des
- * mesures dans un [Bundle].
+ * Ce qui change d'une mesure à l'autre d'un même cas : l'annulation à [cancel] (E3), un lest de [ballastMiB] Mio
+ * (E3.3), l'entrée livrée par [delivery], et la dernière étape, [lastStage] (E3.4). Par défaut, une mesure ordinaire.
+ */
+internal data class MeasureConditions(
+    val cancel: CancelPoint? = null,
+    val ballastMiB: Int = 0,
+    val delivery: Delivery = Delivery.DIRECT,
+    val lastStage: Stage = Stage.RUN,
+)
+
+/**
+ * Une mesure : le cas [case] de l'oracle, sur le fichier [input], `check` puis `run`, dans les [conditions] voulues ; sa
+ * fiche s'écrit dans [fiche]. Elle traverse vers le processus des mesures dans un [Bundle].
  */
 internal class MeasureRequest(
     val case: OracleCase,
     val input: File,
-    val cancel: CancelPoint?,
     val fiche: File,
-    val ballastMiB: Int = 0,
+    val conditions: MeasureConditions = MeasureConditions(),
 ) {
     fun toBundle() = Bundle().apply {
         putString(CASE, case.json.toString())
         putString(INPUT, input.path)
         putString(FICHE, fiche.path)
-        putInt(BALLAST, ballastMiB)
-        cancel?.let {
+        putInt(BALLAST, conditions.ballastMiB)
+        putString(DELIVERY, conditions.delivery.name)
+        putString(LAST_STAGE, conditions.lastStage.name)
+        conditions.cancel?.let {
             putString(CANCEL_STAGE, it.stage.name)
             putString(CANCEL_PHASE, it.phase.name)
         }
@@ -63,17 +74,23 @@ internal class MeasureRequest(
         private const val INPUT = "input"
         private const val FICHE = "fiche"
         private const val BALLAST = "ballastMiB"
+        private const val DELIVERY = "delivery"
+        private const val LAST_STAGE = "lastStage"
         private const val CANCEL_STAGE = "cancelStage"
         private const val CANCEL_PHASE = "cancelPhase"
 
         fun of(bundle: Bundle) = MeasureRequest(
             OracleCase(JSONObject(checkNotNull(bundle.getString(CASE)))),
             File(checkNotNull(bundle.getString(INPUT))),
-            bundle.getString(CANCEL_STAGE)?.let { stage ->
-                CancelPoint(Stage.valueOf(stage), Phase.valueOf(checkNotNull(bundle.getString(CANCEL_PHASE))))
-            },
             File(checkNotNull(bundle.getString(FICHE))),
-            bundle.getInt(BALLAST),
+            MeasureConditions(
+                bundle.getString(CANCEL_STAGE)?.let { stage ->
+                    CancelPoint(Stage.valueOf(stage), Phase.valueOf(checkNotNull(bundle.getString(CANCEL_PHASE))))
+                },
+                bundle.getInt(BALLAST),
+                Delivery.valueOf(checkNotNull(bundle.getString(DELIVERY))),
+                Stage.valueOf(checkNotNull(bundle.getString(LAST_STAGE))),
+            ),
         )
     }
 }

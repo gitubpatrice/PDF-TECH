@@ -16,10 +16,11 @@ import java.io.File
 /**
  * Les mesures de Pivoter (D-061, E3), sur demande seulement (`-e mesures 1`), dans l'APK non debuggable
  * (`-Ppdftech.mesures=true`). Chaque mesure tourne dans un processus neuf ; sa fiche s'exporte dans `partie-e/mesures/`,
- * `partie-e/mesures-synthetiques/`, `partie-e/annulations-mesurees/` ou `partie-e/lest/`, avec l'appareil qui l'a prise
- * (`appareil.json`), que `adb pull` rapatrie et que `tools/mesures_pivoter.py` lit (sauf les fiches sous lest, dont les
- * durées ne valent rien). Le test n'affirme que ce qui doit tenir : chaque issue est celle de l'oracle, chaque
- * annulation annule, chaque besoin en tas tient dans la moitié du tas.
+ * `partie-e/mesures-synthetiques/`, `partie-e/annulations-mesurees/`, `partie-e/lest/` ou `partie-e/copie/`, avec
+ * l'appareil qui l'a prise (`appareil.json`), que `adb pull` rapatrie et que `tools/mesures_pivoter.py` lit (sauf les
+ * fiches sous lest, dont les durées ne valent rien). Le test n'affirme que ce qui doit tenir : chaque issue est celle de
+ * l'oracle, chaque annulation annule, chaque besoin en tas tient dans la moitié du tas, chaque livraison d'une entrée
+ * donne la même empreinte.
  */
 class PartEMeasuresTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
@@ -65,7 +66,7 @@ class PartEMeasuresTest {
             .distinctBy(OracleCase::input)
         val needs = cases.associateWith { case ->
             HeapNeed.search(heapMiB) { ballast ->
-                val fiche = measure(case, null, File(run, "${case.id}--lest-$ballast.json"), ballast)
+                val fiche = measure(case, File(run, "${case.id}--lest-$ballast.json"), MeasureConditions(ballastMiB = ballast))
                 assertWithMessage("tas du processus de mesure").that(fiche.getLong(Fiche.MAX_MEMORY)).isEqualTo(maxMemory)
                 HeapNeed.trialOf(fiche)
             }
@@ -80,6 +81,36 @@ class PartEMeasuresTest {
         assertWithMessage("besoin au-delà de la moitié du tas ($heapMiB Mio)").that(short).isEmpty()
     }
 
+    /**
+     * La copie de l'entrée livrée par le fournisseur du corpus, dans un autre processus (E3.4) : en fichier et en tube, à
+     * côté de l'ouverture directe, `check` seul, trois fois chacune. Les documents : le corpus réel, et le plus gros
+     * fichier du corpus de mesure qui va jusqu'à l'écriture (l'entrée au plafond). Chaque plan est celui de l'oracle, et
+     * les livraisons d'un document donnent au plan la même empreinte : un tube tronqué ou mal relu la changerait.
+     */
+    @Test
+    fun eachDeliveryOfADocumentGivesItsPlanTheSameFingerprint() {
+        MeasureCorpus.requireProductionCeilings()
+        MeasureCorpus.assumeOnTheDevice()
+        CorpusPart.REAL.assumeOnTheDevice()
+        val run = ProofExport.run(context, COPY)
+        Measures.describeDevice(run)
+        val largest = MeasureCorpus.cases.filter(OracleCase::writes).maxBy { Corpus.file(it.input).length() }
+        val cases = (PivoterOracle.cases(CorpusPart.REAL) + largest).distinctBy(OracleCase::input)
+        val problems = cases.flatMap { case ->
+            val fiches = Delivery.entries.flatMap { delivery ->
+                (1..REPEATS).map { repeat ->
+                    val fiche = File(run, "${case.id}--${delivery.name.lowercase()}-$repeat.json")
+                    measure(case, fiche, MeasureConditions(delivery = delivery, lastStage = Stage.CHECK))
+                }
+            }
+            val outside = fiches.filterNot { it.optBoolean(Fiche.ADMITTED) }
+                .map { "${case.id} (${it.getString(Fiche.DELIVERY)}) : ${outcomes(it)}" }
+            val fingerprints = fiches.map { it.optString(Fiche.FINGERPRINT) }.toSet()
+            outside + listOfNotNull(fingerprints.takeIf { it.size > 1 }?.let { "${case.id} : empreintes $it" })
+        }
+        assertWithMessage("plans hors de l'oracle, ou empreintes qui changent avec la livraison").that(problems).isEmpty()
+    }
+
     @Test
     fun eachFamilyCancelledAsItEntersEachPhase() {
         CorpusPart.entries.forEach(CorpusPart::assumeOnTheDevice)
@@ -88,7 +119,7 @@ class PartEMeasuresTest {
         val cancels = Stage.entries.flatMap { stage -> stage.starts().map { (phase, _) -> CancelPoint(stage, phase) } }
         val problems = CorpusPart.entries.flatMap { PivoterOracle.families(it).values }.flatMap { case ->
             cancels.mapNotNull { cancel ->
-                val fiche = measure(case, cancel, File(run, "${case.id}--${cancel.stage}-${cancel.phase}.json"))
+                val fiche = measure(case, File(run, "${case.id}--${cancel.stage}-${cancel.phase}.json"), MeasureConditions(cancel = cancel))
                 val outcome = fiche.optJSONObject(cancel.stage.name)?.optString(Fiche.OUTCOME)
                 if (outcome == Fiche.CANCELLED) null else "${case.id} à $cancel : $outcome"
             }
@@ -101,15 +132,15 @@ class PartEMeasuresTest {
         Measures.describeDevice(run)
         val problems = cases.flatMap { case ->
             (1..REPEATS).mapNotNull { repeat ->
-                val fiche = measure(case, null, File(run, "${case.id}--$repeat.json"))
+                val fiche = measure(case, File(run, "${case.id}--$repeat.json"))
                 if (fiche.optBoolean(Fiche.ADMITTED)) null else "${case.id} ($repeat) : ${outcomes(fiche)}"
             }
         }
         assertWithMessage("issues hors de l'oracle").that(problems).isEmpty()
     }
 
-    private fun measure(case: OracleCase, cancel: CancelPoint?, fiche: File, ballastMiB: Int = 0) =
-        Measures.measure(MeasureRequest(case, Corpus.file(case.input), cancel, fiche, ballastMiB))
+    private fun measure(case: OracleCase, fiche: File, conditions: MeasureConditions = MeasureConditions()) =
+        Measures.measure(MeasureRequest(case, Corpus.file(case.input), fiche, conditions))
 
     private fun outcomes(fiche: JSONObject) = Fiche.outcomes(fiche).joinToString(" puis ")
 
@@ -119,6 +150,7 @@ class PartEMeasuresTest {
         const val CANCELLATIONS = "annulations-mesurees"
         const val BALLAST = "lest"
         const val NEEDS = "besoins.json"
+        const val COPY = "copie"
         const val MIB = 1L shl 20
         const val REPEATS = 3
     }

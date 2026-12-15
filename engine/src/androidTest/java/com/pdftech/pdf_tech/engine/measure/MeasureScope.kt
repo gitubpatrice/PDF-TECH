@@ -7,12 +7,11 @@ import com.pdftech.pdf_tech.engine.job.JobScope
 import com.pdftech.pdf_tech.engine.write.Workspace
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
 
 /**
  * Le [JobScope] d'une étape mesurée (D-061, E3, précisions de conception, point 3) : l'espace de travail de production,
- * une entrée lue dans un fichier, et ce qui se mesure sans toucher au code de production.
+ * l'entrée que [opens] livre (E3.4), et ce qui se mesure sans toucher au code de production.
  * - [checkpoint] compte les points et lit l'annulation, sans lire l'horloge : en E2, une lecture à chaque point
  *   faussait la sonde. [Sampler] en tire l'écart le plus long entre deux points.
  * - [progress] ouvre un [Segment], horodaté : le script d'analyse en tire la phase de chaque valeur.
@@ -20,7 +19,7 @@ import java.util.concurrent.CopyOnWriteArrayList
  */
 internal class MeasureScope(
     override val workspace: Workspace,
-    private val input: File,
+    private val opens: () -> ParcelFileDescriptor,
     private val cancelAt: Int?,
     private val memory: MemoryProbe,
 ) : JobScope {
@@ -59,7 +58,7 @@ internal class MeasureScope(
 
     override fun openInput(input: InputRef): ParcelFileDescriptor {
         check(input.index == 0) { "une seule entrée" }
-        return ParcelFileDescriptor.open(this.input, ParcelFileDescriptor.MODE_READ_ONLY)
+        return opens()
     }
 
     /** L'étape, finie à [end] (nanosecondes de `System.nanoTime`), en JSON : ses segments, son annulation. */

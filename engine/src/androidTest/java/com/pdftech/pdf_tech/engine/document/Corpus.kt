@@ -13,29 +13,28 @@ import java.io.File
  * asset de l'APK de test, et ses faits (`corpus/FACTS.json`), relus par pikepdf sur chaque fichier produit : les
  * attentes des tests viennent du générateur, jamais de la mémoire de l'auteur (docs/03-ARCHITECTURE.md §12).
  *
- * S'y ajoute le corpus réel (D-061, E2), nommé `reel/…` : des PDF publics, jamais dans le dépôt ni dans l'APK,
- * téléchargés et vérifiés par leur empreinte sur PC (`tools/fetch_corpus_reel.py`), puis poussés par `adb` dans
- * [realFolder]. Ses faits, lus de même, sont l'asset `reel-facts.json`.
- *
- * Et le corpus de mesure (D-061, E3.2), nommé `mesures/…` : des PDF trop gros pour le dépôt, écrits sur PC par
- * `tools/make_corpus_mesures.py` et poussés par `adb` dans [measureFolder] ; son manifeste est l'asset `mesures.json`.
+ * S'y ajoute le corpus que `adb` pousse ([PushedCorpus]) : le corpus réel (D-061, E2), nommé `reel/…`, des PDF
+ * publics, jamais dans le dépôt ni dans l'APK, téléchargés et vérifiés par leur empreinte sur PC
+ * (`tools/fetch_corpus_reel.py`), puis poussés dans [realFolder] ; ses faits, lus de même, sont l'asset
+ * `reel-facts.json`. Et le corpus de mesure (D-061, E3.2), nommé `mesures/…` : des PDF trop gros pour le dépôt, écrits
+ * sur PC par `tools/make_corpus_mesures.py` et poussés dans [measureFolder] ; son manifeste est l'asset `mesures.json`.
  */
 internal object Corpus {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
 
     /** Le préfixe d'un fichier du corpus réel, dans l'oracle et dans ses faits. */
-    const val REAL = "reel/"
+    const val REAL = PushedCorpus.REAL
 
     /** Le préfixe d'un fichier du corpus de mesure, dans ses cas. */
-    const val MEASURES = "mesures/"
+    const val MEASURES = PushedCorpus.MEASURES
 
     private val external: File = checkNotNull(instrumentation.targetContext.getExternalFilesDir(null))
 
     /** Où `adb` pousse le corpus réel : le stockage externe du test, que les photographies de l'appli laissent. */
-    val realFolder: File = File(external, "corpus-reel")
+    val realFolder: File = PushedCorpus.realFolderIn(external)
 
     /** Où `adb` pousse le corpus de mesure, à côté du corpus réel. */
-    val measureFolder: File = File(external, "corpus-mesures")
+    val measureFolder: File = PushedCorpus.measureFolderIn(external)
 
     /**
      * Où [file] copie les assets : un dossier du test, que les photographies de l'espace de l'appli laissent hors champ.
@@ -64,11 +63,7 @@ internal object Corpus {
      * [copies] une fois par exécution (une copie d'une exécution précédente peut venir d'un autre corpus) : PdfBox lit
      * un descripteur, pas un flux.
      */
-    fun file(name: String): File = when {
-        name.startsWith(REAL) -> File(realFolder, name.removePrefix(REAL))
-        name.startsWith(MEASURES) -> File(measureFolder, name.removePrefix(MEASURES))
-        else -> copied(name)
-    }
+    fun file(name: String): File = PushedCorpus.fileIn(external, name) ?: copied(name)
 
     @Synchronized
     private fun copied(name: String): File = File(copies, name).also { copy ->

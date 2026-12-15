@@ -10,13 +10,17 @@ l'écart le plus long sans point, le plus haut du tas et des pages de la mémoir
 - **l'écart le plus long entre deux points**, par phase : la phase en cours pendant un segment est celle dont la part
   contient sa valeur ;
 - **la mémoire de travail au plus haut** (pages de 4 Kio), d'où `k` et `c` (D-061, E3, point 3), et le tas ;
-- **la latence de chaque annulation** : de l'annulation levée au retour de l'étape.
+- **la latence de chaque annulation** : de l'annulation levée au retour de l'étape ;
+- **le prix de la copie de l'entrée** (E3.4, `partie-e/copie/`), par livraison (directe, fichier ou tube d'un
+  fournisseur) : un coût fixe et un coût par Mio ;
+- **la relance de `:pdf`** (E3.4, `partie-e/relance/`) : la durée du plan, à chaud et juste après l'arrêt de `:pdf`.
 
 Chaque cas se mesure trois fois : les durées gardent la médiane, les écarts et la mémoire le plus haut. Le script
 ne fixe rien : il dit ce que les mesures proposent, E3.5 décide.
 
 Usage :
-  python -I -X utf8 tools/mesures_pivoter.py <passage des mesures> [--annulations <passage>] [--json <fichier>]
+  python -I -X utf8 tools/mesures_pivoter.py [<passage des mesures>] [--annulations <passage>] [--copie <passage>]
+      [--relance <passage>] [--json <fichier>]
   python -I -X utf8 tools/mesures_pivoter.py --auto-test
 Code de sortie : 0 si les fiches se lisent et se tiennent.
 """
@@ -47,7 +51,11 @@ FULL = "full"
 DEVICE_FILE = "appareil.json"
 # Le résumé des besoins en tas (E3.3), écrit par le test à côté des fiches prises sous lest.
 NEEDS_FILE = "besoins.json"
-NOT_FICHES = {DEVICE_FILE, NEEDS_FILE}
+# La relance de `:pdf` (E3.4), écrite par `RelaunchMeasuresTest` dans son propre passage.
+RELAUNCH_FILE = "relance.json"
+NOT_FICHES = {DEVICE_FILE, NEEDS_FILE, RELAUNCH_FILE}
+# La livraison de l'entrée (E3.4) : ouverte par le processus de mesure lui-même, sauf dans `partie-e/copie/`.
+DIRECT = "DIRECT"
 BALLAST = "ballast_mib"
 # La mesure a manqué de mémoire hors des tâches de ses étapes : la fiche n'a pas d'étape (E3.3).
 MEASUREMENT_OUT_OF_MEMORY = "measurement_out_of_memory"
@@ -163,6 +171,7 @@ class Fiche:
     working: dict
     mode: str | None
     admitted: bool | None
+    delivery: str = DIRECT
     stages: dict[str, StageMeasure] = field(default_factory=dict)
 
 
@@ -182,6 +191,7 @@ def read_fiche(path: Path) -> Fiche:
         working=data["working"],
         mode=data.get("mode"),
         admitted=data.get("admitted"),
+        delivery=data.get("delivery", DIRECT),
     )
     for stage in STAGES:
         if stage in data:
@@ -326,17 +336,74 @@ def cancellation_latencies(fiches: list[Fiche]) -> dict[str, dict]:
     return latencies
 
 
-def report(summaries: list[CaseSummary], cancels: dict[str, dict] | None, devices: dict[str, dict]) -> dict:
+def copy_prices(fiches: list[Fiche]) -> dict[str, dict]:
+    """Par livraison, le prix de la copie de l'entrée et de son empreinte (la phase `COPY` de `check`, E3.4) : la
+    médiane des répétitions de chaque document, puis la droite des moindres carrés sur les tailles, un coût fixe et un
+    coût par Mio."""
+    by_key: dict[tuple[str, str], list[Fiche]] = {}
+    for fiche in fiches:
+        if "CHECK" not in fiche.stages:
+            raise FicheError(f"{fiche.path.name} : une copie sans `check`")
+        by_key.setdefault((fiche.delivery, fiche.case), []).append(fiche)
+    prices = {}
+    for delivery in sorted({delivery for delivery, _ in by_key}):
+        points = sorted(
+            (repeats[0].input_bytes / MIB,
+             statistics.median(f.stages["CHECK"].durations.get("COPY", 0) for f in repeats) / NANOS_PER_MILLI)
+            for (each, _), repeats in by_key.items() if each == delivery
+        )
+        try:
+            slope, intercept = statistics.linear_regression(*zip(*points, strict=True))
+        except statistics.StatisticsError as error:
+            raise FicheError(f"{delivery} : pas de prix par Mio ({error})") from error
+        prices[delivery] = {"documents": len(points), "fixed_ms": intercept, "ms_per_mib": slope,
+                            "points": [{"mib": mib, "ms": ms} for mib, ms in points]}
+    return prices
+
+
+def relaunches(folder: Path) -> dict[str, dict]:
+    """La relance de `:pdf` (E3.4) : la durée du plan vue du client, médiane et la plus longue, sur un `:pdf` vivant
+    et juste après son arrêt."""
+    path = folder / RELAUNCH_FILE
+    if not path.is_file():
+        raise FicheError(f"{folder.name} : {RELAUNCH_FILE} manque")
+    entries = json.loads(path.read_text(encoding="utf-8"))
+    result = {}
+    for after_stop, name in ((False, "à chaud"), (True, "après l'arrêt")):
+        plans = [entry["check_ms"] for entry in entries if entry["after_stop"] == after_stop]
+        if not plans:
+            raise FicheError(f"{path.name} : aucun plan {name}")
+        result[name] = {"plans": len(plans), "median_ms": statistics.median(plans), "max_ms": max(plans)}
+    return result
+
+
+def report(
+    summaries: list[CaseSummary],
+    cancels: dict[str, dict] | None,
+    devices: dict[str, dict],
+    copies: dict[str, dict] | None = None,
+    relaunch: dict[str, dict] | None = None,
+) -> dict:
     for passage, device in devices.items():
         print(f"Appareil ({passage}) : {describe_device(device)}")
     print()
-    summary: dict = {"devices": devices, "cancellations": cancels}
+    summary: dict = {"devices": devices, "cancellations": cancels, "copies": copies, "relaunch": relaunch}
     if summaries:
         summary |= report_measures(summaries)
     if cancels is not None:
         print("\nLatence de l'annulation, la plus longue par étape et phase :")
         for key, value in sorted(cancels.items(), key=lambda item: -item[1]["nanos"]):
             print(f"  {key} : {millis(value['nanos'])} ms ({value['case']})")
+    if copies is not None:
+        print("\nPrix de la copie de l'entrée et de son empreinte, par livraison :")
+        for delivery, price in copies.items():
+            print(f"  {delivery} : {price['fixed_ms']:.0f} ms + {price['ms_per_mib']:.1f} ms par Mio "
+                  f"({price['documents']} documents)")
+    if relaunch is not None:
+        print("\nRelance de :pdf, durée du plan vue du client :")
+        for name, values in relaunch.items():
+            print(f"  {name} : médiane {values['median_ms']} ms, la plus longue {values['max_ms']} ms "
+                  f"({values['plans']} plans)")
     return summary
 
 
@@ -493,6 +560,36 @@ def auto_test() -> int:
             f'{{"{BALLAST}": 0, "{MEASUREMENT_OUT_OF_MEMORY}": true}}', encoding="utf-8")
         refused("fiche sans étape, par manque de mémoire", lambda: read_run(Path(folder)), "hors de ses étapes")
 
+    # Le prix de la copie (E3.4) : la médiane des répétitions, puis la droite sur les tailles, par livraison.
+    def copied(case: str, mib: int, delivery: str, copy_ms: int) -> Fiche:
+        nanos = copy_ms * NANOS_PER_MILLI
+        stage = StageMeasure(stage="CHECK", outcome="Done", nanos=nanos, durations={"COPY": nanos}, gaps={},
+                             working_pages=0, heap=0, cancelled_at=None)
+        return Fiche(path=Path(case), case=case, input_bytes=mib * MIB, max_memory=1, debuggable=False, cancel=None,
+                     working={}, mode=None, admitted=True, delivery=delivery, stages={"CHECK": stage})
+
+    prices = copy_prices([copied("a", 10, "PROVIDED_PIPE", ms) for ms in (110, 120, 500)]
+                         + [copied("b", 20, "PROVIDED_PIPE", 220), copied("a", 10, DIRECT, 60),
+                            copied("b", 20, DIRECT, 110)])
+    expect("prix du tube", (round(prices["PROVIDED_PIPE"]["fixed_ms"]), round(prices["PROVIDED_PIPE"]["ms_per_mib"])),
+           (20, 10))
+    expect("prix direct", (round(prices[DIRECT]["fixed_ms"]), round(prices[DIRECT]["ms_per_mib"])), (10, 5))
+    refused("une seule taille", lambda: copy_prices([copied("a", 10, DIRECT, 60), copied("b", 10, DIRECT, 70)]),
+            "pas de prix par Mio")
+
+    # La relance (E3.4) : médiane et plus longue, à chaud et après l'arrêt ; un côté manquant arrête le script.
+    with tempfile.TemporaryDirectory() as folder:
+        entries = [{"check_ms": ms, "after_stop": False} for ms in (10, 30, 20)]
+        (Path(folder) / RELAUNCH_FILE).write_text(json.dumps(entries), encoding="utf-8")
+        refused("relance sans arrêt", lambda: relaunches(Path(folder)), "aucun plan après l'arrêt")
+        entries += [{"check_ms": ms, "after_stop": True} for ms in (500, 700, 600)]
+        (Path(folder) / RELAUNCH_FILE).write_text(json.dumps(entries), encoding="utf-8")
+        relaunch = relaunches(Path(folder))
+        expect("relance à chaud", (relaunch["à chaud"]["median_ms"], relaunch["à chaud"]["max_ms"]), (20, 30))
+        expect("relance après l'arrêt", (relaunch["après l'arrêt"]["median_ms"], relaunch["après l'arrêt"]["max_ms"]),
+               (600, 700))
+        refused("relance prise pour une fiche", lambda: read_run(Path(folder)), "aucune fiche")
+
     for failure in failures:
         print(f"ÉCHEC {failure}")
     print(f"auto-test : {len(failures)} échec(s)")
@@ -503,22 +600,27 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("mesures", nargs="?", type=Path)
     parser.add_argument("--annulations", type=Path)
+    parser.add_argument("--copie", type=Path)
+    parser.add_argument("--relance", type=Path)
     parser.add_argument("--json", type=Path)
     parser.add_argument("--auto-test", action="store_true")
     arguments = parser.parse_args()
     if arguments.auto_test:
         return auto_test()
-    if arguments.mesures is None and arguments.annulations is None:
-        parser.error("un passage des mesures, des annulations, ou --auto-test")
-    passages = {"mesures": arguments.mesures, "annulations": arguments.annulations}
+    passages = {"mesures": arguments.mesures, "annulations": arguments.annulations, "copie": arguments.copie,
+                "relance": arguments.relance}
+    if not any(passages.values()):
+        parser.error("un passage (des mesures, des annulations, de la copie, de la relance), ou --auto-test")
     try:
         devices = {name: read_device(folder) for name, folder in passages.items() if folder}
         summaries = summarize(read_run(arguments.mesures)) if arguments.mesures else []
         cancels = cancellation_latencies(read_run(arguments.annulations)) if arguments.annulations else None
+        copies = copy_prices(read_run(arguments.copie)) if arguments.copie else None
+        relaunch = relaunches(arguments.relance) if arguments.relance else None
     except FicheError as error:
         print(f"ERREUR {error}")
         return 1
-    summary = report(summaries, cancels, devices)
+    summary = report(summaries, cancels, devices, copies, relaunch)
     if arguments.json:
         arguments.json.write_text(json.dumps(summary, indent=1, ensure_ascii=False), encoding="utf-8")
     return 0

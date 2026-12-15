@@ -126,9 +126,11 @@ internal class OracleCase(
     fun admits(outcome: Outcome<Outputs>, terms: PlanTerms?, mode: String?): Boolean =
         when (expected.getString("mode")) {
             PivoterOracle.REFUSED -> outcome is Outcome.Refused && outcome.reasons == OracleVerdicts.refusalsOf(expected)
-            else -> outcome is Outcome.Done && terms == OracleVerdicts.termsOf(expected) &&
-                mode == expected.getString("mode")
+            else -> outcome is Outcome.Done && plans(terms) && mode == expected.getString("mode")
         }
+
+    /** Un plan aux termes [terms] est celui de l'issue attendue, avant son exécution (`check` seul, D-061, E3.4). */
+    fun plans(terms: PlanTerms?): Boolean = writes && terms == OracleVerdicts.termsOf(expected)
 
     private companion object {
         const val NO_ENCRYPTION = "none"
