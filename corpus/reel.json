@@ -71,7 +71,7 @@
    "sha256": "9de0ca9e8570d6209e8bd48a355be8eb6ec376acfc3fc3ae97cd8730351417ff",
    "bytes": 22491828,
    "producer": "Acrobat Distiller 8.1.0 (FrameMaker 8.0)",
-   "why": "Un gros document balisé de 756 pages, chiffré en RC4 40 bits (R3) au mot de passe utilisateur vide, l'assemblage permis : le rechiffrement d'un vrai fichier. La norme ISO 32000-1 publiée par Adobe, à un commit épinglé.",
+   "why": "Un gros document balisé de 756 pages, chiffré en RC4 40 bits (R3) au mot de passe utilisateur vide, l'assemblage permis, le propriétaire inconnu : un ajout qui garde le chiffrement d'un vrai fichier, faute de pouvoir le rechiffrer. 127 000 objets, que l'analyse de PdfBox suit plus que la taille (D-061, E2). La norme ISO 32000-1 publiée par Adobe, à un commit épinglé.",
    "user": ""
   },
   {
