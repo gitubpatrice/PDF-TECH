@@ -2,6 +2,7 @@ package com.pdftech.pdf_tech.engine.document
 
 import com.pdftech.pdf_tech.engine.contract.AllowedChanges
 import com.pdftech.pdf_tech.engine.contract.Consequence
+import com.pdftech.pdf_tech.engine.contract.LimitKind
 import com.pdftech.pdf_tech.engine.contract.Notice
 import com.pdftech.pdf_tech.engine.contract.PlanTerms
 import com.pdftech.pdf_tech.engine.contract.Refusal
@@ -9,8 +10,8 @@ import org.json.JSONObject
 
 /**
  * Les mots des oracles écrits en Python (`corpus/p6/plan.json` par `tools/make_corpus_p6.py`, `corpus/pivoter.json`
- * par `tools/make_oracle_pivoter.py`), traduits dans ceux du contrat : un seul endroit pour [GuardOracleTest] et pour
- * la matrice de Pivoter.
+ * par `tools/make_oracle_pivoter.py`, `corpus/mesures.json` par `tools/make_corpus_mesures.py`), traduits dans ceux
+ * du contrat : un seul endroit pour [GuardOracleTest], la matrice de Pivoter et ses mesures.
  */
 internal object OracleVerdicts {
     val CONSEQUENCES = mapOf(
@@ -41,6 +42,7 @@ internal object OracleVerdicts {
         "locked_field" -> Refusal.LockedField(reason.getString("field"))
         "repair_needs_both_passwords" -> Refusal.RepairNeedsBothPasswords
         "repair_cannot_keep_passwords" -> Refusal.RepairCannotKeepPasswords
+        "too_large" -> Refusal.TooLarge(LimitKind.valueOf(reason.getString("limit")), reason.getLong("ceiling"))
         else -> error("motif inconnu de l'oracle : $name")
     }
 }

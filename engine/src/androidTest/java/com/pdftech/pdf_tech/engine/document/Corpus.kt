@@ -16,6 +16,9 @@ import java.io.File
  * S'y ajoute le corpus réel (D-061, E2), nommé `reel/…` : des PDF publics, jamais dans le dépôt ni dans l'APK,
  * téléchargés et vérifiés par leur empreinte sur PC (`tools/fetch_corpus_reel.py`), puis poussés par `adb` dans
  * [realFolder]. Ses faits, lus de même, sont l'asset `reel-facts.json`.
+ *
+ * Et le corpus de mesure (D-061, E3.2), nommé `mesures/…` : des PDF trop gros pour le dépôt, écrits sur PC par
+ * `tools/make_corpus_mesures.py` et poussés par `adb` dans [measureFolder] ; son manifeste est l'asset `mesures.json`.
  */
 internal object Corpus {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -23,9 +26,16 @@ internal object Corpus {
     /** Le préfixe d'un fichier du corpus réel, dans l'oracle et dans ses faits. */
     const val REAL = "reel/"
 
+    /** Le préfixe d'un fichier du corpus de mesure, dans ses cas. */
+    const val MEASURES = "mesures/"
+
+    private val external: File = checkNotNull(instrumentation.targetContext.getExternalFilesDir(null))
+
     /** Où `adb` pousse le corpus réel : le stockage externe du test, que les photographies de l'appli laissent. */
-    val realFolder: File =
-        File(checkNotNull(instrumentation.targetContext.getExternalFilesDir(null)), "corpus-reel")
+    val realFolder: File = File(external, "corpus-reel")
+
+    /** Où `adb` pousse le corpus de mesure, à côté du corpus réel. */
+    val measureFolder: File = File(external, "corpus-mesures")
 
     /**
      * Où [file] copie les assets : un dossier du test, que les photographies de l'espace de l'appli laissent hors champ.
@@ -50,12 +60,15 @@ internal object Corpus {
     private val copied = HashSet<String>()
 
     /**
-     * [name] : un fichier du corpus réel, là où `adb` l'a poussé ; sinon l'asset, copié dans [copies] une fois par
-     * exécution (une copie d'une exécution précédente peut venir d'un autre corpus) : PdfBox lit un descripteur, pas
-     * un flux.
+     * [name] : un fichier du corpus réel ou du corpus de mesure, là où `adb` l'a poussé ; sinon l'asset, copié dans
+     * [copies] une fois par exécution (une copie d'une exécution précédente peut venir d'un autre corpus) : PdfBox lit
+     * un descripteur, pas un flux.
      */
-    fun file(name: String): File =
-        if (name.startsWith(REAL)) File(realFolder, name.removePrefix(REAL)) else copied(name)
+    fun file(name: String): File = when {
+        name.startsWith(REAL) -> File(realFolder, name.removePrefix(REAL))
+        name.startsWith(MEASURES) -> File(measureFolder, name.removePrefix(MEASURES))
+        else -> copied(name)
+    }
 
     @Synchronized
     private fun copied(name: String): File = File(copies, name).also { copy ->

@@ -59,7 +59,9 @@ desktop.ini
 # Bytecode Python des outils
 __pycache__/
 
-# Partie E (D-061) : ce qui revient des appareils (fiches, entrées, sorties), et les PDF publics du corpus réel, dont
-# seul le manifeste est versionné (corpus/reel.json) ; ni l'un ni l'autre n'entre dans le dépôt.
+# Partie E (D-061) : ce qui revient des appareils (fiches, entrées, sorties), les PDF publics du corpus réel et ceux,
+# trop gros, du corpus de mesure, dont seuls les manifestes sont versionnés (corpus/reel.json, corpus/mesures.json) ;
+# rien de cela n'entre dans le dépôt.
 /out/
 /corpus-reel/
+/corpus-mesures/

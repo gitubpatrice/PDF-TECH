@@ -1,0 +1,717 @@
+{
+ "about": "Corpus de mesure de Pivoter (D-061, E3.2), écrit par tools/make_corpus_mesures.py : des PDF trop gros pour le dépôt (corpus-mesures/, poussé par adb), au plafond de production ou un cran au-dessus ; leurs faits relus par qpdf, leurs cas au format de l'oracle.",
+ "ceilings": {
+  "INPUT_BYTES": 209715200,
+  "ENCRYPTED_INPUT_BYTES": 67108864,
+  "OBJECTS": 500000,
+  "PAGES": 10000,
+  "REVISION_BYTES": 33554432
+ },
+ "files": {
+  "mesures/objets-table-complet.pdf": {
+   "bytes": 38693180,
+   "sha256": "5aa9c61dbcec435b657f2afe333fe858b8ee4746e256d56f46107236a2c8334a",
+   "proves": "le plafond des objets, table classique, enregistré en complet",
+   "facts": {
+    "damaged": false,
+    "pages": 1,
+    "encryption": null,
+    "signatures": 0,
+    "certification": null,
+    "signature_lock": null,
+    "locks": [],
+    "usage_rights": false,
+    "append_only": false,
+    "structure_sound": true
+   }
+  },
+  "mesures/objets-table-ajouts.pdf": {
+   "bytes": 38693492,
+   "sha256": "d5d2eed40d94a6b69cbbdfb5d3f38541443b474c1114e3ed55276c647f072a2f",
+   "proves": "le plafond des objets, table classique, enregistré par ajout",
+   "facts": {
+    "damaged": false,
+    "pages": 1,
+    "encryption": null,
+    "signatures": 0,
+    "certification": null,
+    "signature_lock": null,
+    "locks": [],
+    "usage_rights": false,
+    "append_only": true,
+    "structure_sound": true
+   }
+  },
+  "mesures/objets-flux-complet.pdf": {
+   "bytes": 5119412,
+   "sha256": "783c20e1f400e49ec5837b43544c9d88178a9064ea6f9209dc449ca3df2cd306",
+   "proves": "le plafond des objets, flux d'objets, enregistré en complet",
+   "facts": {
+    "damaged": false,
+    "pages": 1,
+    "encryption": null,
+    "signatures": 0,
+    "certification": null,
+    "signature_lock": null,
+    "locks": [],
+    "usage_rights": false,
+    "append_only": false,
+    "structure_sound": true
+   }
+  },
+  "mesures/objets-flux-ajouts.pdf": {
+   "bytes": 5120010,
+   "sha256": "42332b5dc9fe7475840f0aad7196106c5c5c110fddeb2c0a37b6d27db5eb5af1",
+   "proves": "le plafond des objets, flux d'objets, enregistré par ajout",
+   "facts": {
+    "damaged": false,
+    "pages": 1,
+    "encryption": null,
+    "signatures": 0,
+    "certification": null,
+    "signature_lock": null,
+    "locks": [],
+    "usage_rights": false,
+    "append_only": true,
+    "structure_sound": true
+   }
+  },
+  "mesures/objets-plus-1.pdf": {
+   "bytes": 38693258,
+   "sha256": "07ee6302246cad610903e63d2fface6fc463f10a9d0da9fd3c4f4288e0b1bf2b",
+   "proves": "un objet de plus que le plafond",
+   "facts": {
+    "damaged": false,
+    "pages": 1,
+    "encryption": null,
+    "signatures": 0,
+    "certification": null,
+    "signature_lock": null,
+    "locks": [],
+    "usage_rights": false,
+    "append_only": false,
+    "structure_sound": true
+   }
+  },
+  "mesures/pages.pdf": {
+   "bytes": 1067133,
+   "sha256": "122a87476158bd4f5cbafbf22eb9dc8ca472d621db213310bf7047b9042320f6",
+   "proves": "le plafond des pages",
+   "facts": {
+    "damaged": false,
+    "pages": 10000,
+    "encryption": null,
+    "signatures": 0,
+    "certification": null,
+    "signature_lock": null,
+    "locks": [],
+    "usage_rights": false,
+    "append_only": false,
+    "structure_sound": true
+   }
+  },
+  "mesures/pages-plus-1.pdf": {
+   "bytes": 1067341,
+   "sha256": "a41b53d06cbe3ec288b2df3c3badff9dc77a8612aa38c000f5ca10f416300c9c",
+   "proves": "une page de plus que le plafond",
+   "facts": {
+    "damaged": false,
+    "pages": 10001,
+    "encryption": null,
+    "signatures": 0,
+    "certification": null,
+    "signature_lock": null,
+    "locks": [],
+    "usage_rights": false,
+    "append_only": false,
+    "structure_sound": true
+   }
+  },
+  "mesures/revision-sous.pdf": {
+   "bytes": 33406974,
+   "sha256": "6505e9552b8b1b427e1031c3d66943a66ed73e58862d82387d5452ca7b43e90c",
+   "proves": "une révision prévue juste sous son plafond",
+   "facts": {
+    "damaged": false,
+    "pages": 1040,
+    "encryption": null,
+    "signatures": 0,
+    "certification": null,
+    "signature_lock": null,
+    "locks": [],
+    "usage_rights": false,
+    "append_only": true,
+    "structure_sound": true
+   }
+  },
+  "mesures/revision-dessus.pdf": {
+   "bytes": 33439498,
+   "sha256": "85213d7f79eacfb3ef1c29253ac15559f4050117cabd8e90a8db00a03ce6a021",
+   "proves": "une révision prévue juste au-dessus de son plafond",
+   "facts": {
+    "damaged": false,
+    "pages": 1042,
+    "encryption": null,
+    "signatures": 0,
+    "certification": null,
+    "signature_lock": null,
+    "locks": [],
+    "usage_rights": false,
+    "append_only": true,
+    "structure_sound": true
+   }
+  },
+  "mesures/chiffre-r4.pdf": {
+   "bytes": 67108864,
+   "sha256": "e6e437bf94141ff67ebaeaf561de369b65b08f9dfca25ea5a28448430d5d249c",
+   "proves": "un chiffré R4 (AES-128) au plafond, rechiffré en complet par son propriétaire",
+   "facts": {
+    "damaged": false,
+    "pages": 1,
+    "encryption": {
+     "filter": "Standard",
+     "revision": 4,
+     "permissions": -1028,
+     "user": "motdepasse",
+     "owner": "proprietaire",
+     "user_rights": [
+      "accessibility",
+      "extract",
+      "modify_annotation",
+      "modify_form",
+      "modify_other",
+      "print_highres",
+      "print_lowres"
+     ],
+     "reencryptable": true
+    },
+    "signatures": 0,
+    "certification": null,
+    "signature_lock": null,
+    "locks": [],
+    "usage_rights": false,
+    "append_only": false,
+    "structure_sound": true
+   }
+  },
+  "mesures/chiffre-r6.pdf": {
+   "bytes": 67108864,
+   "sha256": "14cf34b895574aaff16be761d5da0feb32d767b614428cbb54323b9db337f2b7",
+   "proves": "un chiffré R6 au plafond, aux deux mots de passe vides : ouvert en propriétaire",
+   "facts": {
+    "damaged": false,
+    "pages": 1,
+    "encryption": {
+     "filter": "Standard",
+     "revision": 6,
+     "permissions": -1028,
+     "user": "",
+     "owner": "",
+     "user_rights": [
+      "accessibility",
+      "extract",
+      "modify_annotation",
+      "modify_form",
+      "modify_other",
+      "print_highres",
+      "print_lowres"
+     ],
+     "reencryptable": true
+    },
+    "signatures": 0,
+    "certification": null,
+    "signature_lock": null,
+    "locks": [],
+    "usage_rights": false,
+    "append_only": false,
+    "structure_sound": true
+   }
+  },
+  "mesures/chiffre-r4-plus-1.pdf": {
+   "bytes": 67108865,
+   "sha256": "4e60c97d25a11f2532a5b9ab6ec74fb054554c79c50f8c44bd7fd7e12fc84083",
+   "proves": "un chiffré d'un octet de plus que son plafond",
+   "facts": {
+    "damaged": false,
+    "pages": 1,
+    "encryption": {
+     "filter": "Standard",
+     "revision": 4,
+     "permissions": -1028,
+     "user": "motdepasse",
+     "owner": "proprietaire",
+     "user_rights": [
+      "accessibility",
+      "extract",
+      "modify_annotation",
+      "modify_form",
+      "modify_other",
+      "print_highres",
+      "print_lowres"
+     ],
+     "reencryptable": true
+    },
+    "signatures": 0,
+    "certification": null,
+    "signature_lock": null,
+    "locks": [],
+    "usage_rights": false,
+    "append_only": false,
+    "structure_sound": true
+   }
+  },
+  "mesures/entree.pdf": {
+   "bytes": 209715200,
+   "sha256": "4ee17132f4d0373ecb477cd83ac50d338d4a1d97902cb6c079c7c4b29c034af0",
+   "proves": "une entrée au plafond : des images de 1 Mio",
+   "facts": {
+    "damaged": false,
+    "pages": 199,
+    "encryption": null,
+    "signatures": 0,
+    "certification": null,
+    "signature_lock": null,
+    "locks": [],
+    "usage_rights": false,
+    "append_only": false,
+    "structure_sound": true
+   }
+  },
+  "mesures/entree-plus-1.pdf": {
+   "bytes": 209715201,
+   "sha256": "dbb26f681bba506f58538a5dc80427e8d95fb6f9ca7183f5d4f5be863ccc147e",
+   "proves": "une entrée d'un octet de plus que son plafond",
+   "facts": {
+    "damaged": false,
+    "pages": 199,
+    "encryption": null,
+    "signatures": 0,
+    "certification": null,
+    "signature_lock": null,
+    "locks": [],
+    "usage_rights": false,
+    "append_only": false,
+    "structure_sound": true
+   }
+  },
+  "mesures/formulaire.pdf": {
+   "bytes": 2358956,
+   "sha256": "8cb28301db28d4057ee84c9564bf227daf3de3b6f903f504df8ce3c1561f900f",
+   "proves": "un formulaire aux milliers d'apparences : le terme par flux de la mémoire de travail",
+   "facts": {
+    "damaged": false,
+    "pages": 50,
+    "encryption": null,
+    "signatures": 0,
+    "certification": null,
+    "signature_lock": null,
+    "locks": [],
+    "usage_rights": false,
+    "append_only": false,
+    "structure_sound": true
+   }
+  }
+ },
+ "cases": [
+  {
+   "id": "mesures--objets-table-complet--sans-mot-de-passe",
+   "input": "mesures/objets-table-complet.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "full",
+    "consequences": [],
+    "notices": [],
+    "encryption": "none"
+   },
+   "pages": 1,
+   "why": null,
+   "pdfium": {
+    "input": true,
+    "output": true
+   },
+   "rotation": "QUARTER"
+  },
+  {
+   "id": "mesures--objets-table-ajouts--sans-mot-de-passe",
+   "input": "mesures/objets-table-ajouts.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "incremental",
+    "consequences": [
+     "history_kept"
+    ],
+    "notices": [],
+    "encryption": "none"
+   },
+   "pages": 1,
+   "why": null,
+   "pdfium": {
+    "input": true,
+    "output": true
+   },
+   "rotation": "HALF"
+  },
+  {
+   "id": "mesures--objets-flux-complet--sans-mot-de-passe",
+   "input": "mesures/objets-flux-complet.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "full",
+    "consequences": [],
+    "notices": [],
+    "encryption": "none"
+   },
+   "pages": 1,
+   "why": null,
+   "pdfium": {
+    "input": true,
+    "output": true
+   },
+   "rotation": "THREE_QUARTERS"
+  },
+  {
+   "id": "mesures--objets-flux-ajouts--sans-mot-de-passe",
+   "input": "mesures/objets-flux-ajouts.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "incremental",
+    "consequences": [
+     "history_kept"
+    ],
+    "notices": [],
+    "encryption": "none"
+   },
+   "pages": 1,
+   "why": null,
+   "pdfium": {
+    "input": true,
+    "output": true
+   },
+   "rotation": "QUARTER"
+  },
+  {
+   "id": "mesures--objets-plus-1--sans-mot-de-passe",
+   "input": "mesures/objets-plus-1.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "too_large",
+      "limit": "OBJECTS",
+      "ceiling": 500000
+     }
+    ]
+   },
+   "pages": null,
+   "why": "un objet de plus que le plafond",
+   "pdfium": {
+    "input": true,
+    "output": false
+   },
+   "rotation": "HALF"
+  },
+  {
+   "id": "mesures--pages--sans-mot-de-passe",
+   "input": "mesures/pages.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "full",
+    "consequences": [],
+    "notices": [],
+    "encryption": "none"
+   },
+   "pages": 10000,
+   "why": null,
+   "pdfium": {
+    "input": true,
+    "output": true
+   },
+   "rotation": "THREE_QUARTERS"
+  },
+  {
+   "id": "mesures--pages-plus-1--sans-mot-de-passe",
+   "input": "mesures/pages-plus-1.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "too_large",
+      "limit": "PAGES",
+      "ceiling": 10000
+     }
+    ]
+   },
+   "pages": null,
+   "why": "une page de plus que le plafond",
+   "pdfium": {
+    "input": true,
+    "output": false
+   },
+   "rotation": "QUARTER"
+  },
+  {
+   "id": "mesures--revision-sous--sans-mot-de-passe",
+   "input": "mesures/revision-sous.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "incremental",
+    "consequences": [
+     "history_kept"
+    ],
+    "notices": [],
+    "encryption": "none"
+   },
+   "pages": 1040,
+   "why": null,
+   "pdfium": {
+    "input": true,
+    "output": true
+   },
+   "rotation": "HALF"
+  },
+  {
+   "id": "mesures--revision-dessus--sans-mot-de-passe",
+   "input": "mesures/revision-dessus.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "too_large",
+      "limit": "REVISION_BYTES",
+      "ceiling": 33554432
+     }
+    ]
+   },
+   "pages": null,
+   "why": "une révision prévue juste au-dessus de son plafond",
+   "pdfium": {
+    "input": true,
+    "output": false
+   },
+   "rotation": "THREE_QUARTERS"
+  },
+  {
+   "id": "mesures--chiffre-r4--sans-mot-de-passe",
+   "input": "mesures/chiffre-r4.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "password_required"
+     }
+    ]
+   },
+   "pages": null,
+   "why": null,
+   "pdfium": {
+    "input": false,
+    "output": false
+   },
+   "rotation": "QUARTER"
+  },
+  {
+   "id": "mesures--chiffre-r4--utilisateur",
+   "input": "mesures/chiffre-r4.pdf",
+   "password": "motdepasse",
+   "opening": "user",
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "permission",
+      "permission": "modify_assembly"
+     }
+    ]
+   },
+   "pages": 1,
+   "why": null,
+   "pdfium": {
+    "input": false,
+    "output": false
+   },
+   "rotation": "HALF"
+  },
+  {
+   "id": "mesures--chiffre-r4--proprietaire",
+   "input": "mesures/chiffre-r4.pdf",
+   "password": "proprietaire",
+   "opening": "owner",
+   "expected": {
+    "mode": "full",
+    "consequences": [],
+    "notices": [],
+    "encryption": "reencrypted"
+   },
+   "pages": 1,
+   "why": null,
+   "pdfium": {
+    "input": false,
+    "output": false
+   },
+   "rotation": "THREE_QUARTERS"
+  },
+  {
+   "id": "mesures--chiffre-r6--sans-mot-de-passe",
+   "input": "mesures/chiffre-r6.pdf",
+   "password": null,
+   "opening": "owner",
+   "expected": {
+    "mode": "full",
+    "consequences": [],
+    "notices": [],
+    "encryption": "reencrypted"
+   },
+   "pages": 1,
+   "why": null,
+   "pdfium": {
+    "input": true,
+    "output": true
+   },
+   "rotation": "QUARTER"
+  },
+  {
+   "id": "mesures--chiffre-r4-plus-1--sans-mot-de-passe",
+   "input": "mesures/chiffre-r4-plus-1.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "too_large",
+      "limit": "ENCRYPTED_INPUT_BYTES",
+      "ceiling": 67108864
+     }
+    ]
+   },
+   "pages": null,
+   "why": "un chiffré d'un octet de plus que son plafond",
+   "pdfium": {
+    "input": false,
+    "output": false
+   },
+   "rotation": "HALF"
+  },
+  {
+   "id": "mesures--chiffre-r4-plus-1--utilisateur",
+   "input": "mesures/chiffre-r4-plus-1.pdf",
+   "password": "motdepasse",
+   "opening": "user",
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "too_large",
+      "limit": "ENCRYPTED_INPUT_BYTES",
+      "ceiling": 67108864
+     }
+    ]
+   },
+   "pages": null,
+   "why": "un chiffré d'un octet de plus que son plafond",
+   "pdfium": {
+    "input": false,
+    "output": false
+   },
+   "rotation": "THREE_QUARTERS"
+  },
+  {
+   "id": "mesures--chiffre-r4-plus-1--proprietaire",
+   "input": "mesures/chiffre-r4-plus-1.pdf",
+   "password": "proprietaire",
+   "opening": "owner",
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "too_large",
+      "limit": "ENCRYPTED_INPUT_BYTES",
+      "ceiling": 67108864
+     }
+    ]
+   },
+   "pages": null,
+   "why": "un chiffré d'un octet de plus que son plafond",
+   "pdfium": {
+    "input": false,
+    "output": false
+   },
+   "rotation": "QUARTER"
+  },
+  {
+   "id": "mesures--entree--sans-mot-de-passe",
+   "input": "mesures/entree.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "full",
+    "consequences": [],
+    "notices": [],
+    "encryption": "none"
+   },
+   "pages": 199,
+   "why": null,
+   "pdfium": {
+    "input": true,
+    "output": true
+   },
+   "rotation": "HALF"
+  },
+  {
+   "id": "mesures--entree-plus-1--sans-mot-de-passe",
+   "input": "mesures/entree-plus-1.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "too_large",
+      "limit": "INPUT_BYTES",
+      "ceiling": 209715200
+     }
+    ]
+   },
+   "pages": null,
+   "why": "une entrée d'un octet de plus que son plafond",
+   "pdfium": {
+    "input": true,
+    "output": false
+   },
+   "rotation": "THREE_QUARTERS"
+  },
+  {
+   "id": "mesures--formulaire--sans-mot-de-passe",
+   "input": "mesures/formulaire.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "full",
+    "consequences": [],
+    "notices": [],
+    "encryption": "none"
+   },
+   "pages": 50,
+   "why": null,
+   "pdfium": {
+    "input": true,
+    "output": true
+   },
+   "rotation": "QUARTER"
+  }
+ ]
+}

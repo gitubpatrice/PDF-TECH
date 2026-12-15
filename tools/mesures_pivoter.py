@@ -40,6 +40,8 @@ NANOS_PER_MILLI = 1_000_000
 # le plus grand rapport des autres, ce plus haut retranché.
 SMALL_BYTES = MIB
 MARGIN = 4
+# Le corpus de mesure (E3.2) : ses cas éprouvent les plafonds, pas le rapport de la mémoire à la taille.
+SYNTHETIC = "mesures--"
 
 FULL = "full"
 DEVICE_FILE = "appareil.json"
@@ -277,8 +279,10 @@ def stream_term(summary: CaseSummary) -> int:
 
 
 def proposed_k_and_c(summaries: list[CaseSummary]) -> dict:
-    """`k` et `c` selon la règle de D-061 (E3, point 3), sur les documents ouverts ; le terme des flux retranché."""
-    opened = [s for s in summaries if s.ceiling is not None and s.working_pages > 0]
+    """`k` et `c` selon la règle de D-061 (E3, point 3), sur les vrais documents ouverts ; le terme des flux
+    retranché."""
+    opened = [s for s in summaries
+              if s.ceiling is not None and s.working_pages > 0 and not s.case.startswith(SYNTHETIC)]
     remainders = [(s, s.working_pages * PAGE_BYTES - stream_term(s)) for s in opened]
     small = [remainder for s, remainder in remainders if s.input_bytes < SMALL_BYTES]
     highest_small = max(small, default=0)
@@ -346,9 +350,14 @@ def report_measures(summaries: list[CaseSummary]) -> dict:
     for nanos, case, stage, phase in gaps[:15]:
         print(f"  {millis(nanos)} ms  {case} {stage} {phase}")
     working = proposed_k_and_c(summaries)
-    print(f"\nMémoire de travail ({working['documents']} documents ouverts) : plus haut des petits "
-          f"{working['highest_small_bytes'] / MIB:.2f} Mio, c proposé {working['c_bytes'] / MIB:.2f} Mio ; "
-          f"rapport le plus grand {working['worst_ratio']:.3f} ({working['worst_ratio_case']}), k proposé {working['k']:.2f}")
+    if working["documents"]:
+        print(f"\nMémoire de travail ({working['documents']} documents ouverts) : plus haut des petits "
+              f"{working['highest_small_bytes'] / MIB:.2f} Mio, c proposé {working['c_bytes'] / MIB:.2f} Mio ; "
+              f"rapport le plus grand {working['worst_ratio']:.3f} ({working['worst_ratio_case']}), "
+              f"k proposé {working['k']:.2f}")
+    else:
+        print("\nMémoire de travail : sans objet (aucun vrai document ouvert ; le corpus de mesure éprouve les "
+              "plafonds)")
     heaviest = max(summaries, key=lambda s: s.heap)
     print(f"Tas au plus haut : {heaviest.heap / MIB:.1f} Mio ({heaviest.case})")
     return {
@@ -447,6 +456,14 @@ def auto_test() -> int:
             "segments hors d'ordre")
     refused("débuts hors d'ordre", lambda: phases_of([{"phase": "A", "start": 0}, {"phase": "B", "start": 500},
                                                      {"phase": "C", "start": 400}]), "débuts des phases hors d'ordre")
+
+    # `k` et `c` ne viennent que des vrais documents : un cas du corpus de mesure n'y entre pas.
+    def opened(case: str, input_bytes: int, pages: int) -> CaseSummary:
+        return CaseSummary(case, input_bytes, FULL, {}, {}, pages, 0, 32 * input_bytes,
+                           {"per_input_byte": 32, "base_bytes": 0})
+
+    proposed = proposed_k_and_c([opened("reel--grand", 2 * MIB, 1024), opened(SYNTHETIC + "entree", 2 * MIB, 8192)])
+    expect("k sans le corpus de mesure", (proposed["documents"], proposed["k"]), (1, MARGIN * 2.0))
 
     # L'appareil n'est pas une fiche, et un passage sans lui ne se lit pas.
     with tempfile.TemporaryDirectory() as folder:
