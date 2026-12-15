@@ -1981,8 +1981,9 @@ SERVICE = [Sabotage(*entry) for entry in [
      HEAP_BOMB),
 ]]
 
-# Chaque sabotage d'une partie de ce que juge la matrice, un seul test : la matrice entière doit le voir.
-MATRIX = "everyCaseOfTheCorpusEndsAsAnOutcomeTheOracleAdmits"
+# Chaque sabotage d'une partie de ce que juge la matrice, un seul test : la matrice entière doit le voir. Celle du
+# corpus versionné, qui couvre chaque famille ; le corpus réel n'a pas à tout couvrir, et peut manquer à l'émulateur.
+MATRIX = "everyCaseOfTheVersionedCorpusEndsAsAnOutcomeTheOracleAdmits"
 MATRICE = [Sabotage(*entry) for entry in [
     ("signé réécrit au lieu d'un ajout", "document/Guard.kt",
      "            signatures.signed -> Verdict.Allowed(SaveMode.INCREMENTAL,",
@@ -2023,9 +2024,10 @@ MATRICE = [Sabotage(*entry) for entry in [
      MATRIX),
 ]]
 
-# Les familles (D-061, E1) : le tube, puis l'annulation par le binder du service, chacune son test.
-PIPES = "throughAPipeEachFamilyEndsAsThroughAFile"
-CANCELS = "eachFamilyCancelledAtEachPhaseEndsWithinASecondAndLeavesNothingBehind"
+# Les familles (D-061, E1) : le tube, puis l'annulation par le binder du service, chacune son test ; ceux du corpus
+# versionné, qui a chaque famille (le corpus réel n'en a qu'une, et peut manquer à l'émulateur).
+PIPES = "throughAPipeEachVersionedFamilyEndsAsThroughAFile"
+CANCELS = "eachVersionedFamilyCancelledAtEachPhaseEndsWithinASecondAndLeavesNothingBehind"
 FAMILLES = [Sabotage(*entry) for entry in [
     ("tube amputé du dernier octet de chaque morceau plein", "job/InputCopy.kt",
      "            return reading { Os.read(descriptor, buffer, 0, buffer.size) }",
