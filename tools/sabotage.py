@@ -60,6 +60,9 @@ Suites :
   - `revision` : la révision et sa prévision sur tout le corpus (D-061, E1, point 7 ; `SaveSizeOnTheCorpusTest`),
     dans le processus du test : chaque enregistrement que l'oracle dit fait tient dans sa borne, et sa borne n'est
     pas démesurée, en complet comme en ajout ; chaque ajout passe par la prévision de Pivoter.
+  - `lest` : le besoin en tas cherché par le lest (D-061, E3.3 ; `HeapNeedTest`), un outil de mesure des tests
+    instrumentés : la dichotomie et ses pas, l'essai à vide, chaque fiche lue pour ce qu'elle dit, le lest tenu, la
+    marge de deux. Quelques minutes.
 
 Une garde contre une course que l'émulateur ne montre pas (le système y traite une mort avant que le client la
 voie) porte où elle a été vue échouer : le banc la nomme sans la jouer, son témoin passe ici comme les autres, et
@@ -102,6 +105,8 @@ from typing import NamedTuple
 PACKAGE = "com.pdftech.pdf_tech.engine"
 RUNNER = "com.pdftech.pdf_tech.engine.test/androidx.test.runner.AndroidJUnitRunner"
 SOURCES = "engine/src/main/java/com/pdftech/pdf_tech/engine"
+# Les outils de mesure de la partie E (D-061, E3) vivent avec les tests instrumentés : certains se sabotent aussi.
+TEST_SOURCES = "engine/src/androidTest/java/com/pdftech/pdf_tech/engine"
 APK = "engine/build/outputs/apk/androidTest/debug/engine-debug-androidTest.apk"
 JVM_RESULTS = "engine/build/test-results/testDebugUnitTest"
 NL = chr(10)
@@ -160,16 +165,18 @@ TESTS = {
     "PivoterFamiliesTest": ("service.PivoterFamiliesTest", INSTRUMENTED),
     "CancelledInEachPhaseTest": ("job.CancelledInEachPhaseTest", INSTRUMENTED),
     "SaveSizeOnTheCorpusTest": ("write.SaveSizeOnTheCorpusTest", INSTRUMENTED),
+    "HeapNeedTest": ("measure.HeapNeedTest", INSTRUMENTED),
 }
 
 
 class Sabotage(NamedTuple):
     name: str  # ce qui est retiré
-    file: str  # sous SOURCES
+    file: str  # sous `sources`
     old: str  # texte d'origine, présent une seule fois
     new: str  # texte saboté
     test: str  # « Classe#méthode » qui doit échouer ; une méthode seule est de la classe de la suite
     seen_elsewhere: str = ""  # une course que l'émulateur ne montre pas : où elle a été vue échouer
+    sources: str = SOURCES  # le code du moteur, ou celui de ses tests instrumentés (TEST_SOURCES)
 
 
 FRONTIER = [Sabotage(*entry) for entry in [
@@ -2126,6 +2133,40 @@ REVISION = [Sabotage(*entry) for entry in [
      CORPUS_SIZES),
 ]]
 
+# Le besoin en tas cherché par le lest (D-061, E3.3) : un outil de mesure, sous TEST_SOURCES, que trompe un essai mal
+# lu ou une dichotomie fausse. Le lest du service, lui, se garde à la mesure : un lest que le tas échantillonné ne
+# compte pas trouble l'essai (le sabotage « lest non tenu accepté » montre que cette garde est lue).
+LEST = [Sabotage(*entry, sources=TEST_SOURCES) for entry in [
+    ("dichotomie hors des pas du lest", "measure/HeapNeed.kt",
+     "val middle = (passing + failing) / 2 / STEP_MIB * STEP_MIB",
+     "val middle = (passing + failing) / 2",
+     "aHeapThatIsNotAMultipleOfTheStepIsSearchedUpToItsUpperStep"),
+    ("recherche arrêtée à deux pas", "measure/HeapNeed.kt",
+     "while (failing - passing > STEP_MIB) {",
+     "while (failing - passing > 2 * STEP_MIB) {",
+     "eachNeedIsFoundWithinOneStepAboveItInAtMostSevenTrialsOnA256MibHeap"),
+    ("sans essai à vide", "measure/HeapNeed.kt",
+     "when (val first = trial(0)) {",
+     "when (val first: Trial = Trial.Passed) {",
+     "aDocumentThatFailsWithoutBallastIsBeyondTheHeap"),
+    ("lest refusé pris pour un trouble", "measure/HeapNeed.kt",
+     "fiche.optBoolean(Fiche.BALLAST_REFUSED) -> Trial.OutOfMemory",
+     "false -> Trial.OutOfMemory",
+     "aFicheSaysWhatTheTrialGave"),
+    ("lest non tenu accepté", "measure/HeapNeed.kt",
+     "heap < ballast -> Trial.Disturbed(",
+     "false -> Trial.Disturbed(",
+     "aBallastTheSampledHeapDoesNotCountWasNotHeldAndDisturbsTheTrial"),
+    ("manque de mémoire pris pour un trouble", "measure/HeapNeed.kt",
+     "Fiche.OUT_OF_MEMORY in outcomes -> Trial.OutOfMemory",
+     "false -> Trial.OutOfMemory",
+     "aFicheSaysWhatTheTrialGave"),
+    ("marge de deux stricte", "measure/HeapNeed.kt",
+     "get() = 2 * needMiB <= heapMiB",
+     "get() = 2 * needMiB < heapMiB",
+     "theMarginOfTwoHoldsUpToHalfTheHeap"),
+]]
+
 SUITES = {
     "frontiere": ("FrontierTest", FRONTIER),
     "document": ("DocumentOpenerTest", DOCUMENT),
@@ -2140,6 +2181,7 @@ SUITES = {
     "familles": ("PivoterFamiliesTest", FAMILLES),
     "coeur": ("CancelledInEachPhaseTest", COEUR),
     "revision": (CORPUS_SIZES, REVISION),
+    "lest": ("HeapNeedTest", LEST),
 }
 
 
@@ -2229,7 +2271,7 @@ def unplayable(sabotages: list[Sabotage], suite_class: str, copy: Path) -> list[
     leur test n'existe pas. Vus avant toute compilation, plutôt qu'au milieu d'une suite d'une demi-heure."""
     problems = []
     for sabotage in sabotages:
-        if (copy / SOURCES / sabotage.file).read_text(encoding="utf-8").count(sabotage.old) != 1:
+        if (copy / sabotage.sources / sabotage.file).read_text(encoding="utf-8").count(sabotage.old) != 1:
             problems.append(f"{sabotage.name} : texte d'origine absent ou répété dans {sabotage.file}")
         test = Test.of(sabotage.test, suite_class)
         source_set = "androidTest" if test.where == INSTRUMENTED else "test"
@@ -2271,7 +2313,7 @@ def main() -> int:
         bench = Bench(serial, copy)
         failures = 0
         for sabotage in sabotages:
-            path = copy / SOURCES / sabotage.file
+            path = copy / sabotage.sources / sabotage.file
             pristine = path.read_bytes().decode("utf-8")
             if sabotage.seen_elsewhere:
                 print(f"{sabotage.name:42} {sabotage.test:62} hors émulateur ({sabotage.seen_elsewhere})", flush=True)

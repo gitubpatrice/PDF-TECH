@@ -3,42 +3,23 @@ package com.pdftech.pdf_tech.engine.service
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
 import com.google.common.truth.Truth.assertThat
-import com.google.common.truth.Truth.assertWithMessage
-import com.pdftech.pdf_tech.engine.client.Frontier
-import com.pdftech.pdf_tech.engine.contract.Failure
-import com.pdftech.pdf_tech.engine.contract.JobEvent
 import com.pdftech.pdf_tech.engine.contract.Outcome
-import com.pdftech.pdf_tech.engine.contract.Outputs
-import com.pdftech.pdf_tech.engine.contract.PlanTerms
-import com.pdftech.pdf_tech.engine.contract.Refusal
 import com.pdftech.pdf_tech.engine.contract.Rotation
-import com.pdftech.pdf_tech.engine.contract.WorkspaceRef
 import com.pdftech.pdf_tech.engine.document.Corpus
-import com.pdftech.pdf_tech.engine.job.StepProgress
-import kotlinx.coroutines.TimeoutCancellationException
-import org.json.JSONArray
-import org.json.JSONObject
-import org.junit.After
 import org.junit.Test
 import java.io.File
 import java.io.IOException
 
 /**
  * La matrice corpus × Pivoter (D-061, E1 ; R-09, R-11, R-12, R-17) : chaque cas de `corpus/pivoter.json`, écrit hors
- * du moteur par `tools/make_oracle_pivoter.py`, fait par le vrai service dans `:pdf`, à la grâce de production. Chaque
- * cas fait son plan, puis son exécution, conséquences acceptées, et doit finir sur l'issue que l'oracle attend.
+ * du moteur par `tools/make_oracle_pivoter.py`, fait par le vrai service dans `:pdf` et jugé par [OracleCaseHarness],
+ * doit finir sur l'issue que l'oracle attend.
  *
- * Ce qui se voit ici, sans PdfBox : l'issue et ses termes, le mode (un ajout commence par l'entrée, octet pour octet),
- * la progression, ce que la tâche laisse dans les dossiers de l'appli, et la sortie relue par PdfRenderer (le nombre
- * de pages, leurs dimensions tournées). La rotation exacte, le chiffrement et le reste se jugent sur PC (E2,
- * `tools/check_pivoter.py`), sur l'entrée, la sortie et la fiche de chaque cas, exportées dans le stockage externe.
+ * S'y ajoute la sortie relue par PdfRenderer (le nombre de pages, leurs dimensions tournées). La rotation exacte, le
+ * chiffrement et le reste se jugent sur PC (E2, `tools/check_pivoter.py`), sur l'entrée, la sortie et la fiche de
+ * chaque cas, exportées dans le stockage externe.
  */
-internal class PivoterMatrixTest : FrontierHarness(EngineService::class.java) {
-    private val production = engineJobs(Frontier.GRACE_MILLIS)
-
-    @After
-    fun closeProduction() = production.close()
-
+internal class PivoterMatrixTest : OracleCaseHarness() {
     @Test
     fun everyCaseOfTheVersionedCorpusEndsAsAnOutcomeTheOracleAdmits() = everyCaseEndsAsAnOutcomeTheOracleAdmits(
         CorpusPart.VERSIONED,
@@ -54,67 +35,21 @@ internal class PivoterMatrixTest : FrontierHarness(EngineService::class.java) {
         val cases = PivoterOracle.cases(part)
         assertCovers(cases, part)
         val export = ProofExport.run(context, part.export(EXPORT))
-        val fiches = cases.map { played(it, File(export, it.id)) }
-        ProofExport.write(File(export, FICHES), fiches.map(Fiche::json))
-
-        val unplayed = fiches.mapNotNull { fiche -> fiche.unplayed?.let { "${fiche.case.id} : $it" } }
-        val problems = fiches.flatMap { fiche -> fiche.problems.map { "${fiche.case.id} : $it" } }
-        assertWithMessage("problèmes :\n${problems.joinToString("\n")}").that(problems).isEmpty()
-        assertWithMessage("non joués :\n${unplayed.joinToString("\n")}").that(unplayed).isEmpty()
+        val fiches = cases.map { exported(it, File(export, it.id)) }
+        ProofExport.write(File(export, FICHES), fiches.map(CaseFiche::json))
+        assertEachCaseHeld(fiches)
     }
 
-    /** Le cas joué de bout en bout, jugé, et exporté dans [export] ; ses problèmes vont dans sa fiche. */
-    private fun played(case: OracleCase, export: File): Fiche {
-        val fiche = Fiche(case)
+    /** Le cas joué et jugé, sa sortie relue par PdfRenderer, puis exporté dans [export] avec son entrée et sa sortie. */
+    private fun exported(case: OracleCase, export: File): CaseFiche {
+        val (fiche, workspace) = played(case)
         val input = Corpus.file(case.input)
-        val bytes = input.readBytes()
-        val workspace = newWorkspace()
-        val before = AppFiles.beside(context, directoryOf(workspace))
-        val inputs = opener(input)
-        val timeout = timeoutFor(input)
-        fiche.freeBytes = context.noBackupFilesDir.usableSpace
-        try {
-            val played = played(case.request(workspace), inputs, production, timeout)
-            fiche.terms = played.terms
-            fiche.checkMillis = played.checkMillis
-            fiche.runMillis = played.runMillis
-            fiche.outcome = played.outcome
-            judge(fiche, bytes, workspace, played.events)
-        } catch (late: TimeoutCancellationException) {
-            fiche.problems += "délai de $timeout ms dépassé (${late.message})"
-            stopEngine()
-        }
-        fiche.problems += AppFiles.beside(context, directoryOf(workspace)).changedSince(before)
-            .map { "hors de son espace : $it" }
+        val output = outputFileIn(workspace).takeIf(File::exists)
+        if (fiche.outcome is Outcome.Done && output != null) rendered(fiche, input, output)
         export.mkdirs()
         input.copyTo(File(export, EXPORTED_INPUT), overwrite = true)
-        outputFileIn(workspace).takeIf(File::exists)?.copyTo(File(export, EXPORTED_OUTPUT), overwrite = true)
+        output?.copyTo(File(export, EXPORTED_OUTPUT), overwrite = true)
         return fiche
-    }
-
-    private fun judge(fiche: Fiche, input: ByteArray, workspace: WorkspaceRef, events: List<JobEvent<Outputs>>) {
-        val outcome = checkNotNull(fiche.outcome)
-        if (outcome.dependsOnTheDevice()) {
-            fiche.unplayed = "$outcome, ${fiche.freeBytes} octets libres"
-            return
-        }
-        val output = outputFileIn(workspace).takeIf(File::exists)
-        fiche.mode = output?.let { PivoterOracle.modeOf(it.readBytes(), input) }
-        if (!fiche.case.admits(outcome, fiche.terms, fiche.mode)) {
-            fiche.problems += "issue $outcome (termes ${fiche.terms}, mode ${fiche.mode}) ; " +
-                "attendue : ${fiche.case.expected}"
-        }
-        val left = AppFiles.inside(directoryOf(workspace)) - LEFT_BY_A_TASK
-        if (left.isNotEmpty()) fiche.problems += "laissé dans l'espace de travail : $left"
-        if (outcome !is Outcome.Done) {
-            if (output != null) fiche.problems += "une sortie sans Done"
-            return
-        }
-        if (output == null) fiche.problems += "Done sans sortie"
-        if (events.dropLast(1).lastOrNull() != JobEvent.Progress(StepProgress.TOTAL, StepProgress.TOTAL)) {
-            fiche.problems += "progression non totale : ${events.dropLast(1).lastOrNull()}"
-        }
-        output?.let { rendered(fiche, Corpus.file(fiche.case.input), it) }
     }
 
     /**
@@ -124,7 +59,7 @@ internal class PivoterMatrixTest : FrontierHarness(EngineService::class.java) {
      * l'API 26 un document qu'il refuse l'empêche d'en ouvrir aucun autre dans le processus. Un refus est donc un
      * problème, et la fiche dit ce qui ne s'est pas essayé ; la relecture sur PC en juge.
      */
-    private fun rendered(fiche: Fiche, input: File, output: File) {
+    private fun rendered(fiche: CaseFiche, input: File, output: File) {
         if (!fiche.case.pdfiumOpensOutput) {
             fiche.notes += "sortie chiffrée d'un mot de passe utilisateur : PdfRenderer ne l'ouvre pas"
             return
@@ -146,7 +81,7 @@ internal class PivoterMatrixTest : FrontierHarness(EngineService::class.java) {
     }
 
     /** Chaque page de [after] a les dimensions de celle de [before], tournées comme la demande le dit. */
-    private fun turned(fiche: Fiche, before: Rendering, after: List<Pair<Int, Int>>) {
+    private fun turned(fiche: CaseFiche, before: Rendering, after: List<Pair<Int, Int>>) {
         val quarter = fiche.case.rotation != Rotation.HALF
         when (before) {
             is Rendering.Refused -> fiche.problems += "PdfRenderer n'ouvre pas l'entrée : ${before.reason}"
@@ -197,39 +132,10 @@ internal class PivoterMatrixTest : FrontierHarness(EngineService::class.java) {
         assertThat(cases.map { it.input }.toSet()).containsExactlyElementsIn(files.keys)
         if (part == CorpusPart.REAL) return
         assertThat(cases.map { it.expected.getString("mode") }.toSet())
-            .containsExactly("refused", PivoterOracle.FULL, PivoterOracle.INCREMENTAL)
+            .containsExactly(PivoterOracle.REFUSED, PivoterOracle.FULL, PivoterOracle.INCREMENTAL)
         assertThat(cases.filter { it.pdfiumOpensInput && it.pdfiumOpensOutput }.map { it.rotation }.toSet())
             .containsExactlyElementsIn(Rotation.entries)
         assertThat(cases.map { it.rotation }.toSet()).containsExactlyElementsIn(Rotation.entries)
-    }
-
-    /** Ce qu'un cas a donné, ce qu'on en a vu, et ce qui ne va pas : exportée pour la relecture sur PC. */
-    class Fiche(val case: OracleCase) {
-        var outcome: Outcome<Outputs>? = null
-        var terms: PlanTerms? = null
-        var mode: String? = null
-        var renderedPages: Int? = null
-        var checkMillis = 0L
-        var runMillis = 0L
-        var freeBytes = 0L
-        var unplayed: String? = null
-        val problems = mutableListOf<String>()
-        val notes = mutableListOf<String>()
-
-        fun json(): JSONObject = JSONObject()
-            .put("id", case.id)
-            .put("input", case.input)
-            .put("rotation", case.rotation.name)
-            .put("outcome", outcome.toString())
-            .put("consequences", JSONArray(terms?.consequences?.map { it.toString() }.orEmpty()))
-            .put("notices", JSONArray(terms?.notices?.map { it.toString() }.orEmpty()))
-            .put("mode", mode ?: JSONObject.NULL)
-            .put("rendered_pages", renderedPages ?: JSONObject.NULL)
-            .put("check_ms", checkMillis)
-            .put("run_ms", runMillis)
-            .put("unplayed", unplayed ?: JSONObject.NULL)
-            .put("problems", JSONArray(problems))
-            .put("notes", JSONArray(notes))
     }
 
     private companion object {
@@ -237,10 +143,5 @@ internal class PivoterMatrixTest : FrontierHarness(EngineService::class.java) {
         const val FICHES = "fiches.json"
         const val EXPORTED_INPUT = "entree.pdf"
         const val EXPORTED_OUTPUT = "sortie.pdf"
-
-        /** Le manque de place ne dit rien du document : le cas n'est pas joué, jamais vert. */
-        fun Outcome<Outputs>.dependsOnTheDevice(): Boolean =
-            (this is Outcome.Refused && reasons.any { it is Refusal.NotEnoughSpace }) ||
-                (this is Outcome.Failed && failure == Failure.StorageFull)
     }
 }

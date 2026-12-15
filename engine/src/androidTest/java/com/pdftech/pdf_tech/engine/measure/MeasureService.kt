@@ -85,7 +85,10 @@ private class Measurement(private val context: Context, private val request: Mea
         val directory = File(root, workspace.name)
         check(directory.mkdirs()) { "espace de travail non créé" }
         try {
-            val fiche = measure(workspace, directory)
+            val fiche = when (val ballast = Ballast.take(request.ballastMiB)) {
+                null -> header().put(Fiche.BALLAST_REFUSED, true)
+                else -> measure(workspace, directory).put(Fiche.BALLAST_BYTES, ballast.release())
+            }
             request.fiche.parentFile?.mkdirs()
             request.fiche.writeText(fiche.toString(1))
         } finally {
@@ -130,7 +133,8 @@ private class Measurement(private val context: Context, private val request: Mea
         .put("device", Build.MODEL)
         .put("sdk", Build.VERSION.SDK_INT)
         .put("debuggable", context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0)
-        .put("max_memory", Runtime.getRuntime().maxMemory())
+        .put(Fiche.MAX_MEMORY, Runtime.getRuntime().maxMemory())
+        .put(Fiche.BALLAST_MIB, request.ballastMiB)
         .put("input_bytes", request.input.length())
         .put("cancel", request.cancel?.let { JSONObject().put("stage", it.stage.name).put("phase", it.phase.name) })
         .put("starts", JSONObject().put(Stage.CHECK.name, starts(Stage.CHECK)).put(Stage.RUN.name, starts(Stage.RUN)))
@@ -165,13 +169,34 @@ private class Measurement(private val context: Context, private val request: Mea
 
     private class Staged<T>(val outcome: Outcome<T>?, val json: JSONObject)
 
+    /**
+     * Le lest (D-061, E3.3, précisions de conception, point 3) : des tableaux de 1 Mio, pour qu'un tas fragmenté ne
+     * refuse pas un seul gros tableau, tenus pendant la mesure. [release] le rend après elle et avant la fiche, qui doit
+     * s'écrire même après un manque de mémoire ; cet appel le garde atteignable jusque-là.
+     */
+    private class Ballast private constructor(private var blocks: List<ByteArray>?) {
+        /** Rend le lest ; les octets tenus. */
+        fun release(): Long = blocks.orEmpty().sumOf { it.size.toLong() }.also { blocks = null }
+
+        companion object {
+            private const val BLOCK_BYTES = 1 shl 20
+
+            /** [mib] Mio de lest, ou `null` si le tas ne les laisse pas prendre. */
+            fun take(mib: Int): Ballast? = try {
+                Ballast(List(mib) { ByteArray(BLOCK_BYTES) })
+            } catch (expected: OutOfMemoryError) {
+                null
+            }
+        }
+    }
+
     private companion object {
         fun starts(stage: Stage) =
             JSONArray(stage.starts().map { (phase, start) -> JSONObject().put("phase", phase.name).put("start", start) })
 
         fun describe(outcome: Result<Outcome<*>>): String = outcome.fold(
             onSuccess = { it.toString() },
-            onFailure = { if (it is JobCancelledException) Fiche.CANCELLED else "erreur : ${it.javaClass.name}" },
+            onFailure = { if (it is JobCancelledException) Fiche.CANCELLED else Fiche.error(it.javaClass) },
         )
     }
 }

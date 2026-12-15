@@ -7,6 +7,7 @@ import com.pdftech.pdf_tech.engine.service.CorpusPart
 import com.pdftech.pdf_tech.engine.service.OracleCase
 import com.pdftech.pdf_tech.engine.service.PivoterOracle
 import com.pdftech.pdf_tech.engine.service.ProofExport
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Before
 import org.junit.Test
@@ -15,9 +16,10 @@ import java.io.File
 /**
  * Les mesures de Pivoter (D-061, E3), sur demande seulement (`-e mesures 1`), dans l'APK non debuggable
  * (`-Ppdftech.mesures=true`). Chaque mesure tourne dans un processus neuf ; sa fiche s'exporte dans `partie-e/mesures/`,
- * `partie-e/mesures-synthetiques/` ou `partie-e/annulations-mesurees/`, avec l'appareil qui l'a prise
- * (`appareil.json`), que `adb pull` rapatrie et que `tools/mesures_pivoter.py` lit. Le test n'affirme que ce qui doit
- * tenir : chaque issue est celle de l'oracle, chaque annulation annule.
+ * `partie-e/mesures-synthetiques/`, `partie-e/annulations-mesurees/` ou `partie-e/lest/`, avec l'appareil qui l'a prise
+ * (`appareil.json`), que `adb pull` rapatrie et que `tools/mesures_pivoter.py` lit (sauf les fiches sous lest, dont les
+ * durées ne valent rien). Le test n'affirme que ce qui doit tenir : chaque issue est celle de l'oracle, chaque
+ * annulation annule, chaque besoin en tas tient dans la moitié du tas.
  */
 class PartEMeasuresTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
@@ -43,6 +45,39 @@ class PartEMeasuresTest {
         MeasureCorpus.requireProductionCeilings()
         MeasureCorpus.assumeOnTheDevice()
         measureEachThreeTimes(MeasureCorpus.cases, SYNTHETIC)
+    }
+
+    /**
+     * Le besoin en tas de chaque document qui va jusqu'à l'écriture (E3.3) : un cas par fichier, du corpus de mesure et
+     * du corpus réel, cherché par le lest ([HeapNeed]). Chaque essai passe ou manque de mémoire, rien d'autre, et chaque
+     * besoin tient dans la moitié du tas (D-057, point 10). Le résumé s'exporte avec les fiches (`besoins.json`).
+     */
+    @Test
+    fun eachDocumentThatWritesNeedsAtMostHalfTheHeap() {
+        MeasureCorpus.requireProductionCeilings()
+        MeasureCorpus.assumeOnTheDevice()
+        CorpusPart.REAL.assumeOnTheDevice()
+        val run = ProofExport.run(context, BALLAST)
+        Measures.describeDevice(run)
+        val maxMemory = Runtime.getRuntime().maxMemory()
+        val heapMiB = (maxMemory / MIB).toInt()
+        val cases = (MeasureCorpus.cases + PivoterOracle.cases(CorpusPart.REAL)).filter(OracleCase::writes)
+            .distinctBy(OracleCase::input)
+        val needs = cases.associateWith { case ->
+            HeapNeed.search(heapMiB) { ballast ->
+                val fiche = measure(case, null, File(run, "${case.id}--lest-$ballast.json"), ballast)
+                assertWithMessage("tas du processus de mesure").that(fiche.getLong(Fiche.MAX_MEMORY)).isEqualTo(maxMemory)
+                HeapNeed.trialOf(fiche)
+            }
+        }
+        val summary = needs.map { (case, need) -> need.json().put("case", case.id).put("input", case.input) }
+        File(run, NEEDS).writeText(JSONObject().put("heap_mib", heapMiB).put("needs", JSONArray(summary)).toString(1))
+
+        val disturbed = needs.filterValues { it is HeapNeed.Need.Disturbed }.map { (case, need) -> "${case.id} : $need" }
+        assertWithMessage("essais troublés : ni l'issue de l'oracle ni un manque de mémoire, ou un lest non tenu")
+            .that(disturbed).isEmpty()
+        val short = needs.filterValues { !it.holdsTheMargin }.map { (case, need) -> "${case.id} : $need" }
+        assertWithMessage("besoin au-delà de la moitié du tas ($heapMiB Mio)").that(short).isEmpty()
     }
 
     @Test
@@ -73,16 +108,18 @@ class PartEMeasuresTest {
         assertWithMessage("issues hors de l'oracle").that(problems).isEmpty()
     }
 
-    private fun measure(case: OracleCase, cancel: CancelPoint?, fiche: File) =
-        Measures.measure(MeasureRequest(case, Corpus.file(case.input), cancel, fiche))
+    private fun measure(case: OracleCase, cancel: CancelPoint?, fiche: File, ballastMiB: Int = 0) =
+        Measures.measure(MeasureRequest(case, Corpus.file(case.input), cancel, fiche, ballastMiB))
 
-    private fun outcomes(fiche: JSONObject) =
-        Stage.entries.mapNotNull { fiche.optJSONObject(it.name)?.optString(Fiche.OUTCOME) }.joinToString(" puis ")
+    private fun outcomes(fiche: JSONObject) = Fiche.outcomes(fiche).joinToString(" puis ")
 
     private companion object {
         const val MEASURES = "mesures"
         const val SYNTHETIC = "mesures-synthetiques"
         const val CANCELLATIONS = "annulations-mesurees"
+        const val BALLAST = "lest"
+        const val NEEDS = "besoins.json"
+        const val MIB = 1L shl 20
         const val REPEATS = 3
     }
 }

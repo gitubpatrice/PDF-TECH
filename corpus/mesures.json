@@ -76,6 +76,142 @@
     "structure_sound": true
    }
   },
+  "mesures/objets-table-complet-quart.pdf": {
+   "bytes": 9424429,
+   "sha256": "bdc69973be2d9b6b98cc9e78ae25f98ad1210d45d39136572382ea494f2e987b",
+   "proves": "quart du plafond des objets, table classique, enregistré en complet",
+   "facts": {
+    "damaged": false,
+    "pages": 1,
+    "encryption": null,
+    "signatures": 0,
+    "certification": null,
+    "signature_lock": null,
+    "locks": [],
+    "usage_rights": false,
+    "append_only": false,
+    "structure_sound": true
+   }
+  },
+  "mesures/objets-table-ajouts-quart.pdf": {
+   "bytes": 9424741,
+   "sha256": "3e60b198212bbe08a7f2a48d70f1b355d46ed62aa5ec7cc09d25218156b42ca0",
+   "proves": "quart du plafond des objets, table classique, enregistré par ajout",
+   "facts": {
+    "damaged": false,
+    "pages": 1,
+    "encryption": null,
+    "signatures": 0,
+    "certification": null,
+    "signature_lock": null,
+    "locks": [],
+    "usage_rights": false,
+    "append_only": true,
+    "structure_sound": true
+   }
+  },
+  "mesures/objets-flux-complet-quart.pdf": {
+   "bytes": 1271162,
+   "sha256": "095c56f88d7381bd5c45d52ba126648733b77b2fd660cdd2ef7be1f0dc6a4ffc",
+   "proves": "quart du plafond des objets, flux d'objets, enregistré en complet",
+   "facts": {
+    "damaged": false,
+    "pages": 1,
+    "encryption": null,
+    "signatures": 0,
+    "certification": null,
+    "signature_lock": null,
+    "locks": [],
+    "usage_rights": false,
+    "append_only": false,
+    "structure_sound": true
+   }
+  },
+  "mesures/objets-flux-ajouts-quart.pdf": {
+   "bytes": 1270337,
+   "sha256": "0ecd66e53dfba11f476bdad2ee97a95a4d7fc11db8106a6f22d67fac75378e0b",
+   "proves": "quart du plafond des objets, flux d'objets, enregistré par ajout",
+   "facts": {
+    "damaged": false,
+    "pages": 1,
+    "encryption": null,
+    "signatures": 0,
+    "certification": null,
+    "signature_lock": null,
+    "locks": [],
+    "usage_rights": false,
+    "append_only": true,
+    "structure_sound": true
+   }
+  },
+  "mesures/objets-table-complet-moitie.pdf": {
+   "bytes": 19180680,
+   "sha256": "b4a2f806ff5c01ad81317ca635ef54e497d924950d23c81d000de959e8cabcbd",
+   "proves": "moitie du plafond des objets, table classique, enregistré en complet",
+   "facts": {
+    "damaged": false,
+    "pages": 1,
+    "encryption": null,
+    "signatures": 0,
+    "certification": null,
+    "signature_lock": null,
+    "locks": [],
+    "usage_rights": false,
+    "append_only": false,
+    "structure_sound": true
+   }
+  },
+  "mesures/objets-table-ajouts-moitie.pdf": {
+   "bytes": 19180992,
+   "sha256": "9b8fa226abdd59ef2e374db399a7acd6c87adc1efcec14baf4bf744a1526cc60",
+   "proves": "moitie du plafond des objets, table classique, enregistré par ajout",
+   "facts": {
+    "damaged": false,
+    "pages": 1,
+    "encryption": null,
+    "signatures": 0,
+    "certification": null,
+    "signature_lock": null,
+    "locks": [],
+    "usage_rights": false,
+    "append_only": true,
+    "structure_sound": true
+   }
+  },
+  "mesures/objets-flux-complet-moitie.pdf": {
+   "bytes": 2562905,
+   "sha256": "517279dc63c627c6f102354ccbce802e8bd1f478f7542a1ba88eeafe62a20412",
+   "proves": "moitie du plafond des objets, flux d'objets, enregistré en complet",
+   "facts": {
+    "damaged": false,
+    "pages": 1,
+    "encryption": null,
+    "signatures": 0,
+    "certification": null,
+    "signature_lock": null,
+    "locks": [],
+    "usage_rights": false,
+    "append_only": false,
+    "structure_sound": true
+   }
+  },
+  "mesures/objets-flux-ajouts-moitie.pdf": {
+   "bytes": 2562783,
+   "sha256": "c6d9fa5b66478a7b00a4f1253fe935be6736c0afe45d164eb2660e704479b16e",
+   "proves": "moitie du plafond des objets, flux d'objets, enregistré par ajout",
+   "facts": {
+    "damaged": false,
+    "pages": 1,
+    "encryption": null,
+    "signatures": 0,
+    "certification": null,
+    "signature_lock": null,
+    "locks": [],
+    "usage_rights": false,
+    "append_only": true,
+    "structure_sound": true
+   }
+  },
   "mesures/objets-plus-1.pdf": {
    "bytes": 38693258,
    "sha256": "07ee6302246cad610903e63d2fface6fc463f10a9d0da9fd3c4f4288e0b1bf2b",
@@ -163,7 +299,7 @@
   },
   "mesures/chiffre-r4.pdf": {
    "bytes": 67108864,
-   "sha256": "e6e437bf94141ff67ebaeaf561de369b65b08f9dfca25ea5a28448430d5d249c",
+   "sha256": "0f99bbbd6216860b07b25645186572d6dbc87fa896b886d8b8d3002952078f56",
    "proves": "un chiffré R4 (AES-128) au plafond, rechiffré en complet par son propriétaire",
    "facts": {
     "damaged": false,
@@ -196,7 +332,7 @@
   },
   "mesures/chiffre-r6.pdf": {
    "bytes": 67108864,
-   "sha256": "14cf34b895574aaff16be761d5da0feb32d767b614428cbb54323b9db337f2b7",
+   "sha256": "7dc9cd67a3414c07aba38df912874f5d5bf4d18bfefa4c6c739017758b8eb17e",
    "proves": "un chiffré R6 au plafond, aux deux mots de passe vides : ouvert en propriétaire",
    "facts": {
     "damaged": false,
@@ -229,7 +365,7 @@
   },
   "mesures/chiffre-r4-plus-1.pdf": {
    "bytes": 67108865,
-   "sha256": "4e60c97d25a11f2532a5b9ab6ec74fb054554c79c50f8c44bd7fd7e12fc84083",
+   "sha256": "8dfaa5f06ed63e11e92309bf24f4636bce81a74653aa5c4084b04423930ca688",
    "proves": "un chiffré d'un octet de plus que son plafond",
    "facts": {
     "damaged": false,
@@ -394,6 +530,166 @@
    "rotation": "QUARTER"
   },
   {
+   "id": "mesures--objets-table-complet-quart--sans-mot-de-passe",
+   "input": "mesures/objets-table-complet-quart.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "full",
+    "consequences": [],
+    "notices": [],
+    "encryption": "none"
+   },
+   "pages": 1,
+   "why": null,
+   "pdfium": {
+    "input": true,
+    "output": true
+   },
+   "rotation": "HALF"
+  },
+  {
+   "id": "mesures--objets-table-ajouts-quart--sans-mot-de-passe",
+   "input": "mesures/objets-table-ajouts-quart.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "incremental",
+    "consequences": [
+     "history_kept"
+    ],
+    "notices": [],
+    "encryption": "none"
+   },
+   "pages": 1,
+   "why": null,
+   "pdfium": {
+    "input": true,
+    "output": true
+   },
+   "rotation": "THREE_QUARTERS"
+  },
+  {
+   "id": "mesures--objets-flux-complet-quart--sans-mot-de-passe",
+   "input": "mesures/objets-flux-complet-quart.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "full",
+    "consequences": [],
+    "notices": [],
+    "encryption": "none"
+   },
+   "pages": 1,
+   "why": null,
+   "pdfium": {
+    "input": true,
+    "output": true
+   },
+   "rotation": "QUARTER"
+  },
+  {
+   "id": "mesures--objets-flux-ajouts-quart--sans-mot-de-passe",
+   "input": "mesures/objets-flux-ajouts-quart.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "incremental",
+    "consequences": [
+     "history_kept"
+    ],
+    "notices": [],
+    "encryption": "none"
+   },
+   "pages": 1,
+   "why": null,
+   "pdfium": {
+    "input": true,
+    "output": true
+   },
+   "rotation": "HALF"
+  },
+  {
+   "id": "mesures--objets-table-complet-moitie--sans-mot-de-passe",
+   "input": "mesures/objets-table-complet-moitie.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "full",
+    "consequences": [],
+    "notices": [],
+    "encryption": "none"
+   },
+   "pages": 1,
+   "why": null,
+   "pdfium": {
+    "input": true,
+    "output": true
+   },
+   "rotation": "THREE_QUARTERS"
+  },
+  {
+   "id": "mesures--objets-table-ajouts-moitie--sans-mot-de-passe",
+   "input": "mesures/objets-table-ajouts-moitie.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "incremental",
+    "consequences": [
+     "history_kept"
+    ],
+    "notices": [],
+    "encryption": "none"
+   },
+   "pages": 1,
+   "why": null,
+   "pdfium": {
+    "input": true,
+    "output": true
+   },
+   "rotation": "QUARTER"
+  },
+  {
+   "id": "mesures--objets-flux-complet-moitie--sans-mot-de-passe",
+   "input": "mesures/objets-flux-complet-moitie.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "full",
+    "consequences": [],
+    "notices": [],
+    "encryption": "none"
+   },
+   "pages": 1,
+   "why": null,
+   "pdfium": {
+    "input": true,
+    "output": true
+   },
+   "rotation": "HALF"
+  },
+  {
+   "id": "mesures--objets-flux-ajouts-moitie--sans-mot-de-passe",
+   "input": "mesures/objets-flux-ajouts-moitie.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "incremental",
+    "consequences": [
+     "history_kept"
+    ],
+    "notices": [],
+    "encryption": "none"
+   },
+   "pages": 1,
+   "why": null,
+   "pdfium": {
+    "input": true,
+    "output": true
+   },
+   "rotation": "THREE_QUARTERS"
+  },
+  {
    "id": "mesures--objets-plus-1--sans-mot-de-passe",
    "input": "mesures/objets-plus-1.pdf",
    "password": null,
@@ -414,7 +710,7 @@
     "input": true,
     "output": false
    },
-   "rotation": "HALF"
+   "rotation": "QUARTER"
   },
   {
    "id": "mesures--pages--sans-mot-de-passe",
@@ -433,7 +729,7 @@
     "input": true,
     "output": true
    },
-   "rotation": "THREE_QUARTERS"
+   "rotation": "HALF"
   },
   {
    "id": "mesures--pages-plus-1--sans-mot-de-passe",
@@ -456,7 +752,7 @@
     "input": true,
     "output": false
    },
-   "rotation": "QUARTER"
+   "rotation": "THREE_QUARTERS"
   },
   {
    "id": "mesures--revision-sous--sans-mot-de-passe",
@@ -477,7 +773,7 @@
     "input": true,
     "output": true
    },
-   "rotation": "HALF"
+   "rotation": "QUARTER"
   },
   {
    "id": "mesures--revision-dessus--sans-mot-de-passe",
@@ -500,7 +796,7 @@
     "input": true,
     "output": false
    },
-   "rotation": "THREE_QUARTERS"
+   "rotation": "HALF"
   },
   {
    "id": "mesures--chiffre-r4--sans-mot-de-passe",
@@ -521,7 +817,7 @@
     "input": false,
     "output": false
    },
-   "rotation": "QUARTER"
+   "rotation": "THREE_QUARTERS"
   },
   {
    "id": "mesures--chiffre-r4--utilisateur",
@@ -543,7 +839,7 @@
     "input": false,
     "output": false
    },
-   "rotation": "HALF"
+   "rotation": "QUARTER"
   },
   {
    "id": "mesures--chiffre-r4--proprietaire",
@@ -562,7 +858,7 @@
     "input": false,
     "output": false
    },
-   "rotation": "THREE_QUARTERS"
+   "rotation": "HALF"
   },
   {
    "id": "mesures--chiffre-r6--sans-mot-de-passe",
@@ -581,7 +877,7 @@
     "input": true,
     "output": true
    },
-   "rotation": "QUARTER"
+   "rotation": "THREE_QUARTERS"
   },
   {
    "id": "mesures--chiffre-r4-plus-1--sans-mot-de-passe",
@@ -604,7 +900,7 @@
     "input": false,
     "output": false
    },
-   "rotation": "HALF"
+   "rotation": "QUARTER"
   },
   {
    "id": "mesures--chiffre-r4-plus-1--utilisateur",
@@ -627,7 +923,7 @@
     "input": false,
     "output": false
    },
-   "rotation": "THREE_QUARTERS"
+   "rotation": "HALF"
   },
   {
    "id": "mesures--chiffre-r4-plus-1--proprietaire",
@@ -650,7 +946,7 @@
     "input": false,
     "output": false
    },
-   "rotation": "QUARTER"
+   "rotation": "THREE_QUARTERS"
   },
   {
    "id": "mesures--entree--sans-mot-de-passe",
@@ -669,7 +965,7 @@
     "input": true,
     "output": true
    },
-   "rotation": "HALF"
+   "rotation": "QUARTER"
   },
   {
    "id": "mesures--entree-plus-1--sans-mot-de-passe",
@@ -692,7 +988,7 @@
     "input": true,
     "output": false
    },
-   "rotation": "THREE_QUARTERS"
+   "rotation": "HALF"
   },
   {
    "id": "mesures--formulaire--sans-mot-de-passe",
@@ -711,7 +1007,7 @@
     "input": true,
     "output": true
    },
-   "rotation": "QUARTER"
+   "rotation": "THREE_QUARTERS"
   }
  ]
 }

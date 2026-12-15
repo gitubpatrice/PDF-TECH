@@ -59,6 +59,9 @@ TRIAL = {"INPUT_BYTES": 5 * MIB, "ENCRYPTED_INPUT_BYTES": 2 * MIB, "OBJECTS": 2_
          "REVISION_BYTES": MIB}
 
 FAN_OUT = 100  # enfants au plus d'un nœud d'arbre (pages, structure), objets au plus d'un flux d'objets
+# La gamme sous le plafond des objets (E3.3) : avec lui, elle chiffre le tas que coûte un objet sur chaque appareil,
+# même là où le plafond ne passe pas. (suffixe, diviseur du plafond)
+OBJECT_RANGE = (("quart", 4), ("moitie", 2))
 FORM_PAGES = 50
 FIELDS_PER_PAGE = 100
 STRING_BYTES = 32_000  # une chaîne en ligne, sous la limite de 32 767 octets des lecteurs (ISO 32000-1, annexe C)
@@ -420,22 +423,29 @@ def encrypted(target: int, encryption: pikepdf.Encryption) -> Callable[[str], Bu
     return build
 
 
+def object_forms(size: int, suffix: str, proves: str) -> list[Spec]:
+    """/Size [size] dans chacune des quatre formes : table classique ou flux d'objets, enregistré en complet ou par
+    ajout."""
+    forms = []
+    for streams, (table, table_name) in zip((False, True), (("table", "table classique"), ("flux", "flux d'objets"))):
+        for append_only, (save, save_name) in zip((False, True), (("complet", "en complet"), ("ajouts", "par ajout"))):
+            forms.append(Spec(f"objets-{table}-{save}{suffix}.pdf", f"{proves}, {table_name}, enregistré {save_name}",
+                              many_objects(size, streams=streams, append_only=append_only), 1, size=size,
+                              object_streams=streams, append_only=append_only))
+    return forms
+
+
 def specs(ceilings: dict[str, int], form_pages: int) -> list[Spec]:
     objects, pages = ceilings["OBJECTS"], ceilings["PAGES"]
     revision, encrypted_bytes, input_bytes = (ceilings[kind] for kind in
                                               ("REVISION_BYTES", "ENCRYPTED_INPUT_BYTES", "INPUT_BYTES"))
     r4 = Known(user=USER_PW, owner=OWNER_PW)
     r6 = Known(user="", owner="")
+    in_range = [spec for name, divisor in OBJECT_RANGE
+                for spec in object_forms(objects // divisor, f"-{name}", f"{name} du plafond des objets")]
     return [
-        Spec("objets-table-complet.pdf", "le plafond des objets, table classique, enregistré en complet",
-             many_objects(objects, streams=False, append_only=False), 1, size=objects),
-        Spec("objets-table-ajouts.pdf", "le plafond des objets, table classique, enregistré par ajout",
-             many_objects(objects, streams=False, append_only=True), 1, size=objects, append_only=True),
-        Spec("objets-flux-complet.pdf", "le plafond des objets, flux d'objets, enregistré en complet",
-             many_objects(objects, streams=True, append_only=False), 1, size=objects, object_streams=True),
-        Spec("objets-flux-ajouts.pdf", "le plafond des objets, flux d'objets, enregistré par ajout",
-             many_objects(objects, streams=True, append_only=True), 1, size=objects, object_streams=True,
-             append_only=True),
+        *object_forms(objects, "", "le plafond des objets"),
+        *in_range,
         Spec("objets-plus-1.pdf", "un objet de plus que le plafond",
              many_objects(objects + 1, streams=False, append_only=False), 1, size=objects + 1, exceeds="OBJECTS"),
         Spec("pages.pdf", "le plafond des pages", pages_only(pages), pages),

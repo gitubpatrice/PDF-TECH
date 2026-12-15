@@ -37,13 +37,21 @@ internal data class CancelPoint(val stage: Stage, val phase: Phase) {
 
 /**
  * Une mesure : le cas [case] de l'oracle, sur le fichier [input], `check` puis `run`, éventuellement annulée à
- * [cancel] ; sa fiche s'écrit dans [fiche]. Elle traverse vers le processus des mesures dans un [Bundle].
+ * [cancel], sous un lest de [ballastMiB] Mio (E3.3) ; sa fiche s'écrit dans [fiche]. Elle traverse vers le processus des
+ * mesures dans un [Bundle].
  */
-internal class MeasureRequest(val case: OracleCase, val input: File, val cancel: CancelPoint?, val fiche: File) {
+internal class MeasureRequest(
+    val case: OracleCase,
+    val input: File,
+    val cancel: CancelPoint?,
+    val fiche: File,
+    val ballastMiB: Int = 0,
+) {
     fun toBundle() = Bundle().apply {
         putString(CASE, case.json.toString())
         putString(INPUT, input.path)
         putString(FICHE, fiche.path)
+        putInt(BALLAST, ballastMiB)
         cancel?.let {
             putString(CANCEL_STAGE, it.stage.name)
             putString(CANCEL_PHASE, it.phase.name)
@@ -54,6 +62,7 @@ internal class MeasureRequest(val case: OracleCase, val input: File, val cancel:
         private const val CASE = "case"
         private const val INPUT = "input"
         private const val FICHE = "fiche"
+        private const val BALLAST = "ballastMiB"
         private const val CANCEL_STAGE = "cancelStage"
         private const val CANCEL_PHASE = "cancelPhase"
 
@@ -64,6 +73,7 @@ internal class MeasureRequest(val case: OracleCase, val input: File, val cancel:
                 CancelPoint(Stage.valueOf(stage), Phase.valueOf(checkNotNull(bundle.getString(CANCEL_PHASE))))
             },
             File(checkNotNull(bundle.getString(FICHE))),
+            bundle.getInt(BALLAST),
         )
     }
 }

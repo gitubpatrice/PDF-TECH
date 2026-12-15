@@ -1,5 +1,7 @@
 package com.pdftech.pdf_tech.engine.measure
 
+import org.json.JSONObject
+
 /**
  * Les clés de la fiche d'une mesure que le service écrit et que les tests relisent (D-061, E3). Le reste de la fiche
  * n'est lu que par `tools/mesures_pivoter.py`.
@@ -8,8 +10,40 @@ internal object Fiche {
     /** L'issue de la tâche est celle de l'oracle ; absente si elle a été annulée ou a planté. */
     const val ADMITTED = "admitted"
 
-    /** L'issue d'une étape, telle quelle, ou [CANCELLED], ou l'erreur qui l'a arrêtée. */
+    /** L'issue d'une étape, telle quelle, ou [CANCELLED], ou l'erreur qui l'a arrêtée ([error]). */
     const val OUTCOME = "outcome"
 
     const val CANCELLED = "annulée"
+
+    /** Le tas du processus de mesure, `Runtime.maxMemory()`, en octets. */
+    const val MAX_MEMORY = "max_memory"
+
+    /** Les segments d'une étape, chacun avec [HEAP_MAX], le tas échantillonné au plus haut, en octets. */
+    const val SEGMENTS = "segments"
+
+    const val HEAP_MAX = "heap_max"
+
+    /** Le lest demandé, en Mio (E3.3) : 0 pour une mesure ordinaire. Le script refuse une fiche prise sous lest. */
+    const val BALLAST_MIB = "ballast_mib"
+
+    /** Le lest tenu pendant la mesure, en octets. */
+    const val BALLAST_BYTES = "ballast_bytes"
+
+    /** Le lest n'a pas pu se prendre : le tas ne le laissait pas, et rien n'a été mesuré. */
+    const val BALLAST_REFUSED = "ballast_refused"
+
+    /** Une étape arrêtée par un manque de mémoire. */
+    val OUT_OF_MEMORY = error(OutOfMemoryError::class.java)
+
+    /** L'issue d'une étape arrêtée par [kind]. */
+    fun error(kind: Class<out Throwable>) = "erreur : ${kind.name}"
+
+    /** Les issues des étapes de [fiche], dans leur ordre. */
+    fun outcomes(fiche: JSONObject): List<String> =
+        Stage.entries.mapNotNull { fiche.optJSONObject(it.name)?.optString(OUTCOME) }
+
+    /** Le tas échantillonné au plus haut sur les étapes de [fiche], en octets ; 0 sans étape. */
+    fun heapMax(fiche: JSONObject): Long = Stage.entries.mapNotNull { fiche.optJSONObject(it.name) }
+        .flatMap { stage -> stage.getJSONArray(SEGMENTS).let { segments -> List(segments.length(), segments::getJSONObject) } }
+        .maxOfOrNull { it.getLong(HEAP_MAX) } ?: 0
 }

@@ -45,6 +45,10 @@ SYNTHETIC = "mesures--"
 
 FULL = "full"
 DEVICE_FILE = "appareil.json"
+# Le résumé des besoins en tas (E3.3), écrit par le test à côté des fiches prises sous lest.
+NEEDS_FILE = "besoins.json"
+NOT_FICHES = {DEVICE_FILE, NEEDS_FILE}
+BALLAST = "ballast_mib"
 STAGES = ("CHECK", "RUN")
 AFTER_THE_END = "après la fin"
 
@@ -162,6 +166,8 @@ class Fiche:
 
 def read_fiche(path: Path) -> Fiche:
     data = json.loads(path.read_text(encoding="utf-8"))
+    if data.get(BALLAST, 0):
+        raise FicheError(f"{path.name} : prise sous {data[BALLAST]} Mio de lest, ses durées ne valent rien")
     fiche = Fiche(
         path=path,
         case=data["case"],
@@ -182,7 +188,7 @@ def read_fiche(path: Path) -> Fiche:
 
 
 def read_run(folder: Path) -> list[Fiche]:
-    fiches = [read_fiche(path) for path in sorted(folder.glob("*.json")) if path.name != DEVICE_FILE]
+    fiches = [read_fiche(path) for path in sorted(folder.glob("*.json")) if path.name not in NOT_FICHES]
     if not fiches:
         raise FicheError(f"aucune fiche dans {folder}")
     debuggable = [fiche.path.name for fiche in fiches if fiche.debuggable]
@@ -472,6 +478,13 @@ def auto_test() -> int:
         refused("appareil pris pour une fiche", lambda: read_run(Path(folder)), "aucune fiche")
         (Path(folder) / DEVICE_FILE).unlink()
         refused("passage sans appareil", lambda: read_device(Path(folder)), DEVICE_FILE)
+
+    # Un passage sous lest (E3.3) : son résumé n'est pas une fiche, et ses fiches ne se lisent pas.
+    with tempfile.TemporaryDirectory() as folder:
+        (Path(folder) / NEEDS_FILE).write_text('{"heap_mib": 256, "needs": []}', encoding="utf-8")
+        refused("résumé des besoins pris pour une fiche", lambda: read_run(Path(folder)), "aucune fiche")
+        (Path(folder) / "mesures--x--lest-64.json").write_text(f'{{"{BALLAST}": 64}}', encoding="utf-8")
+        refused("fiche sous lest", lambda: read_run(Path(folder)), "64 Mio de lest")
 
     for failure in failures:
         print(f"ÉCHEC {failure}")

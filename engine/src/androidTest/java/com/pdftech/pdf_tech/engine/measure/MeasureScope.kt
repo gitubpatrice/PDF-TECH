@@ -69,7 +69,7 @@ internal class MeasureScope(
         cancelledAt?.let { put("cancelled_at_nanos", it) }
         val all = segments.toList()
         put(
-            "segments",
+            Fiche.SEGMENTS,
             JSONArray(
                 all.mapIndexed { index, segment ->
                     segment.toJson(start, (all.getOrNull(index + 1)?.points ?: points) - segment.points)
@@ -123,7 +123,7 @@ internal class Segment(
         put("start_nanos", startNanos - stageStart)
         put("points", pointsIn)
         put("longest_gap_nanos", longestGap)
-        put("heap_max", heapMax)
+        put(Fiche.HEAP_MAX, heapMax)
         put("scratch_pages_max", pagesMax)
     }
 }

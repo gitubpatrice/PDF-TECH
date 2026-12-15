@@ -27,6 +27,9 @@ internal object PivoterOracle {
     const val FULL = "full"
     const val INCREMENTAL = "incremental"
 
+    /** Le mode attendu d'un cas qui se refuse. */
+    const val REFUSED = "refused"
+
     private val json: JSONObject by lazy {
         val assets = InstrumentationRegistry.getInstrumentation().context.assets
         JSONObject(assets.open("pivoter.json").use { String(it.readBytes()) })
@@ -116,10 +119,13 @@ internal class OracleCase(
     /** La demande du cas : tourner les pages de l'entrée, avec son mot de passe, dans [workspace]. */
     fun request(workspace: WorkspaceRef) = RotatePages(InputRef(0), workspace, rotation, password?.let(::Password))
 
+    /** Le cas va jusqu'à l'écriture : son issue attendue est faite, en complet ou incrémental. */
+    val writes: Boolean get() = expected.getString("mode") != PivoterOracle.REFUSED
+
     /** [outcome] est l'issue attendue : mêmes refus dans leur ordre, ou mêmes termes et même mode. */
     fun admits(outcome: Outcome<Outputs>, terms: PlanTerms?, mode: String?): Boolean =
         when (expected.getString("mode")) {
-            "refused" -> outcome is Outcome.Refused && outcome.reasons == OracleVerdicts.refusalsOf(expected)
+            PivoterOracle.REFUSED -> outcome is Outcome.Refused && outcome.reasons == OracleVerdicts.refusalsOf(expected)
             else -> outcome is Outcome.Done && terms == OracleVerdicts.termsOf(expected) &&
                 mode == expected.getString("mode")
         }
