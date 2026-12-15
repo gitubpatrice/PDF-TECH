@@ -51,6 +51,7 @@ import org.junit.After
 import java.io.File
 import java.io.FileInputStream
 import java.io.IOException
+import java.io.InputStream
 import java.io.InterruptedIOException
 import java.security.MessageDigest
 import java.util.UUID
@@ -366,3 +367,33 @@ internal class Played(
 
 /** Ces octets commencent par [prefix] : un ajout incrémental commence par son entrée, octet pour octet. */
 internal fun ByteArray.startsWith(prefix: ByteArray) = size >= prefix.size && copyOf(prefix.size).contentEquals(prefix)
+
+/** Ce fichier commence par [prefix], lus l'un et l'autre en flux, par blocs. */
+internal fun File.startsWith(prefix: File): Boolean = length() >= prefix.length() &&
+    inputStream().use { content -> prefix.inputStream().use { expected -> content.beginsWith(expected) } }
+
+/** [expected], lu jusqu'à sa fin, est le début de ce flux. */
+private fun InputStream.beginsWith(expected: InputStream): Boolean {
+    val wanted = ByteArray(BLOCK_BYTES)
+    val read = ByteArray(BLOCK_BYTES)
+    var count = expected.fill(wanted)
+    var same = true
+    while (same && count > 0) {
+        same = fill(read, count) == count && (0 until count).all { wanted[it] == read[it] }
+        count = expected.fill(wanted)
+    }
+    return same
+}
+
+/** Lit jusqu'à [length] octets dans [buffer], moins à la fin du flux seulement (`readNBytes` n'existe qu'à l'API 33). */
+private fun InputStream.fill(buffer: ByteArray, length: Int = buffer.size): Int {
+    var filled = 0
+    while (filled < length) {
+        val count = read(buffer, filled, length - filled)
+        if (count < 0) break
+        filled += count
+    }
+    return filled
+}
+
+private const val BLOCK_BYTES = 64 * 1024

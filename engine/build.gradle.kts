@@ -1,9 +1,17 @@
+import com.android.build.api.variant.DeviceTestBuilder
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 // Module `:engine` : le moteur (D-050, docs/03-ARCHITECTURE.md §2). Il tourne dans le processus `:pdf`, sauf ses
 // paquets publics `contract` et `client`, les seuls que `:app` voit (R-03). Le reste est `internal`, et
 // `explicitApi()` oblige à écrire `public` : rien ne devient visible de `:app` par oubli.
 // PdfBox-Android, BouncyCastle et Tesseract4Android y entreront en `implementation`, invisibles de `:app`.
+
+// L'APK des mesures de la partie E (D-061, E3) : l'APK des tests instrumentés, NON debuggable. Debuggable, ART
+// l'interprète et CheckJNI vérifie chaque appel natif : ses durées ne sont pas celles de l'appli (E2, point 10).
+//     ./gradlew :engine:assembleDebugAndroidTest -Ppdftech.mesures=true
+// Lu sur la ligne de commande seulement, comme `pdftech.replaceFlutter` (app/build.gradle.kts) : une ligne oubliée
+// dans un gradle.properties changerait l'APK de toute la suite.
+val measures: Boolean = gradle.startParameter.projectProperties["pdftech.mesures"] == "true"
 
 plugins {
     alias(libs.plugins.android.library)
@@ -50,6 +58,15 @@ android {
     testOptions {
         unitTests {
             all { it.useJUnitPlatform() }
+        }
+    }
+}
+
+if (measures) {
+    androidComponents {
+        beforeVariants(selector().withBuildType("debug")) { variant ->
+            checkNotNull(variant.deviceTests[DeviceTestBuilder.ANDROID_TEST_TYPE]) { "pas d'APK de test" }
+                .debuggable = false
         }
     }
 }

@@ -50,7 +50,12 @@ internal object PivoterOracle {
         chosen.filterValues(part::holds).also { check(it.isNotEmpty()) { "aucune famille pour $part" } }
 
     /** Le mode d'enregistrement de [output] : un ajout commence par l'entrée, octet pour octet. */
-    fun modeOf(output: ByteArray, input: ByteArray): String = if (output.startsWith(input)) INCREMENTAL else FULL
+    fun modeOf(output: ByteArray, input: ByteArray): String = modeOf(output.startsWith(input))
+
+    /** Le même, lu en flux : un gros document ne tient pas deux fois dans le tas d'un processus de mesure. */
+    fun modeOf(output: File, input: File): String = modeOf(output.startsWith(input))
+
+    private fun modeOf(appended: Boolean) = if (appended) INCREMENTAL else FULL
 }
 
 /**
@@ -84,7 +89,10 @@ internal enum class CorpusPart(private val suffix: String) {
  * Un cas de l'oracle : un fichier, un mot de passe (ou aucun), une rotation, l'issue attendue, et ce que PdfRenderer
  * ouvre sans mot de passe, de l'entrée et de la sortie attendue.
  */
-internal class OracleCase(json: JSONObject) {
+internal class OracleCase(
+    /** Le cas tel que l'oracle l'écrit : le service des mesures le reçoit ainsi, dans son processus (D-061, E3). */
+    val json: JSONObject,
+) {
     val id: String = json.getString("id")
     val input: String = json.getString("input")
     val password: String? = json.stringOrNull("password")

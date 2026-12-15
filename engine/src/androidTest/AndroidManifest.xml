@@ -1,10 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   Les services de l'APK de test du moteur. La sonde tient le vrai binder du service dans un processus à elle, comme
-  `:pdf` ; l'orphelin est un second client, dans un troisième processus, que le test tue pendant une tâche.
+  `:pdf` ; l'orphelin est un second client, dans un troisième processus, que le test tue pendant une tâche. Le service
+  des mesures (D-061, E3) fait une mesure par processus neuf, puis s'arrête.
 -->
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <application>
+        <!-- simpleperf peut lire l'APK des mesures, que `-Ppdftech.mesures=true` construit non debuggable. -->
+        <profileable
+            android:shell="true"
+            tools:targetApi="29" />
+
         <service
             android:name="com.pdftech.pdf_tech.engine.service.ProbeService"
             android:exported="false"
@@ -13,5 +20,9 @@
             android:name="com.pdftech.pdf_tech.engine.service.OrphanService"
             android:exported="false"
             android:process=":orphan" />
+        <service
+            android:name="com.pdftech.pdf_tech.engine.measure.MeasureService"
+            android:exported="false"
+            android:process=":measure" />
     </application>
 </manifest>
