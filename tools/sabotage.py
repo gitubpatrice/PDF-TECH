@@ -49,8 +49,8 @@ Suites :
     tas (D-061, E1, point 5) : un manque de mémoire dit pour ce qu'il est, `:pdf` arrêté par le client ;
   - `matrice` : la matrice corpus × Pivoter (D-061, E1 ; `PivoterMatrixTest`), un seul test qui doit voir chacun de
     ses jugements trompé : le mode et les termes que la garde choisit, l'ordre des refus, les dimensions des pages
-    tournées, la progression totale, l'espace laissé propre et rien d'écrit hors de lui, le manque de place jamais
-    vert, le délai d'un cas dépassé (le cas suivant joué par un `:pdf` neuf). Une demi-heure environ.
+    tournées, la progression totale, l'espace laissé propre et rien d'écrit hors de lui, cache compris, le manque de
+    place jamais vert, le délai d'un cas dépassé (le cas suivant joué par un `:pdf` neuf). Une demi-heure environ.
   - `familles` : un cas par famille de Pivoter (D-061, E1 ; `PivoterFamiliesTest`) : par un tube, la même chose que
     par un fichier ; annulé par le binder du service dès son admission et dans chaque phase, une issue sous la
     seconde, le même `:pdf`, rien de laissé.
@@ -2013,6 +2013,14 @@ MATRICE = [Sabotage(*entry) for entry in [
      "        committed = true",
      "        committed = true" + NL +
      "        target.copyTo(File(target.parentFile!!.parentFile!!.parentFile!!, target.name), overwrite = true)",
+     MATRIX),
+    # Le cache reste regardé, hors du seul dossier qu'ART y écrit lui-même (E3.3) : out/ → espace → work →
+    # no_backup → dossier de l'appli, dont cache/ est un enfant.
+    ("sortie écrite aussi dans le cache", "write/PendingOutput.kt",
+     "        committed = true",
+     "        committed = true" + NL +
+     "        target.copyTo(File(generateSequence(target, File::getParentFile).elementAt(5), \"cache/\" + target.name),"
+     " overwrite = true)",
      MATRIX),
     ("place toujours manquante", "write/DiskSpace.kt",
      " = storage.getAllocatableBytes(storage.getUuidForPath(directory))",
