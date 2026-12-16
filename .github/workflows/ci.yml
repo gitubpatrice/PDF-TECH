@@ -244,7 +244,16 @@ jobs:
           ram-size: 4096M
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: ./gradlew --no-daemon :engine:connectedDebugAndroidTest
+          # Zygote lit `dalvik.vm.heapsize` à son démarrage, et l'émulateur ne la pose qu'en recopiant
+          # `qemu.dalvik.vm.heapsize`. Quand zygote part avant, chaque processus a le tas par défaut d'AndroidRuntime,
+          # 16 Mio : vu deux fois (14 et 15 décembre 2026, « growth limit 16777216 » dans tous les tests tombés, une
+          # relance passait). Le cadre redémarré, l'appareil prêt, zygote la relit. L'image `default` permet `adb root`.
+          script: |
+            adb root
+            adb wait-for-device
+            adb shell 'setprop sys.boot_completed 0; stop; start'
+            adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 1; done'
+            ./gradlew --no-daemon :engine:connectedDebugAndroidTest
 
       # Ce lanceur compte un test sauté par une hypothèse comme réussi : seul le décompte des rapports les distingue,
       # et un passage vide paraît vert lui aussi.
