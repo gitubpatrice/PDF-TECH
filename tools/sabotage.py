@@ -866,10 +866,9 @@ DOCUMENT += [Sabotage(*entry) for entry in [
      "char in PRINTABLE_ASCII || (char in PRINTABLE_LATIN_1 && char != SOFT_HYPHEN)",
      "char in PRINTABLE_ASCII || char in PRINTABLE_LATIN_1",
      "ReencryptionTest"),
-    ("espace insécable prise pour commune aux deux encodages", "document/EncryptionFacts.kt",
-     "PRINTABLE_LATIN_1 = '\\u00A1'",
-     "PRINTABLE_LATIN_1 = '\\u00A0'",
-     "ReencryptionTest"),
+    # L'espace insécable (0xA0, « € » en PDFDocEncoding) n'a plus de sabotage à elle depuis D-061, E4 (D10) : NFKC la
+    # change en espace, et `movesToR6` la refuse donc aussi sans la plage de PRINTABLE_LATIN_1, qui l'exclut pour sa
+    # raison propre. Le test qui la refuse reste ; le sabotage de NFKC est vu par « ² » et « ½ ».
     # Un tas épuisé l'emporte sur ce que l'étape relève après lui (§3 ; D-060, F1 à F4).
     ("tas épuisé masqué par le manque relevé", "document/DocumentOpener.kt",
      "            exhausted = true",
