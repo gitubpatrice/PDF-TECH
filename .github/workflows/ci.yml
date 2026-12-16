@@ -54,6 +54,11 @@ jobs:
           python3 tools/chercher_annulation_avalee.py --auto-test
           python3 tools/chercher_annulation_avalee.py app engine
 
+      # Le banc de sabotage (R-26) se joue à la main, sur un émulateur : un sabotage dont le code a changé ne se
+      # verrait qu'au prochain banc. Ici, à chaque poussée, chacun doit encore se jouer ; le contrôle négatif d'abord.
+      - name: Every sabotage of the bench is still playable
+        run: python3 tools/sabotage.py --jouable
+
       - uses: actions/setup-java@v6
         with:
           distribution: temurin

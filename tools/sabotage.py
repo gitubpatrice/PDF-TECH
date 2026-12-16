@@ -94,7 +94,9 @@ résumé manque : une pile très profonde (un `StackOverflowError`) peut dépass
 le « FAILURES!!! » final se perd.
 
 Avant toute compilation, le banc vérifie que chaque sabotage choisi se joue encore (son texte d'origine une seule fois
-dans le code, son test présent) ; sinon il s'arrête sans rien jouer.
+dans le code, son test présent) ; sinon il s'arrête sans rien jouer. `python3 tools/sabotage.py --jouable` fait cette
+vérification pour toutes les suites, sur l'arbre de travail, en quelques secondes et sans émulateur : la CI la passe à
+chaque poussée, pour qu'un sabotage que le code a laissé derrière lui se voie tout de suite, et non au prochain banc.
 
 Code de sortie 0 quand chaque sabotage est vu et chaque témoin vert, 1 sinon, 2 sur un usage fautif.
 """
@@ -448,8 +450,8 @@ FRONTIER = [Sabotage(*entry) for entry in [
      "        val memory = com.pdftech.pdf_tech.engine.document.PdfMemory(scope.workspace.directory, Long.MAX_VALUE, working, 0)",
      "DocumentStageTest#anOpenDocumentSpillsIntoTheScratchOfItsRequest"),
     ("débordement à la racine de l'espace", "write/Workspace.kt",
-     "PdfMemory(scratch, space.allocatableBytes(directory), ceiling, mainMemoryBytes)",
-     "PdfMemory(directory, space.allocatableBytes(directory), ceiling, mainMemoryBytes)",
+     "PdfMemory(scratch, space.allocatableBytes(directory, wanted = ceiling.ceiling), ceiling, mainMemoryBytes)",
+     "PdfMemory(directory, space.allocatableBytes(directory, wanted = ceiling.ceiling), ceiling, mainMemoryBytes)",
      "DocumentStageTest#anOpenDocumentSpillsIntoTheScratchOfItsRequest"),
     ("mémoire des espaces ignorée", "write/Workspace.kt",
      "Workspace(File(root, ref.name), space, mainMemoryBytes)",
@@ -1072,8 +1074,8 @@ PLACE = [Sabotage(*entry) for entry in [
      "        SavePlan.measure(opened, allowed.mode, copy.fingerprint.size, Revision(emptyList(), 0), scope::checkpoint)",
      "anOutputNoDiskCanHoldIsRefusedByThePlan"),
     ("place mesurée sans le disque", "write/Workspace.kt",
-     "    fun missingBytes(bytes: Long): Long = (bytes - space.allocatableBytes(directory)).coerceAtLeast(0)",
-     "    fun missingBytes(bytes: Long): Long = 0 * (bytes - space.allocatableBytes(directory)).coerceAtLeast(0)",
+     "    fun missingBytes(bytes: Long): Long = (bytes - space.allocatableBytes(directory, wanted = bytes)).coerceAtLeast(0)",
+     "    fun missingBytes(bytes: Long): Long = 0 * (bytes - space.allocatableBytes(directory, wanted = bytes)).coerceAtLeast(0)",
      "WorkspaceTest"),
     ("place jamais demandée à Android", "write/Workspace.kt",
      "            grant()" + NL,
@@ -1154,11 +1156,11 @@ PLACE = [Sabotage(*entry) for entry in [
      "anOutputBeyondItsCountIsAnInternalFailureThatLeavesNoOutput"),
     # Le débordement de PdfBox plafonné et surveillé (D-059) : jamais au-delà de la place, et tout manque relevé.
     ("débordement sans plafond", "write/Workspace.kt",
-     "PdfMemory(scratch, space.allocatableBytes(directory), ceiling, mainMemoryBytes)",
+     "PdfMemory(scratch, space.allocatableBytes(directory, wanted = ceiling.ceiling), ceiling, mainMemoryBytes)",
      "PdfMemory(scratch, Long.MAX_VALUE, ceiling, mainMemoryBytes)",
      "WorkspaceTest"),
     ("ouverture qui entame la réserve d'Android", "write/Workspace.kt",
-     "PdfMemory(scratch, space.allocatableBytes(directory), ceiling, mainMemoryBytes)",
+     "PdfMemory(scratch, space.allocatableBytes(directory, wanted = ceiling.ceiling), ceiling, mainMemoryBytes)",
      "PdfMemory(scratch, Long.MAX_VALUE, ceiling, mainMemoryBytes)",
      "anOpeningThatOverflowsBeyondTheRoomStopsAtItsCeiling"),
     ("aucune place lue comme sans plafond", "document/PdfMemory.kt",
@@ -1792,8 +1794,8 @@ PLAFONDS = [Sabotage(*entry) for entry in [
     # La mémoire de travail (D-060, décision 4) : un plafond relatif à la taille, que PdfBox reçoit en entier, nommé
     # refus quand il borne avant la place, relevé à l'ouverture, au plan et à l'enregistrement.
     ("plafond relatif jamais donné à PdfBox", "write/Workspace.kt",
-     "PdfMemory(scratch, space.allocatableBytes(directory), ceiling, mainMemoryBytes)",
-     "PdfMemory(scratch, space.allocatableBytes(directory), Limit(ceiling.kind, Long.MAX_VALUE), mainMemoryBytes)",
+     "PdfMemory(scratch, space.allocatableBytes(directory, wanted = ceiling.ceiling), ceiling, mainMemoryBytes)",
+     "PdfMemory(scratch, space.allocatableBytes(directory, wanted = ceiling.ceiling), Limit(ceiling.kind, Long.MAX_VALUE), mainMemoryBytes)",
      "CeilingsTest#aDecompressionBombIsRefusedByThePlanForItsWorkingMemory"),
     ("mémoire principale hors du plafond", "document/PdfMemory.kt",
      "        val main = minOf(mainMemoryBytes, ceiling.ceiling)",
@@ -2424,7 +2426,22 @@ def unplayable(sabotages: list[Sabotage], suite_class: str, copy: Path) -> list[
     return problems
 
 
+def all_playable(repo: Path) -> int:
+    """`--jouable` : chaque sabotage de chaque suite se joue encore sur l'arbre de [repo], sans compiler (la CI, à chaque
+    poussée). Le contrôle négatif d'abord : un texte d'origine absent et un test absent doivent être vus."""
+    broken = [Sabotage("témoin injouable", "service/Tools.kt", "texte absent du code", "", "EngineServiceTest#absent")]
+    if len(unplayable(broken, "EngineServiceTest", repo)) != 2:
+        print("contrôle négatif : un sabotage injouable passe pour jouable")
+        return 1
+    problems = [problem for suite_class, sabotages in SUITES.values() for problem in unplayable(sabotages, suite_class, repo)]
+    count = sum(len(sabotages) for _, sabotages in SUITES.values())
+    print(NL.join(problems) + NL + "le banc est à mettre à jour" if problems else f"{count} sabotages, tous jouables")
+    return 1 if problems else 0
+
+
 def main() -> int:
+    if sys.argv[1:] == ["--jouable"]:
+        return all_playable(Path(__file__).resolve().parent.parent)
     if len(sys.argv) not in (3, 4) or sys.argv[1] not in SUITES:
         print(__doc__)
         return 2
