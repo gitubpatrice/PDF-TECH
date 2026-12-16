@@ -261,7 +261,7 @@ private class FilterRecordingParser(
      * doublons, puis récrit `/Count` (bytecode de `checkPagesDictionary`) : la réécriture complète, seul mode d'un
      * fichier réparé, perdrait ces pages. Un enfant nul n'est pas une page de [PageTree] : le retirer ne perd rien.
      *
-     * @throws IOException un membre de flux d'objets que PdfBox n'a pas lu ([UnreadObjects]), ou des pages que sa
+     * @throws IOException un objet que PdfBox n'a pas lu, et que PDFium lit ([UnreadObjects]), ou des pages que sa
      *   réparation a retirées : `PDFParser.parse` ferme alors son document, et l'ouverture le refuse, illisible.
      */
     override fun checkPages(root: COSDictionary?) {

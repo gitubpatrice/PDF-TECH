@@ -24,6 +24,21 @@ class StructureCheckTest {
     }
 
     @Test
+    fun `takes the startxref before the last end of file, and refuses one that follows it`() {
+        val first = HEADER + table()
+        val ended = first + "startxref\n${HEADER.length}\n%%EOF\n" + OBJECT_2
+        val update = ended + table(prev = HEADER.length.toLong())
+        // L'ajout final a perdu son %%EOF : PdfBox lit la chaîne d'avant, PDFium celle de l'ajout.
+        val unended = update + "startxref\n${ended.length}\n"
+        // Sans aucun %%EOF, PdfBox prend le dernier startxref, comme PDFium.
+        val noEndAtAll = first + "startxref\n${HEADER.length}\n"
+
+        assertThat(isSound(unended.toByteArray(Charsets.ISO_8859_1))).isFalse()
+        assertThat(isSound((unended + "%%EOF\n").toByteArray(Charsets.ISO_8859_1))).isTrue()
+        assertThat(isSound(noEndAtAll.toByteArray(Charsets.ISO_8859_1))).isTrue()
+    }
+
+    @Test
     fun `tolerates blanks before the section, and some bytes after the end`() {
         val body = HEADER + "\n\n" + table()
         assertThat(sound(body, at = HEADER.length)).isTrue()
@@ -45,13 +60,32 @@ class StructureCheckTest {
     fun `refuses a Prev that loops, lies outside the file, or is not a direct integer`() {
         val looping = HEADER + table(prev = HEADER.length.toLong())
         val indirect = HEADER + table(extra = " /Prev 7 0 R")
-        val negative = HEADER + table(prev = -5)
         val beyond = HEADER + table(prev = 100_000)
 
         assertThat(sound(looping, at = HEADER.length)).isFalse()
         assertThat(sound(indirect, at = HEADER.length)).isFalse()
-        assertThat(sound(negative, at = HEADER.length)).isFalse()
         assertThat(sound(beyond, at = HEADER.length)).isFalse()
+    }
+
+    @Test
+    fun `a Prev or an XRefStm of zero or less is no link, as PdfBox reads them`() {
+        for (link in listOf(" /Prev 0", " /Prev -5", " /XRefStm 0", " /XRefStm -5")) {
+            assertThat(sound(HEADER + table(extra = link), at = HEADER.length)).isTrue()
+        }
+    }
+
+    @Test
+    fun `a sound chain names encryption in the trailer of any of its sections, and only there`() {
+        val first = HEADER + table(extra = " /Encrypt 9 0 R")
+        val second = first + "startxref\n${HEADER.length}\n%%EOF\n" + OBJECT_2
+        val encrypted = bytes(second + table(prev = HEADER.length.toLong()), at = second.length)
+        // Le nom dans une chaîne de caractères, hors de tout trailer : une chaîne saine ne le compte pas.
+        val body = HEADER + OBJECT_2.replace("(b)", "(/Encrypt )")
+        val inAString = bytes(body + table(), at = body.length)
+
+        assertThat(namesEncryption(encrypted)).isTrue()
+        assertThat(isSound(inAString)).isTrue()
+        assertThat(namesEncryption(inAString)).isFalse()
     }
 
     @Test
@@ -113,11 +147,13 @@ class StructureCheckTest {
         }
     }
 
-    private fun namesEncryption(bytes: ByteArray): Boolean = StructureCheck.namesEncryption(ArrayBytes(bytes))
+    /** La règle du chiffrement nommé : sur une chaîne cassée (les bouts d'octets des essais), le fichier entier. */
+    private fun namesEncryption(bytes: ByteArray): Boolean =
+        ArrayBytes(bytes).let { StructureCheck.namesEncryption(it, StructureCheck.chain(it)) }
 
     private fun sound(body: String, at: Int): Boolean = isSound(bytes(body, at))
 
-    private fun isSound(bytes: ByteArray): Boolean = StructureCheck.isSound(ArrayBytes(bytes))
+    private fun isSound(bytes: ByteArray): Boolean = StructureCheck.chain(ArrayBytes(bytes)).sound
 
     private fun bytes(body: String, at: Int): ByteArray =
         (body + "startxref\n$at\n%%EOF\n").toByteArray(Charsets.ISO_8859_1)

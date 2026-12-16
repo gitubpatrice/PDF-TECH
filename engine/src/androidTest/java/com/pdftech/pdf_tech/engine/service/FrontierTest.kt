@@ -10,15 +10,19 @@ import com.google.common.truth.Truth.assertThat
 import com.pdftech.pdf_tech.engine.client.EngineConnection
 import com.pdftech.pdf_tech.engine.client.EngineJobs
 import com.pdftech.pdf_tech.engine.client.IJobListener
+import com.pdftech.pdf_tech.engine.client.InputSource
 import com.pdftech.pdf_tech.engine.client.JobEnd
 import com.pdftech.pdf_tech.engine.client.JobListener
+import com.pdftech.pdf_tech.engine.client.JobRequest
 import com.pdftech.pdf_tech.engine.client.JobResult
+import com.pdftech.pdf_tech.engine.client.JobStage
 import com.pdftech.pdf_tech.engine.contract.Failure
 import com.pdftech.pdf_tech.engine.contract.JobEvent
 import com.pdftech.pdf_tech.engine.contract.Outcome
 import com.pdftech.pdf_tech.engine.contract.OutputFile
 import com.pdftech.pdf_tech.engine.contract.OutputKind
 import com.pdftech.pdf_tech.engine.contract.Outputs
+import com.pdftech.pdf_tech.engine.contract.Refusal
 import com.pdftech.pdf_tech.engine.document.Corpus
 import com.pdftech.pdf_tech.engine.job.Phase
 import com.pdftech.pdf_tech.engine.job.StepProgress
@@ -63,6 +67,20 @@ internal class FrontierTest : FrontierHarness() {
         assertThat(outcome(Probe.BUG)).isEqualTo(Outcome.Failed(Failure.Internal))
         val pid = pidOf(PROBE)
 
+        assertThat(outcome(Probe.DONE)).isInstanceOf(Outcome.Done::class.java)
+        assertThat(pidOf(PROBE)).isEqualTo(pid)
+    }
+
+    /**
+     * Un débordement de pile dans l'outil vient du document, comme à l'ouverture : `COSWriter` ou `WrittenSize`
+     * descendent dans ses objets. Le document est refusé, illisible, et `:pdf` vit (D-061, E4, T3).
+     */
+    @Test
+    fun aStackOverflowInTheToolRefusesTheDocumentAndTheEngineLivesOn() {
+        outcome(Probe.DONE)
+        val pid = pidOf(PROBE)
+
+        assertThat(outcome(Probe.OVERFLOWS_THE_STACK)).isEqualTo(Outcome.Refused(listOf(Refusal.Unreadable)))
         assertThat(outcome(Probe.DONE)).isInstanceOf(Outcome.Done::class.java)
         assertThat(pidOf(PROBE)).isEqualTo(pid)
     }
@@ -329,6 +347,44 @@ internal class FrontierTest : FrontierHarness() {
     }
 
     /**
+     * Un `:pdf` épuisé ne commence plus rien : la tâche qui attendait la voie finit en `EngineStopped`, sans avoir
+     * tourné. Le client, ici, n'arrête pas `:pdf` à l'issue (ses écouteurs ne font que la noter) : `:pdf` s'arrête seul
+     * après la grâce (D-061, E4, T1).
+     */
+    @Test
+    fun anExhaustedEngineStartsNothingMoreAndStopsItself() {
+        val exhausting = accepted(request(Probe.OOM))
+        val queuedWorkspace = workspaceOf(Probe.DONE)
+        val queued = accepted(Probe.DONE.request(queuedWorkspace))
+        val plans = listOf(exhausting, queued)
+        val sources = plans.map { InputSource(it.request.inputs, readsDocument) }
+        val link = EngineConnection(context, service)
+        try {
+            val engine = runBlocking { withTimeout(TIMEOUT_MILLIS) { checkNotNull(link.ready()) } }
+            val pid = checkNotNull(pidOf(PROBE))
+            val (first, second) = plans.zip(sources).mapIndexed { index, (plan, source) ->
+                val end = CompletableDeferred<JobEnd>()
+                val stage = JobStage.Run(plan.seen, plan.fingerprint, plan.consented)
+                val listener = JobListener(onProgress = { _, _ -> }, onFinished = { end.complete(it) })
+                engine.start(JobRequest(RAW_JOB_IDS + index, plan.request, stage), source, listener)
+                end
+            }
+
+            runBlocking {
+                withTimeout(TIMEOUT_MILLIS) {
+                    assertThat(first.await()).isEqualTo(JobEnd.Failed(Failure.OutOfMemory))
+                    assertThat(second.await()).isEqualTo(JobEnd.Failed(Failure.EngineStopped))
+                }
+            }
+            assertThat(ranIn(queuedWorkspace)).isFalse()
+            assertThat(waitUntil(ProbeService.GRACE_MILLIS + DEATH_MILLIS) { pidOf(PROBE) != pid }).isTrue()
+        } finally {
+            sources.forEach(InputSource::close)
+            link.close()
+        }
+    }
+
+    /**
      * Délié pendant une tâche, le service est détruit, et la liaison suivante en crée un neuf, avec son binder, dans le
      * même `:pdf`. Sa tâche attend la voie unique : deux voies, et la sonde la ferait échouer.
      */
@@ -432,6 +488,9 @@ internal class FrontierTest : FrontierHarness() {
         const val ORPHAN = ":orphan"
         const val NEVER_MILLIS = 600_000L
         const val DEATH_MILLIS = 5_000L
+
+        /** Les numéros des tâches lancées par le binder seul ; [EngineJobs] tire les siens au hasard. */
+        const val RAW_JOB_IDS = 1L
         const val SLOW_COLLECTOR_MILLIS = 1_000L
 
         /** Android relance un service lié mort après une seconde, la première fois. */

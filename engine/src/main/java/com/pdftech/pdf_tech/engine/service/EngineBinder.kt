@@ -17,7 +17,9 @@ import com.pdftech.pdf_tech.engine.write.Workspaces
  * que les processus de cette appli ([callerIsThisApp]).
  *
  * Si l'appli meurt pendant une tâche, celle-ci s'annule aussitôt ; si elle tourne encore après [graceMillis] (un appel
- * natif bloqué), `:pdf` s'arrête lui-même : orphelin, il garderait sa mémoire pour rien (§3).
+ * natif bloqué), `:pdf` s'arrête lui-même : orphelin, il garderait sa mémoire pour rien (§3). Après une tâche qui a
+ * épuisé le moteur, aussi : le client l'arrête à la réception de l'issue, et s'il ne le fait pas, mort ou pas encore
+ * relancé, `:pdf` ne refuserait pas moins tout ce qui suit ([ToolLane]).
  *
  * `start` et `pid` ne lèvent pas : une exception d'un type connu repasserait la frontière, et ferait échouer la collecte
  * dans l'appli. Ils restent triviaux ; la matrice de contrat fait traverser chaque demande (§15).
@@ -31,7 +33,7 @@ internal class EngineBinder(
     private val time: ServiceTime = SystemServiceTime,
 ) : IEngineService.Stub() {
     private val table = JobTable()
-    private val lane = ToolLane(dispatcher)
+    private val lane = ToolLane(dispatcher, onExhausted = { stopAfterGrace { true } })
 
     override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean =
         callerIsThisApp() && super.onTransact(code, data, reply, flags)
@@ -53,6 +55,10 @@ internal class EngineBinder(
 
     private fun orphaned(job: RunningJob) {
         job.cancel()
-        time.later(graceMillis) { if (!job.finished) Process.killProcess(Process.myPid()) }
+        stopAfterGrace { !job.finished }
     }
+
+    /** Arrête `:pdf` après [graceMillis], si [still] le veut encore. */
+    private fun stopAfterGrace(still: () -> Boolean) =
+        time.later(graceMillis) { if (still()) Process.killProcess(Process.myPid()) }
 }

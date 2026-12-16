@@ -6,7 +6,7 @@ import kotlinx.parcelize.Parcelize
 /**
  * Une entrée d'une demande, par sa place dans la liste que l'appli a choisie. Le moteur ne sait jamais où elle vit :
  * il demande à l'appli de l'ouvrir au moment où il la lit, par la source d'entrées de la tâche
- * (docs/03-ARCHITECTURE.md §3), et reçoit un descripteur en lecture seule.
+ * (docs/03-ARCHITECTURE.md §3), et reçoit un descripteur qu'il ne fait que lire.
  */
 @Parcelize
 public data class InputRef(val index: Int) : Parcelable {

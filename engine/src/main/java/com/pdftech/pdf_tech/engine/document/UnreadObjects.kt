@@ -18,17 +18,25 @@ import com.tom_roush.pdfbox.cos.COSObjectKey
  * `endobj`, relu par `javap`), et PDFium le lit nul lui aussi : l'écrire `null` ne perd rien. Un membre que la table
  * attribue à un flux qui ne le contient pas ne se distingue pas, sans décoder le flux une seconde fois, d'un membre
  * dont le flux a échoué : il est compté, un refus de trop sur un fichier mal formé plutôt qu'une perte.
+ *
+ * Une référence qui porte une génération que la table ne déclare pas pour son numéro compte aussi (D-061, E4, D11).
+ * PDFium lit un objet par son seul numéro ; PdfBox cherche le numéro et la génération, et n'y trouve rien (`COSNull`).
+ * Les écritures écriraient alors `null` ce que PdfRenderer montrait : une page y perdrait son contenu, et sa `/Rotate`
+ * serait lue fausse (mesuré sous Android 8 et 14 : `/Rotate 5 1 R` y affiche l'objet `5 0`). Une référence à un
+ * numéro que la table ne déclare pas est nulle pour tous les lecteurs : rien ne s'y perd.
  */
 internal object UnreadObjects {
 
     /**
-     * Vrai si, depuis [roots], une référence désigne un membre de flux d'objets que PdfBox n'a pas lu. [xref] est la
-     * table de PdfBox (`COSDocument.xrefTable`) ; [checkpoint] à chaque objet parcouru.
+     * Vrai si, depuis [roots], une référence désigne un membre de flux d'objets que PdfBox n'a pas lu, ou un objet par
+     * une autre génération que la sienne. [xref] est la table de PdfBox (`COSDocument.xrefTable`) ; [checkpoint] à
+     * chaque objet parcouru.
      *
      * Les racines sont celles que PdfBox a chargées en entier à l'analyse (`/Root`, `/Info`, `/Encrypt`) : ailleurs,
      * une cible nulle peut n'être qu'un objet que rien n'a demandé.
      */
     fun anyUnder(roots: List<COSBase?>, xref: Map<COSObjectKey, Long>, checkpoint: () -> Unit): Boolean {
+        val declaredNumbers = lazy { xref.keys.mapTo(HashSet()) { it.number } }
         val seen = identitySet<COSObject>()
         val pending = ArrayDeque<COSBase>()
         roots.forEach { pending.addContainer(it) }
@@ -37,7 +45,7 @@ internal object UnreadObjects {
             when (val item = pending.removeLast()) {
                 is COSObject -> when {
                     !seen.add(item) -> Unit
-                    item.`object` == null && inObjectStream(item, xref) -> return true
+                    isLost(item, xref, declaredNumbers) -> return true
                     else -> pending.addContainer(item.`object`)
                 }
                 is COSDictionary -> item.values.forEach { pending.addContainer(it) }
@@ -52,6 +60,13 @@ internal object UnreadObjects {
         if (base is COSObject || base is COSDictionary || base is COSArray) addLast(base)
     }
 
-    private fun inObjectStream(reference: COSObject, xref: Map<COSObjectKey, Long>): Boolean =
-        (xref[COSObjectKey(reference)] ?: 0L) < 0L
+    /**
+     * Si PdfBox n'a pas lu ce que [reference] désigne, quand PDFium le lit : un membre de flux d'objets resté sans cible
+     * (une position négative dans [xref], l'opposé du numéro du flux), ou un objet désigné par une génération que [xref]
+     * ne déclare pas, pour un numéro qu'elle déclare ([declaredNumbers], calculés au premier besoin).
+     */
+    private fun isLost(reference: COSObject, xref: Map<COSObjectKey, Long>, declaredNumbers: Lazy<Set<Long>>): Boolean {
+        val position = xref[COSObjectKey(reference)] ?: return reference.objectNumber in declaredNumbers.value
+        return reference.`object` == null && position < 0L
+    }
 }

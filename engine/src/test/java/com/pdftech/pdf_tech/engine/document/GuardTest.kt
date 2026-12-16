@@ -124,12 +124,13 @@ class GuardTest {
     fun `every refusal comes at once, in the order of D-049`() {
         val everything = facts(
             signing(count = 1, certification = 1, signatureLock = 2, locks = listOf(FieldLock.All)),
-            encryption = byUser(emptySet()),
+            encryption = byUser(emptySet(), writable = false),
             structureSound = false,
         )
         assertThat(Guard.judge(everything, Modification(setOf(FILL, ROTATE), setOf("champ")))).isEqualTo(
             Verdict.Refused(
                 listOf(
+                    Refusal.UnknownEncryption,
                     Refusal.RightDenied(DocumentRight.MODIFY_FORM),
                     Refusal.RightDenied(DocumentRight.MODIFY_ASSEMBLY),
                     Refusal.Certified(AllowedChanges.NONE),
@@ -139,6 +140,13 @@ class GuardTest {
                 ),
             ),
         )
+    }
+
+    /** Ni un ajout, ni une réécriture ne le garderaient tel qu'il est chiffré, quel que soit le mot de passe. */
+    @Test
+    fun `an encryption that PdfBox does not write as it reads it is refused, whoever opened the document`() {
+        assertThat(Guard.judge(facts(encryption = byUser(DocumentRight.entries.toSet(), writable = false)), only(DRAW)))
+            .isEqualTo(Verdict.Refused(listOf(Refusal.UnknownEncryption)))
     }
 
     @Test
@@ -232,12 +240,13 @@ class GuardTest {
     /** « Ajouts seulement » sans signature : ce que laisse un outil qui retire les signatures sans le drapeau. */
     private fun appendOnly() = SignatureFacts(0, null, null, emptyList(), usageRights = false, appendOnly = true)
 
-    private fun byUser(granted: Set<DocumentRight>) = EncryptionFacts(
+    private fun byUser(granted: Set<DocumentRight>, writable: Boolean = true) = EncryptionFacts(
         revision = 6,
         userRights = Rights(granted),
         openedAsOwner = false,
         userPassword = null,
         reencryption = null,
+        writable = writable,
     )
 
     /** Ouvert par le propriétaire ; rechiffrable si [userPassword] est retrouvé, et que le rechiffrement le garde. */
@@ -252,5 +261,6 @@ class GuardTest {
         userPassword = userPassword,
         reencryption = userPassword?.takeIf { kept }
             ?.let { checkNotNull(Reencryption.of(Password("o"), it, Rights(userRights), revision = 6)) },
+        writable = true,
     )
 }

@@ -91,8 +91,8 @@ internal class ToolLimits(
      * Ce que la phase d'avant PdfBox dit de [source] : sa taille au-delà de son plafond, seule ; sinon ce que sa
      * structure fait refuser, tout à la fois (R-11) ; sinon le plafond de sa mémoire de travail, ses flux comptés par la
      * passe ([WorkingLimit.of]).
-     * - Un chiffré trop grand. Le chiffrement se cherche dans tout le fichier quand la chaîne ne se suit pas, comme le
-     *   fait [DocumentFacts] (un refus de trop plutôt qu'un chiffré lu en clair), et seulement s'il en décide.
+     * - Un chiffré trop grand. Le chiffrement se lit par la règle de [DocumentFacts] ([StructureCheck.namesEncryption]),
+     *   et seulement si la taille en décide.
      * - Trop d'objets ([ObjectCount]).
      * - Des flux de références qui se décodent, ensemble, au-delà du plus grand plafond que ce document pourrait avoir,
      *   ses flux comptés au plafond d'objets. Un seul, PdfBox le décoderait entier dans sa mémoire de travail, et le
@@ -107,7 +107,7 @@ internal class ToolLimits(
         inputBytes.refusal(size)?.let { return Admission.Refused(listOf(it)) }
         val count = count(source, checkpoint)
         val encrypted = encryptedInputBytes.refusal(size)
-            ?.takeIf { count.namesEncryption ?: StructureCheck.namesEncryption(source) }
+            ?.takeIf { StructureCheck.namesEncryption(source, count.chain) }
         val decoded = largestWorking(size).exceeded.takeIf { count.decodesTooMuch }
         val refusals = listOfNotNull(encrypted, objects.refusal(count.objects), decoded)
         return if (refusals.isEmpty()) Admission.Admitted(working.of(size, count.filed)) else Admission.Refused(refusals)

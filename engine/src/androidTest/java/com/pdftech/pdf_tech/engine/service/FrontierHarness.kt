@@ -192,12 +192,12 @@ internal abstract class FrontierHarness(serviceClass: Class<out Service> = Probe
         }
     }
 
-    protected fun opener(file: File, mode: Int = ParcelFileDescriptor.MODE_READ_ONLY) = InputOpener {
+    protected fun opener(file: File, mode: Int = ParcelFileDescriptor.MODE_READ_ONLY) = InputOpener { _, _ ->
         InputOpening.Opened(ParcelFileDescriptor.open(file, mode))
     }
 
     /** Un fournisseur sans fichier : chaque ouverture donne un tube neuf, que [feed] remplit de [bytes]. */
-    protected fun pipeOf(bytes: ByteArray) = InputOpener {
+    protected fun pipeOf(bytes: ByteArray) = InputOpener { _, _ ->
         val (read, write) = ParcelFileDescriptor.createReliablePipe()
         feed(write, bytes)
         InputOpening.Opened(read)
@@ -227,9 +227,9 @@ internal abstract class FrontierHarness(serviceClass: Class<out Service> = Probe
     /** [opener], et le nombre de fois que le moteur le fait appeler. */
     protected fun counting(opener: InputOpener): Pair<AtomicInteger, InputOpener> {
         val asked = AtomicInteger()
-        return asked to InputOpener { input ->
+        return asked to InputOpener { input, cancellation ->
             asked.incrementAndGet()
-            opener.open(input)
+            opener.open(input, cancellation)
         }
     }
 

@@ -276,7 +276,7 @@ internal class DocumentStageTest : FrontierHarness() {
     @Test
     fun aRequestWhoseWorkspaceTheAppDidNotCreateIsAProgrammingError() {
         val asked = CopyOnWriteArrayList<InputRef>()
-        val opener = InputOpener { input ->
+        val opener = InputOpener { input, _ ->
             asked += input
             InputOpening.Opened(ParcelFileDescriptor.open(document, ParcelFileDescriptor.MODE_READ_ONLY))
         }

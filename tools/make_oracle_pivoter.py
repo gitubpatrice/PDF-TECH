@@ -97,6 +97,9 @@ DAMAGED_ENCRYPTED = {
         "R6 à table des références en flux, sans ses 40 derniers octets : la réparation perd le chiffrement. Illisible "
         "avec son mot de passe ; sans lui aussi, plutôt que la demande d'un mot de passe qui ne le rendrait pas "
         "lisible."),
+    "limites/chiffre-xref-flux-abime.pdf": (
+        "R6 à table des références en flux, chaîne saine, dont la table ne se décode plus : la reconstruction de PdfBox "
+        "perd le chiffrement (D-061, E4). Illisible avec son mot de passe comme sans lui."),
 }
 
 # Un cas par famille : la matrice les annule à chaque phase, et les fait passer par un tube. Celle du corpus réel est

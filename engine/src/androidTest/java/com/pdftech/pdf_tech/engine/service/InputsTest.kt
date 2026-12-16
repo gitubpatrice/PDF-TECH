@@ -1,5 +1,6 @@
 package com.pdftech.pdf_tech.engine.service
 
+import android.os.OperationCanceledException
 import android.os.ParcelFileDescriptor
 import android.system.Os
 import android.system.OsConstants
@@ -27,12 +28,14 @@ import java.io.File
 import java.io.FileNotFoundException
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /**
  * Les entrées de l'appli et leur copie (docs/03-ARCHITECTURE.md §3 et §6, D-057) : la source n'ouvre que ce que la
- * demande nomme, une fois par plan ; l'appli ne garde aucun descripteur ; le moteur refuse une entrée en écriture,
- * copie un fichier comme un tube ou une paire de sockets, la referme dès la copie faite, et lit l'annulation pendant
- * qu'un tube ne donne rien ([FrontierHarness]).
+ * demande nomme, une fois par plan ; l'appli ne garde aucun descripteur ; le moteur ne fait que lire une entrée, même
+ * rendue en écriture, copie un fichier comme un tube ou une paire de sockets, la referme dès la copie faite, et lit
+ * l'annulation pendant qu'un tube ne donne rien ([FrontierHarness]).
  */
 internal class InputsTest : FrontierHarness() {
 
@@ -43,7 +46,7 @@ internal class InputsTest : FrontierHarness() {
     @Test
     fun theAppOpensTheInputTheRequestNamesOncePerPlan() {
         val asked = CopyOnWriteArrayList<InputRef>()
-        val opener = InputOpener { input ->
+        val opener = InputOpener { input, _ ->
             asked += input
             InputOpening.Opened(ParcelFileDescriptor.open(document, ParcelFileDescriptor.MODE_READ_ONLY))
         }
@@ -56,7 +59,7 @@ internal class InputsTest : FrontierHarness() {
     @Test
     fun aSourceOpensNoInputTheRequestDoesNotName() {
         val asked = CopyOnWriteArrayList<InputRef>()
-        val source = InputSource(listOf(InputRef(0))) { input ->
+        val source = InputSource(listOf(InputRef(0))) { input, _ ->
             asked += input
             InputOpening.Unavailable(InputProblem.NOT_FOUND)
         }
@@ -68,7 +71,7 @@ internal class InputsTest : FrontierHarness() {
     @Test
     fun aClosedInputSourceOpensNothingMore() {
         val asked = CopyOnWriteArrayList<InputRef>()
-        val source = InputSource(listOf(InputRef(0))) { input ->
+        val source = InputSource(listOf(InputRef(0))) { input, _ ->
             asked += input
             InputOpening.Unavailable(InputProblem.NOT_FOUND)
         }
@@ -88,16 +91,29 @@ internal class InputsTest : FrontierHarness() {
             .isEqualTo(Outcome.Failed(Failure.InputUnavailable(InputRef(0), InputProblem.READ_FAILED)))
     }
 
+    /**
+     * Un fournisseur peut rendre un fichier en lecture et écriture pour le mode « r » : le moteur ne fait que le copier,
+     * et le fichier sort de la tâche tel qu'il y est entré (D-061, E4, T5).
+     */
     @Test
-    fun anInputOpenedForWritingIsRefusedByTheEngine() {
-        val writable = opener(document, ParcelFileDescriptor.MODE_READ_WRITE)
+    fun anInputOpenedForWritingIsOnlyRead() {
+        val bytes = document.readBytes()
+        val input = File(context.cacheDir, "entree-${UUID.randomUUID()}.pdf").apply { writeBytes(bytes) }
+        try {
+            val writable = opener(input, ParcelFileDescriptor.MODE_READ_WRITE)
+            val plan = (plan(request(Probe.DONE), writable) as Outcome.Done).value
 
-        assertThat(outcome(Probe.DONE, writable)).isEqualTo(Outcome.Failed(Failure.Internal))
+            assertThat(plan.fingerprint).isEqualTo(fingerprintOf(bytes))
+            assertThat(finished(events(plan.acceptingAll(), writable))).isInstanceOf(Outcome.Done::class.java)
+            assertThat(input.readBytes()).isEqualTo(bytes)
+        } finally {
+            input.delete()
+        }
     }
 
     @Test
     fun anInputTheAppCannotOpenFailsWithItsReason() {
-        val lost = InputOpener { InputOpening.Unavailable(InputProblem.ACCESS_LOST) }
+        val lost = InputOpener { _, _ -> InputOpening.Unavailable(InputProblem.ACCESS_LOST) }
 
         assertThat(outcome(Probe.DONE, lost))
             .isEqualTo(Outcome.Failed(Failure.InputUnavailable(InputRef(0), InputProblem.ACCESS_LOST)))
@@ -106,7 +122,7 @@ internal class InputsTest : FrontierHarness() {
     /** Laissée passer, l'exception serait journalisée par Binder avec son message, et le chemin qu'il porte (R-25). */
     @Test
     fun anOpenerThatThrowsLeavesTheInputUnavailable() {
-        val throwing = InputOpener { throw FileNotFoundException("/storage/emulated/0/Download/secret.pdf") }
+        val throwing = InputOpener { _, _ -> throw FileNotFoundException("/storage/emulated/0/Download/secret.pdf") }
 
         assertThat(outcome(Probe.DONE, throwing))
             .isEqualTo(Outcome.Failed(Failure.InputUnavailable(InputRef(0), InputProblem.OPEN_FAILED)))
@@ -116,7 +132,7 @@ internal class InputsTest : FrontierHarness() {
     @Test
     fun theAppKeepsNoDescriptorOfTheInputsItHandsOver() {
         val handed = CopyOnWriteArrayList<ParcelFileDescriptor>()
-        val opener = InputOpener {
+        val opener = InputOpener { _, _ ->
             InputOpening.Opened(
                 ParcelFileDescriptor.open(document, ParcelFileDescriptor.MODE_READ_ONLY).also { handed += it },
             )
@@ -170,7 +186,7 @@ internal class InputsTest : FrontierHarness() {
     @Test
     fun aDescriptorAlreadyReadIsCopiedFromItsStart() {
         val bytes = document.readBytes()
-        val read = InputOpener {
+        val read = InputOpener { _, _ ->
             val descriptor = ParcelFileDescriptor.open(document, ParcelFileDescriptor.MODE_READ_ONLY)
             Os.lseek(descriptor.fileDescriptor, HEADER_BYTES, OsConstants.SEEK_SET)
             InputOpening.Opened(descriptor)
@@ -212,7 +228,7 @@ internal class InputsTest : FrontierHarness() {
     @Test
     fun aSocketPairIsReadToo() {
         val bytes = document.readBytes()
-        val socket = InputOpener {
+        val socket = InputOpener { _, _ ->
             val (read, write) = ParcelFileDescriptor.createReliableSocketPair()
             feed(write, bytes)
             InputOpening.Opened(read)
@@ -227,7 +243,7 @@ internal class InputsTest : FrontierHarness() {
     @Test
     fun aPipeClosedWithAnErrorIsUnavailable() {
         val half = document.readBytes().let { it.copyOf(it.size / 2) }
-        val failing = InputOpener {
+        val failing = InputOpener { _, _ ->
             val (read, write) = ParcelFileDescriptor.createReliablePipe()
             feed(write, half, error = "fournisseur en échec")
             InputOpening.Opened(read)
@@ -246,7 +262,7 @@ internal class InputsTest : FrontierHarness() {
         val (read, write) = ParcelFileDescriptor.createReliablePipe()
         try {
             val opened = CompletableDeferred<Unit>()
-            val stalled = InputOpener {
+            val stalled = InputOpener { _, _ ->
                 opened.complete(Unit)
                 InputOpening.Opened(read)
             }
@@ -269,6 +285,42 @@ internal class InputsTest : FrontierHarness() {
         } finally {
             write.close()
         }
+    }
+
+    /**
+     * Une ouverture qui attend un fournisseur en ligne (un fichier qui se télécharge) : la collecte annulée annule son
+     * signal, l'ouvreur rend la main comme `ContentResolver.openFileDescriptor`, et la tâche finit avant la grâce ;
+     * `:pdf` vit. Sans le signal, le fil du Binder resterait pris, et le chien de garde arrêterait `:pdf` (D-061, E4,
+     * T2a).
+     */
+    @Test
+    fun anOpeningThatWaitsIsCancelledWithItsJob() {
+        val waiting = CompletableDeferred<Unit>()
+        val released = CompletableDeferred<Unit>()
+        val online = InputOpener { _, cancellation ->
+            val cancelled = CountDownLatch(1)
+            cancellation.setOnCancelListener { cancelled.countDown() }
+            waiting.complete(Unit)
+            check(cancelled.await(TIMEOUT_MILLIS, TimeUnit.MILLISECONDS)) { "signal jamais annulé" }
+            released.complete(Unit)
+            throw OperationCanceledException()
+        }
+        val pid = runBlocking {
+            withTimeout(TIMEOUT_MILLIS) {
+                val planning = async { jobs.check(request(Probe.DONE), online) }
+                waiting.await()
+                val pid = checkNotNull(pidOf(PROBE))
+                planning.cancelAndJoin()
+                released.await()
+                pid
+            }
+        }
+
+        Thread.sleep(GRACE_MILLIS + MARGIN_MILLIS)
+
+        assertThat(pidOf(PROBE)).isEqualTo(pid)
+        assertThat(outcome(Probe.DONE)).isInstanceOf(Outcome.Done::class.java)
+        assertThat(pidOf(PROBE)).isEqualTo(pid)
     }
 
     private companion object {

@@ -58,6 +58,10 @@ class PageTreeTest {
         assertThat(PageTree.of(catalog(root)) { check(++calls < BOUND) }.slots).hasSize(2)
     }
 
+    /**
+     * Un enfant dont `/Kids` n'est pas un tableau est une page sous Android 8, et n'en est pas une sous Android 14 : le
+     * moteur le compte, pour qu'un outil qui change toutes les pages n'en laisse aucune (D-061, E4 : `PageTreeOracleTest`).
+     */
     @Test
     fun `a node is any dictionary with an array of kids, a page any other dictionary, whatever its type`() {
         val untyped = COSDictionary()
@@ -69,6 +73,38 @@ class PageTreeTest {
 
         assertThat(PageTree.of(catalog(root)) {}.slots)
             .containsExactly(untyped, pagesWithoutKids, kidsNotAnArray, leaf).inOrder()
+    }
+
+    /** Comme PdfRenderer l'affiche (D-061, E4, D9 : `PageTreeOracleTest`). */
+    @Test
+    fun `a root without kids is the only page`() {
+        val root = COSDictionary().apply { setItem(COSName.TYPE, COSName.PAGES) }
+        assertThat(PageTree.of(catalog(root)) {}.slots).containsExactly(root)
+
+        root.setInt(COSName.COUNT, 0)
+        assertThat(PageTree.of(catalog(root)) {}.slots).containsExactly(root)
+    }
+
+    @Test
+    fun `a root whose kids are not an array is the only page when its count is positive`() {
+        val root = page().apply { setItem(COSName.KIDS, reference(page())) }
+        assertThat(PageTree.of(catalog(root)) {}.slots).isEmpty()
+
+        listOf(0, -1, PDFIUM_PAGE_LIMIT).forEach { count ->
+            root.setInt(COSName.COUNT, count)
+            assertThat(PageTree.of(catalog(root)) {}.slots).isEmpty()
+        }
+        listOf(1, PDFIUM_PAGE_LIMIT - 1).forEach { count ->
+            root.setInt(COSName.COUNT, count)
+            assertThat(PageTree.of(catalog(root)) {}.slots).containsExactly(root)
+        }
+    }
+
+    @Test
+    fun `a root with an empty array of kids has no page, whatever its count`() {
+        val root = node().apply { setInt(COSName.COUNT, 1) }
+
+        assertThat(PageTree.of(catalog(root)) {}.slots).isEmpty()
     }
 
     @Test
@@ -121,6 +157,9 @@ class PageTreeTest {
         const val FOUR = 4
         const val DEPTH = 100_000
         const val BOUND = 100
+
+        /** Le `kPageMaxNum` de PDFium. */
+        const val PDFIUM_PAGE_LIMIT = 0xFFFFF
 
         /** Trois pages et un nœud. */
         const val CHILDREN = 4

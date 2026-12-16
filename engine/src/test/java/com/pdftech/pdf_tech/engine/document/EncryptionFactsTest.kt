@@ -3,6 +3,8 @@ package com.pdftech.pdf_tech.engine.document
 import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.Truth.assertWithMessage
 import com.pdftech.pdf_tech.engine.contract.Password
+import com.tom_roush.pdfbox.cos.COSDictionary
+import com.tom_roush.pdfbox.cos.COSName
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.PDPage
 import com.tom_roush.pdfbox.pdmodel.encryption.AccessPermission
@@ -61,14 +63,42 @@ class EncryptionFactsTest {
         }
     }
 
-    /** Une page, en RC4 de 128 bits (révision 3), dont l'utilisateur a tous les droits. */
-    private fun encryptedWithEveryRight(user: String = USER): ByteArray = ByteArrayOutputStream().also { output ->
+    /**
+     * Dès la version 4, PdfBox laisse en clair ce que `/StmF` ou `/StrF` dit `/Identity` (ou ne dit pas), mais chiffre
+     * tout ce qu'il écrit, et il ignore `/EFF` : il n'écrit pas ces chiffrements comme il les lit (D-061, E4). Avant la
+     * version 4, ces noms ne comptent pas, ni pour lui ni pour la norme.
+     */
+    @Test
+    fun `PdfBox writes an encryption as it reads it, unless a filter of version 4 sets something apart`() {
+        val apart = listOf<Pair<String, (COSDictionary) -> Unit>>(
+            "flux en clair" to { it.setItem(COSName.STM_F, COSName.IDENTITY) },
+            "chaînes en clair" to { it.setItem(COSName.STR_F, COSName.IDENTITY) },
+            "flux sans filtre nommé" to { it.removeItem(COSName.STM_F) },
+            "pièces jointes à part" to { it.setItem(EMBEDDED_FILES_FILTER, COSName.getPDFName("AutreCF")) },
+        )
+        val aes = encryptedWithEveryRight(aes = true)
+
+        assertThat(writable(aes)).isTrue()
+        assertThat(writable(aes) { it.setItem(EMBEDDED_FILES_FILTER, COSName.getPDFName("StdCF")) }).isTrue()
+        for ((what, change) in apart) assertWithMessage(what).that(writable(aes, change)).isFalse()
+        assertThat(writable(input) { it.setItem(COSName.STM_F, COSName.IDENTITY) }).isTrue()
+    }
+
+    /** [EncryptionFacts.writable] de [input] ouvert par le propriétaire, son chiffrement changé par [change]. */
+    private fun writable(input: ByteArray, change: (COSDictionary) -> Unit = {}): Boolean =
+        PDDocument.load(input, OWNER).use { document ->
+            change(document.encryption.cosObject)
+            checkNotNull(EncryptionFacts.read(document, Password(OWNER))).writable
+        }
+
+    /** Une page, en RC4 de 128 bits (révision 3) ou en AES-128 (version 4), dont l'utilisateur a tous les droits. */
+    private fun encryptedWithEveryRight(user: String = USER, aes: Boolean = false): ByteArray = ByteArrayOutputStream().also { output ->
         PDDocument().use { document ->
             document.addPage(PDPage())
             document.protect(
                 StandardProtectionPolicy(OWNER, user, AccessPermission()).apply {
-                    encryptionKeyLength = RC4_128_BITS
-                    isPreferAES = false
+                    encryptionKeyLength = KEY_128_BITS
+                    isPreferAES = aes
                 },
             )
             document.save(output)
@@ -78,7 +108,8 @@ class EncryptionFactsTest {
     private companion object {
         const val OWNER = "proprio"
         const val USER = "lecteur"
-        const val RC4_128_BITS = 128
+        const val KEY_128_BITS = 128
+        val EMBEDDED_FILES_FILTER: COSName = COSName.getPDFName("EFF")
         const val CERTAIN_USER_BYTES = 30
         const val BLOCK_BYTES = 32
         const val EXTRA_BYTES = 8

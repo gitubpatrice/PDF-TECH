@@ -68,6 +68,7 @@
   "limites/champ-kids-pas-un-tableau.pdf": {"damaged": true, "encrypted": false, "user": null, "structure_sound": true},
   "limites/champ-son-propre-parent.pdf": {"damaged": true, "encrypted": false, "user": null, "structure_sound": true},
   "limites/tableaux-imbriques.pdf": {"damaged": true, "encrypted": false, "user": null, "structure_sound": true},
-  "limites/chiffre-xref-flux-tronque.pdf": {"damaged": true, "encrypted": true, "user": "motdepasse", "structure_sound": false}
+  "limites/chiffre-xref-flux-tronque.pdf": {"damaged": true, "encrypted": true, "user": "motdepasse", "structure_sound": false},
+  "limites/chiffre-xref-flux-abime.pdf": {"damaged": true, "encrypted": true, "user": "motdepasse", "structure_sound": true}
  }
 }

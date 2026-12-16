@@ -61,15 +61,36 @@ class RotationOracleTest {
             val input = case.write(folder)
             val before = displayed(input)
             Rotation.entries.forEach { rotation ->
-                val output = File(folder, "${case.name}-${rotation.degrees}.pdf")
-                PDDocument.load(input).use { document ->
-                    Rotate(rotation).modify(document, RecordingScope())
-                    document.save(output)
-                }
+                val output = turned(input, rotation, "${case.name}-${rotation.degrees}.pdf")
 
                 assertWithMessage("${case.name}, tournée de ${rotation.degrees}").that(displayed(output))
                     .isEqualTo((before + rotation.degrees) % FULL_TURN)
             }
+        }
+    }
+
+    /** Une racine sans `/Kids` est elle-même la page que PdfRenderer affiche : Pivoter la tourne (D-061, E4, D9). */
+    @Test
+    fun aRootThatIsItsOwnPageTurnsOnScreen() {
+        val input = HandWrittenPdf()
+            .put(1, "<< /Type /Catalog /Pages 2 0 R >>")
+            .put(2, "<< /Type /Pages /Count 1 /MediaBox [0 0 200 300] /Contents 4 0 R >>")
+            .put(4, "<< /Length ${MARK.length} >>\nstream\n$MARK\nendstream")
+            .write(File(folder, "racine-page.pdf"))
+        assertWithMessage("racine : affichée").that(displayed(input)).isEqualTo(0)
+
+        Rotation.entries.forEach { rotation ->
+            val output = turned(input, rotation, "racine-page-${rotation.degrees}.pdf")
+
+            assertWithMessage("racine, tournée de ${rotation.degrees}").that(displayed(output)).isEqualTo(rotation.degrees)
+        }
+    }
+
+    /** [input] tourné de [rotation] par Pivoter, enregistré sous [name]. */
+    private fun turned(input: File, rotation: Rotation, name: String): File = File(folder, name).also { output ->
+        PDDocument.load(input).use { document ->
+            Rotate(rotation).modify(document, RecordingScope())
+            document.save(output)
         }
     }
 

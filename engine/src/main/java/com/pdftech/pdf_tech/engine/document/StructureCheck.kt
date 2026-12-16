@@ -13,15 +13,13 @@ import java.nio.channels.FileChannel
  * (`save/StructureCheck.kt`).
  *
  * Tolérances, celles des lecteurs courants : des blancs avant la section désignée ; `startxref` cherché dans les
- * [TAIL_BYTES] derniers octets, quelques déchets après `%%EOF` compris.
+ * [TAIL_BYTES] derniers octets, quelques déchets après `%%EOF` compris ; un `/Prev` ou un `/XRefStm` de 0 ou moins,
+ * qui n'est pas un lien (PdfBox arrête là la chaîne, ou saute le flux : `COSParser.parseXref`).
  */
 // ReturnCount : une lecture de syntaxe s'arrête au premier octet qui ne va pas, par un retour ; c'est le code du
 // prototype, jugé par le banc de P6, gardé tel quel plutôt que tordu pour un compte de retours.
 @Suppress("ReturnCount")
 internal object StructureCheck {
-    /** @throws java.io.IOException les octets de [source] ne se lisent pas. */
-    fun isSound(source: ByteSource): Boolean = chain(source).sound
-
     /**
      * La chaîne de [source], section par section, dans l'ordre où un lecteur les fait passer : la dernière, puis le flux
      * que désigne son `/XRefStm` (fichier hybride), puis la section de son `/Prev`, et ainsi de suite. Elle s'arrête à la
@@ -44,12 +42,18 @@ internal object StructureCheck {
         return XrefChain(sections, sound = true)
     }
 
-    /** La position que donne le dernier `startxref` de la fin du fichier. */
+    /**
+     * La position que donne le dernier `startxref` de la fin du fichier ; nul s'il n'y en a pas, ou s'il suit le
+     * dernier `%%EOF`. PdfBox prend le dernier `startxref` d'avant le dernier `%%EOF` (`getStartxrefOffset`), PDFium
+     * le dernier tout court : un ajout final sans son `%%EOF` ne se lit pas pareil des deux côtés, et la chaîne est à
+     * réparer.
+     */
     private fun lastStartXref(source: ByteSource): Long? {
         val tailStart = maxOf(0L, source.length - TAIL_BYTES)
         val tail = source.read(tailStart, (source.length - tailStart).toInt())
         val keyword = lastIndexOf(tail, STARTXREF)
-        if (keyword < 0) return null
+        val end = lastIndexOf(tail, EOF_MARKER).takeIf { it >= 0 } ?: tail.size
+        if (keyword < 0 || keyword > end) return null
         return PdfScanner(source, tailStart + keyword + STARTXREF.size).run {
             skipBlanks()
             integer()
@@ -58,7 +62,6 @@ internal object StructureCheck {
 
     /** La section qui commence en [offset] ; nul si [offset] n'en désigne pas une. */
     private fun sectionAt(source: ByteSource, offset: Long): XrefSection? {
-        if (offset < 0) return null // un /Prev négatif ; au-delà de la fin, la lecture ne trouve rien
         val scanner = PdfScanner(source, offset)
         scanner.skipBlanks(comments = false)
         return if (scanner.consume("xref")) {
@@ -74,24 +77,34 @@ internal object StructureCheck {
         }
     }
 
-    /** Les sections que désigne celle-ci, `/XRefStm` d'abord ; nul si l'une n'est pas un entier direct. */
+    /**
+     * Les sections que désigne celle-ci, `/XRefStm` d'abord, sans les liens de 0 ou moins ; nul si l'un n'est pas un
+     * entier direct.
+     */
     private fun XrefSection.links(): List<Long>? = listOf(XREF_STREAM, PREV).mapNotNull { key ->
         when (val link = dictionary[key]) {
             null -> null
-            is PdfValue.Integer -> link.value
+            is PdfValue.Integer -> link.value.takeIf { it > 0 }
             else -> return null // une position doit être un entier direct
         }
     }
 
     /**
-     * Le nom `/Encrypt` paraît dans les octets de [source] : entier, suivi d'un blanc, d'un délimiteur ou de la fin.
-     * Une lecture des octets, pas de la syntaxe : le nom compte aussi dans une chaîne ou un flux non compressé, et une
-     * écriture en `#xx` lui échappe (aucun producteur n'en écrit pour ce nom). C'est le doute de [DocumentFacts] sur
-     * un fichier que PdfBox a réparé, où un refus de trop vaut mieux qu'un document chiffré lu en clair.
+     * Le document de [source], de chaîne [chain], nomme un chiffrement (D-061, E4) : une règle pour l'admission et pour
+     * [DocumentFacts], qui refuse un document chiffré que PdfBox lirait en clair. Si [chain] tient, une de ses sections
+     * le nomme ([XrefChain.namesEncryption]), exact. Sinon, le nom paraît dans les octets ([namedAnywhere]).
      *
      * @throws java.io.IOException les octets de [source] ne se lisent pas.
      */
-    fun namesEncryption(source: ByteSource): Boolean {
+    fun namesEncryption(source: ByteSource, chain: XrefChain): Boolean = chain.namesEncryption ?: namedAnywhere(source)
+
+    /**
+     * Le nom `/Encrypt` paraît dans les octets de [source] : entier, suivi d'un blanc, d'un délimiteur ou de la fin.
+     * Une lecture des octets, pas de la syntaxe : le nom compte aussi dans une chaîne ou un flux non compressé, et une
+     * écriture en `#xx` lui échappe (aucun producteur n'en écrit pour ce nom). C'est le doute sur un fichier que PdfBox
+     * a réparé, où un refus de trop vaut mieux qu'un document chiffré lu en clair.
+     */
+    private fun namedAnywhere(source: ByteSource): Boolean {
         var start = 0L
         while (start < source.length) {
             val window = source.read(start, minOf(WINDOW_BYTES, source.length - start).toInt())
@@ -125,6 +138,7 @@ internal object StructureCheck {
     private const val MAX_SECTIONS = 10_000
 
     private val STARTXREF = "startxref".toByteArray(Charsets.US_ASCII)
+    private val EOF_MARKER = "%%EOF".toByteArray(Charsets.US_ASCII)
     private val ENCRYPT = "/Encrypt".toByteArray(Charsets.US_ASCII)
     private const val TYPE = "Type"
     private const val XREF = "XRef"
@@ -133,7 +147,17 @@ internal object StructureCheck {
 }
 
 /** Les sections d'une chaîne de références croisées ([StructureCheck.chain]) ; [sound] : elle tient jusqu'au bout. */
-internal class XrefChain(val sections: List<XrefSection>, val sound: Boolean)
+internal class XrefChain(val sections: List<XrefSection>, val sound: Boolean) {
+    /**
+     * Une section nomme `/Encrypt` : PdfBox réunit les trailers de toute la chaîne dans celui qu'il lit
+     * (`XrefTrailerResolver`). Nul si la chaîne ne tient pas : ses sections ne disent pas tout.
+     */
+    val namesEncryption: Boolean? get() = sections.any { ENCRYPT in it.dictionary }.takeIf { sound }
+
+    private companion object {
+        const val ENCRYPT = "Encrypt"
+    }
+}
 
 /**
  * Une section de références croisées : une table `xref` ou un flux `/Type /XRef` ([isStream]), son dictionnaire (le
@@ -207,9 +231,13 @@ internal class PdfScanner(private val source: ByteSource, position: Long) {
     private var window = ByteArray(0)
     private var windowStart = 0L
 
+    /**
+     * L'octet à [ahead] de la position, ou [END] hors du fichier : au-delà de sa fin, ou avant son début (une position
+     * négative, qu'un champ de 8 octets d'un flux de références peut donner).
+     */
     private fun peek(ahead: Int = 0): Int {
         val at = position + ahead
-        if (at >= source.length) return END
+        if (at < 0 || at >= source.length) return END
         if (at < windowStart || at >= windowStart + window.size) {
             windowStart = at
             window = source.read(at, minOf(WINDOW_BYTES, source.length - at).toInt())

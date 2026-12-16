@@ -41,6 +41,15 @@ class UnreadObjectsTest {
         assertThat(unread(root)).isFalse()
     }
 
+    /** PDFium lit l'objet 5 par son numéro ; PdfBox n'y trouve rien (D-061, E4, D11). */
+    @Test
+    fun `a reference to a generation the table does not declare for its number is found`() {
+        written(number = 5, target = COSDictionary())
+        val otherGeneration = COSObject(COSNull.NULL).numbered(5).apply { generationNumber = 1 }
+
+        assertThat(unread(dictionary(COSName.PAGES to otherGeneration))).isTrue()
+    }
+
     @Test
     fun `the walk goes through references, dictionaries, arrays and the dictionary of a stream`() {
         val stream = COSStream().apply { setItem(COSName.RESOURCES, member(number = 9, target = null)) }

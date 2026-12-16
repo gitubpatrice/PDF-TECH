@@ -42,7 +42,11 @@ public sealed interface Refusal : Parcelable {
     @Parcelize
     public data object CertificateEncryption : Refusal
 
-    /** Chiffré par un procédé que le moteur ne connaît pas. */
+    /**
+     * Chiffré par un procédé que le moteur ne connaît pas, ou ne sait pas réécrire tel quel : des chaînes ou des flux
+     * laissés en clair, des pièces jointes chiffrées à part (le chiffrement « pièces jointes seules »). Aucun mot de
+     * passe n'y change rien.
+     */
     @Parcelize
     public data object UnknownEncryption : Refusal
 

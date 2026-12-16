@@ -76,6 +76,24 @@ class PdfBoxLossTest {
     }
 
     /**
+     * Une référence à une génération que la table ne déclare pas pour son numéro : PDFium lit l'objet par son numéro
+     * (PdfRenderer affiche le 270 de `5 0`, sous Android 8 comme 14), PdfBox n'y trouve rien, et lirait 180 du nœud
+     * parent (D-061, E4, D11). Le témoin : la même référence à la bonne génération.
+     */
+    @Test
+    fun aReferenceToAnotherGenerationOfAnObjectIsUnreadable() {
+        assertThat(refusal(rotatedBy("5 1 R"))).isEqualTo(Refusal.Unreadable)
+        assertThat(pagesOf(rotatedBy("5 0 R"))).isEqualTo(1)
+    }
+
+    private fun rotatedBy(reference: String): File = HandWrittenPdf()
+        .put(1, CATALOG)
+        .put(2, "<< /Type /Pages /Kids [3 0 R] /Count 1 /Rotate 180 >>")
+        .put(3, page("/Rotate $reference"))
+        .put(5, "270")
+        .write(file("rotation-${reference.replace(' ', '-')}.pdf"))
+
+    /**
      * Sans table des références, PdfBox reconstruit le trailer, puis retire des `/Kids` une page écrite en ligne
      * (`checkPages`) : la réécriture complète, seul mode d'un fichier réparé, la perdrait. Les témoins : la même page
      * en objet, un enfant que la table ne déclare pas (nul, il n'est pas une page), et la page en ligne dans un fichier

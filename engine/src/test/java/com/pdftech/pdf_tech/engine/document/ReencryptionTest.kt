@@ -111,6 +111,23 @@ class ReencryptionTest {
         }
     }
 
+    /**
+     * De R4 à R6, SASLprep normalise en NFKC ce qui était des octets : « pass² » s'ouvrirait chez Acrobat, qui prépare
+     * de même le mot de passe saisi, mais plus chez PDFium ni pdf.js, qui ne le préparent pas (D-061, E4). En R6 déjà,
+     * le sens du mot de passe est celui de SASLprep, avant comme après.
+     */
+    @Test
+    fun `a password of revisions 2 to 4 that NFKC changes is not re-encrypted from them`() {
+        for (text in listOf("pass²", "½ part", "ºC", "µ")) {
+            assertWithMessage("propriétaire %s, R4", codePoints(text))
+                .that(Reencryption.of(Password(text), Password("lecteur"), rights, R4)).isNull()
+            assertWithMessage("utilisateur %s, R4", codePoints(text))
+                .that(Reencryption.of(Password("propriétaire"), Password(text), rights, R4)).isNull()
+            assertWithMessage("propriétaire %s, R6", codePoints(text))
+                .that(Reencryption.of(Password(text), Password("lecteur"), rights, R6)).isNotNull()
+        }
+    }
+
     private fun codePoints(text: String): List<Int> = text.codePoints().toArray().toList()
 
     private companion object {

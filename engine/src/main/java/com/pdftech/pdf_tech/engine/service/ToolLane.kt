@@ -5,6 +5,7 @@ import com.pdftech.pdf_tech.engine.client.JobStage
 import com.pdftech.pdf_tech.engine.client.exhaustsEngine
 import com.pdftech.pdf_tech.engine.contract.Failure
 import com.pdftech.pdf_tech.engine.contract.Outcome
+import com.pdftech.pdf_tech.engine.contract.Refusal
 import com.pdftech.pdf_tech.engine.contract.ToolRequest
 import com.pdftech.pdf_tech.engine.document.PdfBoxCaches
 import com.pdftech.pdf_tech.engine.document.meansDiskFull
@@ -29,12 +30,27 @@ internal fun interface ToolDispatcher {
  * disputent pas le tas d'un processus borné. Rien d'un document n'y reste à la tâche suivante ([PdfBoxCaches]) : un
  * manque de mémoire y vient du document de la tâche, et le dit (D-060, F1 à F4). Elle lit l'étape de la tâche (R-12) :
  * `check` rend les termes du plan, `run` la valeur de l'outil.
+ *
+ * Une fin qui épuise le moteur (un tas épuisé) fait arrêter `:pdf` par le client, à la réception (§3). D'ici là, la
+ * voie ne commence plus rien : chaque tâche qui suit finit en `EngineStopped`, comme si `:pdf` était déjà mort, et
+ * aucune ne rend d'issue d'un processus épuisé (D-061, E4). [onExhausted] est appelé à cette fin, une fois : il fait
+ * arrêter `:pdf` par lui-même, au cas où le client ne le ferait pas.
  */
-internal class ToolLane(private val dispatcher: ToolDispatcher) {
+internal class ToolLane(private val dispatcher: ToolDispatcher, private val onExhausted: () -> Unit) {
     fun submit(job: RunningJob) = thread.execute {
         try {
-            // Annulée pendant qu'elle attendait, elle est déjà finie (RunningJob.cancel).
-            if (job.begin()) job.finish(settle(job, if (job.isCancelled) JobEnd.Cancelled else execute(job)))
+            when {
+                exhausted -> job.finish(JobEnd.Failed(Failure.EngineStopped))
+                // Annulée pendant qu'elle attendait, elle est déjà finie (RunningJob.cancel).
+                job.begin() -> {
+                    val end = settle(job, if (job.isCancelled) JobEnd.Cancelled else execute(job))
+                    if (end.exhaustsEngine) {
+                        exhausted = true
+                        onExhausted()
+                    }
+                    job.finish(end)
+                }
+            }
         } finally {
             PdfBoxCaches.clear()
         }
@@ -69,7 +85,9 @@ internal class ToolLane(private val dispatcher: ToolDispatcher) {
     } catch (expected: OutOfMemoryError) {
         JobEnd.Failed(Failure.OutOfMemory)
     } catch (expected: StackOverflowError) {
-        JobEnd.Failed(Failure.Internal)
+        // Les objets du document, que `COSWriter` ou `WrittenSize` descendent : un fichier mal formé, comme à
+        // l'ouverture (`DocumentOpener.orIfMalformed`), jamais une erreur du moteur (D-061, E4).
+        JobEnd.Refused(listOf(Refusal.Unreadable))
     } catch (failure: Exception) {
         JobEnd.Failed(if (failure.meansDiskFull()) Failure.StorageFull else Failure.Internal)
     }
@@ -86,5 +104,8 @@ internal class ToolLane(private val dispatcher: ToolDispatcher) {
          * à chaque liaison qui suit une déliaison, alors que `:pdf` peut encore exécuter une tâche de l'ancien.
          */
         val thread: ExecutorService = Executors.newSingleThreadExecutor { Thread(it, "pdf-tool") }
+
+        /** Une tâche a épuisé le moteur : rien ne commence plus dans ce processus. Lu et écrit sur [thread] seul. */
+        var exhausted = false
     }
 }

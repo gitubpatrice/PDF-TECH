@@ -148,6 +148,13 @@ internal enum class Probe {
         override fun act(scope: ModifyScope, workspace: File) = exhaustMemory()
     },
 
+    /** Déborde la pile, comme `COSWriter` qui descend un document trop profond (D-061, E4, T3). */
+    OVERFLOWS_THE_STACK {
+        override fun act(scope: ModifyScope, workspace: File) {
+            descend()
+        }
+    },
+
     /** Note le nombre de binders du service créés dans ce processus. */
     BINDERS {
         override fun act(scope: ModifyScope, workspace: File) = seen(workspace, listOf("${ProbeService.binders.get()}"))
@@ -493,6 +500,9 @@ private fun exhaustMemory(): Nothing {
     while (true) hoard += ByteArray(16 * 1024 * 1024)
 }
 
+/** Une descente sans fond : l'addition qui suit l'appel interdit d'en faire une boucle. */
+private fun descend(): Int = descend() + 1
+
 /**
  * Le service de la sonde, dans le processus `:probe` : le vrai binder, un délai de grâce court. Un binder par instance
  * du `Service`, comme `PdfService` de Read Files Tech : Android en recrée une à chaque liaison qui suit une déliaison.
@@ -538,7 +548,7 @@ class OrphanService : Service() {
         val request = probe.request(WorkspaceRef(checkNotNull(intent.getStringExtra(WORKSPACE))))
         val document = File(checkNotNull(intent.getStringExtra(INPUT)))
         val jobs = EngineJobs(this, ComponentName(this, ProbeService::class.java), Dispatchers.IO, scope)
-        val inputs = InputOpener {
+        val inputs = InputOpener { _, _ ->
             InputOpening.Opened(ParcelFileDescriptor.open(document, ParcelFileDescriptor.MODE_READ_ONLY))
         }
         scope.launch {

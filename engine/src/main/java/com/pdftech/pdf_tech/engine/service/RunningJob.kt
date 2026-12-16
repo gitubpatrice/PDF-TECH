@@ -3,8 +3,6 @@ package com.pdftech.pdf_tech.engine.service
 import android.os.IBinder
 import android.os.ParcelFileDescriptor
 import android.os.RemoteException
-import android.system.Os
-import android.system.OsConstants
 import com.pdftech.pdf_tech.engine.client.IInputSource
 import com.pdftech.pdf_tech.engine.client.IJobListener
 import com.pdftech.pdf_tech.engine.client.InputOpening
@@ -21,7 +19,6 @@ import com.pdftech.pdf_tech.engine.job.JobCancelledException
 import com.pdftech.pdf_tech.engine.job.JobScope
 import com.pdftech.pdf_tech.engine.write.Workspace
 import com.pdftech.pdf_tech.engine.write.Workspaces
-import java.io.File
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
@@ -96,9 +93,6 @@ internal class RunningJob(
             is InputOpening.Unavailable -> throw InputUnavailableException(input, opening.problem)
         }
         opened += descriptor
-        // Une paire de sockets, que donne un fournisseur sans fichier, s'ouvre en lecture et en écriture par nature :
-        // le contrôle vaut pour un fichier ordinaire. Le moteur n'écrit dans aucune entrée (D-057).
-        check(!descriptor.isRegularFile() || descriptor.isReadOnly()) { "entrée ${input.index} ouverte en écriture" }
         return descriptor
     }
 
@@ -151,19 +145,6 @@ internal class RunningJob(
         false
     }
 }
-
-/**
- * Le mode d'accès du descripteur, lu par le noyau dans `/proc/self/fdinfo` (champ `flags`, en octal) : `fcntl` n'est
- * public qu'à partir de l'API 30, et le moteur tourne dès la 26. Un mode illisible est une erreur, pas un accord.
- */
-private fun ParcelFileDescriptor.isReadOnly(): Boolean {
-    val flags = File("/proc/self/fdinfo/$fd").useLines { lines ->
-        lines.firstOrNull { it.startsWith("flags:") }?.substringAfter(':')?.trim()?.toIntOrNull(radix = 8)
-    }
-    return checkNotNull(flags) { "mode d'accès illisible" } and OsConstants.O_ACCMODE == OsConstants.O_RDONLY
-}
-
-private fun ParcelFileDescriptor.isRegularFile(): Boolean = OsConstants.S_ISREG(Os.fstat(fileDescriptor).st_mode)
 
 private fun ParcelFileDescriptor.closeQuietly() {
     try {

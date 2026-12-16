@@ -27,9 +27,9 @@ internal interface JobScope {
     fun progress(done: Int, total: Int)
 
     /**
-     * [input], que l'appli ouvre à cet instant, en lecture seule s'il s'agit d'un fichier (vérifié : le reste est une
-     * erreur de programmation). L'étape le ferme après usage ; le service ferme à sa fin ce qu'elle aurait laissé
-     * ouvert.
+     * [input], que l'appli ouvre à cet instant, en lecture : l'étape ne fait que le lire, même si le fournisseur l'a
+     * rendu en lecture et écriture (`client/InputOpener.kt`). L'étape le ferme après usage ; le service ferme à sa fin
+     * ce qu'elle aurait laissé ouvert.
      *
      * Lève [InputUnavailableException] quand l'appli ne peut pas l'ouvrir.
      */

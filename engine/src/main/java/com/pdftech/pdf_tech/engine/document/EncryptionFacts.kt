@@ -9,6 +9,7 @@ import com.tom_roush.pdfbox.pdmodel.encryption.PDEncryption
 import com.tom_roush.pdfbox.pdmodel.encryption.StandardProtectionPolicy
 import com.tom_roush.pdfbox.pdmodel.encryption.StandardSecurityHandler
 import java.io.ByteArrayOutputStream
+import java.text.Normalizer
 
 /**
  * Ce que le chiffrement d'un document ouvert permet d'en faire (docs/phase1/P6-enregistrement.md § PDF chiffré).
@@ -34,6 +35,14 @@ internal class EncryptionFacts(
     val userPassword: Password?,
     /** De quoi le rechiffrer à l'identique ; nul s'il ne se rechiffre pas. */
     val reencryption: Reencryption?,
+    /**
+     * PdfBox écrit ce chiffrement comme il le lit (D-061, E4), ce qu'il ne fait pas de ses filtres à part. Dès la
+     * version 4, il ne déchiffre pas ce que `/StmF` ou `/StrF` laisse en clair (`/Identity`, aussi quand il manque),
+     * mais chiffre tout ce qu'il écrit : un ajout chiffrerait des chaînes que les lecteurs lisent en clair. Il ignore
+     * `/EFF` : une réécriture chiffrerait une seconde fois des pièces jointes chiffrées par leur propre filtre
+     * (bytecode de PdfBox-Android 2.0.27, `SecurityHandler` et `StandardSecurityHandler.prepareForDecryption`).
+     */
+    val writable: Boolean,
 ) {
     init {
         require(userPassword == null || openedAsOwner) {
@@ -72,8 +81,21 @@ internal class EncryptionFacts(
                 openedAsOwner = openedAsOwner,
                 userPassword = user,
                 reencryption = user?.let { Reencryption.of(owner, it, userRights, encryption.revision) },
+                writable = writable(encryption),
             )
         }
+
+        /** Voir [EncryptionFacts.writable]. `/EFF` manquant vaut `/StmF` (ISO 32000-1 tableau 20). */
+        private fun writable(encryption: PDEncryption): Boolean {
+            if (encryption.version < FILTERED_VERSION) return true
+            val streams = encryption.streamFilterName
+            val attachments = encryption.cosObject.getDictionaryObject(EMBEDDED_FILES_FILTER) as? COSName ?: streams
+            return streams != COSName.IDENTITY && encryption.stringFilterName != COSName.IDENTITY && attachments == streams
+        }
+
+        /** La version dès laquelle les filtres de chiffrement se nomment, et PdfBox les lit (`/V 4`). */
+        private const val FILTERED_VERSION = 4
+        private val EMBEDDED_FILES_FILTER = COSName.getPDFName("EFF")
     }
 }
 
@@ -98,16 +120,24 @@ internal class Reencryption private constructor(val owner: Password, val user: P
          * De quoi rechiffrer le document de révision [revision], de mots de passe [owner] et [user], s'ils se gardent
          * tels quels ; nul sinon. Deux épreuves :
          * - en R2 à R4, un mot de passe est fait d'octets, que PdfBox lit en ISO 8859-1 et la norme en PDFDocEncoding
-         *   (ISO 32000-1 §7.6.3.3, algorithme 2, étape a) ; en R6, de texte Unicode. Il ne passe de l'un à l'autre que
-         *   s'il s'écrit pareil dans les deux encodages ([readAlikeInBothEncodings]) ;
+         *   (ISO 32000-1 §7.6.3.3, algorithme 2, étape a) ; en R6, de texte Unicode, que SASLprep prépare. Il ne passe
+         *   de l'un à l'autre que s'il garde son sens ([movesToR6]) ;
          * - PdfBox doit garder chacun pour ce qu'il est ([keptByPdfBox]).
          */
         fun of(owner: Password, user: Password, userRights: Rights, revision: Int): Reencryption? {
-            if (revision <= LAST_RC4_REVISION && !(readAlikeInBothEncodings(owner) && readAlikeInBothEncodings(user))) {
-                return null
-            }
+            if (revision <= LAST_RC4_REVISION && !(movesToR6(owner) && movesToR6(user))) return null
             return Reencryption(owner, user, userRights).takeIf { it.keptByPdfBox() }
         }
+
+        /**
+         * [password] d'un R2 à R4 garde son sens en R6 : il s'écrit pareil dans les deux encodages
+         * ([readAlikeInBothEncodings]), et SASLprep le laisse tel quel. Sur ces caractères, SASLprep n'est que sa
+         * normalisation NFKC, qui change « ² » en « 2 » ou « ½ » en « 1⁄2 » (RFC 4013 : les espaces et le trait d'union
+         * conditionnel qu'il change sont déjà exclus). PdfBox et Acrobat la font sur le mot de passe saisi, PDFium et
+         * pdf.js non : chez eux, le mot de passe que l'utilisateur connaît n'ouvrirait plus la sortie (D-061, E4).
+         */
+        private fun movesToR6(password: Password): Boolean = readAlikeInBothEncodings(password) &&
+            Normalizer.normalize(password.text, Normalizer.Form.NFKC) == password.text
 
         /**
          * [password] s'écrit pareil en ISO 8859-1 et en PDFDocEncoding : des caractères imprimables, sauf 0xA0 (« € »

@@ -330,13 +330,17 @@ private class PredictedInput(private val input: InputStream, private val predict
 }
 
 /**
- * Le décodage Flate (zlib) de [input], qui finit sans erreur là où les données cessent de se décoder, corrompues ou
- * tronquées, comme `FlateFilter` de PdfBox garde ce qu'il a décodé. Une lecture de [input] qui échoue lève, elle.
+ * Le décodage Flate de [input] comme `FlateFilter` de PdfBox le fait (bytecode de PdfBox-Android 2.0.27) : les deux
+ * octets de l'en-tête zlib sautés sans être lus, puis le Deflate brut, sans la somme de contrôle de la fin. Un en-tête
+ * faux, que zlib refuserait, ne cache donc rien des entrées que PdfBox lit (D-061, E4). Il finit sans erreur là où les
+ * données cessent de se décoder, corrompues ou tronquées, comme PdfBox garde ce qu'il a décodé. Une lecture de [input]
+ * qui échoue lève, elle.
  */
 private class FlateInput(private val input: InputStream) : InputStream() {
-    private val inflater = Inflater()
+    private val inflater = Inflater(true)
     private val compressed = ByteArray(CHUNK_BYTES)
     private var ended = false
+    private var headerSkipped = false
 
     override fun read(): Int {
         val one = ByteArray(1)
@@ -355,6 +359,10 @@ private class FlateInput(private val input: InputStream) : InputStream() {
 
     /** Donne à l'inflateur les octets compressés suivants, s'il en attend ; sinon, ou à la fin de [input], c'est fini. */
     private fun refill() {
+        if (!headerSkipped) {
+            repeat(ZLIB_HEADER_BYTES) { input.read() }
+            headerSkipped = true
+        }
         when {
             inflater.finished() || inflater.needsDictionary() -> ended = true
             inflater.needsInput() -> {
@@ -379,6 +387,7 @@ private class FlateInput(private val input: InputStream) : InputStream() {
     private companion object {
         const val BYTE = 0xFF
         const val CHUNK_BYTES = 64 * 1024
+        const val ZLIB_HEADER_BYTES = 2
     }
 }
 

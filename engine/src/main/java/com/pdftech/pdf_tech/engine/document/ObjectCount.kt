@@ -37,8 +37,8 @@ internal interface XrefEntries {
  *   d'une section à l'autre, un objet redéfini compté autant de fois : `XrefTrailerResolver` garde la table de chaque
  *   section (`bytePosToXrefMap`) jusqu'à les avoir réunies. Au-delà du seuil donné à [of], la passe s'arrête, et ce
  *   nombre le dépasse.
- * @property namesEncryption une section de la chaîne nomme `/Encrypt` : PdfBox réunit les trailers de toute la chaîne
- *   dans celui qu'il lit (`XrefTrailerResolver`). Nul si la chaîne ne se suit pas jusqu'au bout.
+ * @property chain la chaîne que la passe a suivie ([StructureCheck.chain]) : ce qu'elle dit du chiffrement
+ *   ([StructureCheck.namesEncryption]).
  * @property filed les entrées de type 1 de toute la chaîne (une entrée `n` d'une table classique compte), additionnées
  *   comme les autres : au plus les objets écrits dans le fichier, dont les flux (D-060, décision 4). Nul si la chaîne
  *   ne se suit pas jusqu'au bout ; au-delà du seuil, ce qui a été lu.
@@ -49,7 +49,7 @@ internal interface XrefEntries {
  */
 internal class ObjectCount private constructor(
     val objects: Long,
-    val namesEncryption: Boolean?,
+    val chain: XrefChain,
     val filed: Long?,
     val decodesTooMuch: Boolean,
 ) {
@@ -67,13 +67,11 @@ internal class ObjectCount private constructor(
             val read = chain.sound && chain.sections.all { tally.read(source, it) }
             val inStreams = if (read && tally.wantsMore) tally.streamMembers(source) else 0
             val size = (chain.sections.firstOrNull()?.dictionary?.get(SIZE) as? PdfValue.Integer)?.value ?: 0
-            val encryption = chain.sections.any { ENCRYPT in it.dictionary }.takeIf { chain.sound }
             val filed = tally.filed.takeIf { read }
-            return ObjectCount(maxOf(size, tally.inUse, inStreams), encryption, filed, tally.decodesTooMuch)
+            return ObjectCount(maxOf(size, tally.inUse, inStreams), chain, filed, tally.decodesTooMuch)
         }
 
         private const val SIZE = "Size"
-        private const val ENCRYPT = "Encrypt"
     }
 }
 

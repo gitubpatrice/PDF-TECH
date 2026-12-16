@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.nio.ByteBuffer
 import java.util.zip.Deflater
 
 /**
@@ -79,6 +80,21 @@ class ObjectCountTest {
     }
 
     /**
+     * `FlateFilter` saute les deux octets de l'en-tête zlib sans les lire, puis décode le Deflate brut (bytecode relu,
+     * D-061, E4) : un en-tête que zlib refuse ne cache pas à la passe le flux d'objets que PdfBox lit.
+     */
+    @Test
+    fun `skips the zlib header unread, as PdfBox does`() {
+        val pdf = Pdf().obj(1, CATALOG).stream(2, "/Type /ObjStm /N 40 /First 0", ByteArray(0))
+        val rows = row(0, 0, FREE_GENERATION) + row(1, pdf.offsetOf(1)) + row(1, pdf.offsetOf(2)) +
+            row(1, pdf.position) + row(2, 2, 0)
+        val headerless = deflated(rows).also { it.fill(0, toIndex = ZLIB_HEADER) }
+        pdf.stream(3, "/Type /XRef /Size 5 /W [1 2 1] /Root 1 0 R /Filter /FlateDecode", headerless)
+
+        assertThat(count(pdf.bytes(pdf.offsetOf(3))).objects).isEqualTo(40L)
+    }
+
+    /**
      * Les paramètres du filtre, lus comme `Filter.getDecodeParams` (bytecode relu ; D-060, R3 de F1 à F4) : la forme
      * dans `/F`, sinon `/Filter` ; les paramètres dans `/DP`, sinon `/DecodeParms` ; un nom et un dictionnaire, ou deux
      * tableaux, sinon aucun paramètre. Les mêmes lignes, codées par le prédicteur PNG : lues avec lui, elles désignent
@@ -150,6 +166,22 @@ class ObjectCountTest {
 
         assertThat(counts)
             .containsExactly("7", 17L, "4294967303", 17L, "-4", 10L, "4294967295", 10L, "9 0 R", 10L, "7.0", 10L)
+    }
+
+    /**
+     * Un champ de 8 octets dont le bit fort est mis donne une position négative (D-061, E4) : la passe la lit hors du
+     * fichier, comme une position au-delà de sa fin. Le flux d'objets qu'elle désigne ne déclare rien.
+     */
+    @Test
+    fun `a position past the sign bit lies outside the file`() {
+        fun wide(type: Int, field: Long, second: Int = 0) =
+            byteArrayOf(type.toByte()) + ByteBuffer.allocate(Long.SIZE_BYTES).putLong(field).array() + second.toByte()
+        val pdf = Pdf().obj(1, CATALOG)
+        val rows = wide(0, 0, FREE_GENERATION) + wide(1, pdf.offsetOf(1).toLong()) + wide(1, Long.MIN_VALUE + 9) +
+            wide(2, 2) + wide(1, pdf.position.toLong())
+        pdf.stream(4, "/Type /XRef /Size 5 /W [1 8 1] /Root 1 0 R", rows)
+
+        assertThat(count(pdf.bytes(pdf.offsetOf(4))).objects).isEqualTo(5L)
     }
 
     /** Le flux d'objets se lit là où la section la plus récente le place : son `/N` est celui de sa dernière version. */
@@ -262,8 +294,8 @@ class ObjectCountTest {
             return count(pdf.bytes(pdf.table("1 1\n${used(pdf.offsetOf(1))}", "/Size 2 /Root 1 0 R /Prev $first")))
         }
 
-        assertThat(twoSections("/Encrypt 9 0 R").namesEncryption).isTrue()
-        assertThat(twoSections("").namesEncryption).isFalse()
+        assertThat(twoSections("/Encrypt 9 0 R").chain.namesEncryption).isTrue()
+        assertThat(twoSections("").chain.namesEncryption).isFalse()
     }
 
     /**
@@ -277,7 +309,7 @@ class ObjectCountTest {
         val count = count(pdf.bytes(pdf.table(lines, "/Size 7 /Root 1 0 R /Prev 3")))
 
         assertThat(count.objects).isEqualTo(7L)
-        assertThat(count.namesEncryption).isNull()
+        assertThat(count.chain.namesEncryption).isNull()
     }
 
     /**

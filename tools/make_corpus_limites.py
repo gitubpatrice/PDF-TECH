@@ -17,7 +17,8 @@ docs/03-ARCHITECTURE.md §17). Chacun porte une seule particularité, dite dans 
   son propre parent, des tableaux imbriqués sur 60 000 niveaux, un chiffré à table des références en flux privé de ses
   40 derniers octets (sa réparation ne retrouve pas /Encrypt) ; celui-ci garde son mot de passe utilisateur dans
   FACTS.json : avec lui non plus, il ne doit pas s'ouvrir comme en clair, ni s'entendre dire que le mot de passe est
-  faux.
+  faux ; puis, après la relecture adverse de l'étape 2.4 (D-061, E4), le même dont la chaîne est saine mais la table
+  indécodable : PdfBox la reconstruit aussi sans /Encrypt.
 Écarté après essai : un RC4 dont /Length est hors de 40 à 128 (0, 8, 256, en R3 comme en R4) n'est pas abîmé, qpdf
 l'ouvre avec ses deux mots de passe.
 
@@ -428,6 +429,22 @@ def truncated_encrypted_xref_stream() -> bytes:
     return data[:-TRUNCATED]
 
 
+def damaged_encrypted_xref_stream() -> bytes:
+    """Un chiffré à table des références en flux, sans flux d'objets ni mot-clé « trailer », dont les données
+    compressées du flux de la table sont remplacées, après les deux octets de l'en-tête zlib, par autant d'octets 0xFF :
+    rien ne se décale, la chaîne reste saine, mais la table ne se décode plus. PdfBox la reconstruit sans /Encrypt
+    (mesuré sur l'API 34 : ouvert en clair, avec ou sans mot de passe ; D-061, E4)."""
+    data = encrypted_with_pyhanko("Chiffré à table en flux, abîmé", stream_xrefs=True)
+    expect(not re.search(rb"/Type\s*/ObjStm", data) and b"trailer" not in data, "pas une table en flux seule")
+    table = list(re.finditer(rb"\d+\s+0\s+obj\s*<<[^>]*?/Type\s*/XRef", data))
+    expect(len(table) == 1, f"{len(table)} flux de références")
+    keyword = data.index(b"stream", table[0].start()) + len(b"stream")
+    start = keyword + (2 if data[keyword:keyword + 2] == b"\r\n" else 1)
+    end = data.index(b"endstream", start)
+    expect(end - start > 2 and b"/Encrypt" in data[table[0].start():start], "flux de références sans /Encrypt")
+    return data[:start + 2] + b"\xff" * (end - start - 2) + data[end:]
+
+
 # --- Le corpus des limites -------------------------------------------------------------------------------------------
 
 
@@ -489,6 +506,10 @@ def produce(p6: Path) -> list[Limit]:
               f"sans ses {TRUNCATED} derniers octets",
               Known(damaged=True, encrypted=True, user=USER_PW, owner=OWNER_PW, structure_sound=False),
               truncated_encrypted_xref_stream()),
+        Limit(f"{FOLDER}/chiffre-xref-flux-abime.pdf", "pyHanko, puis octets", "R6 à table des références en flux, "
+              "chaîne saine, dont les données de la table ne se décodent plus",
+              Known(damaged=True, encrypted=True, user=USER_PW, owner=OWNER_PW, structure_sound=True),
+              damaged_encrypted_xref_stream()),
     ]
 
 

@@ -1,24 +1,25 @@
 nom	octets	sha256	producteur	objet
-chiffre-aesv2-sans-longueur.pdf	2150	fde82355aae9fa229739c2c9df0a40e3295b20c5538b545f8146e87635187655	pikepdf/qpdf, puis octets	R4 AES-128 sans /Length au dictionnaire de chiffrement (conforme) : la clé fait 16 octets
-chiffre-impression-fidele-seule.pdf	3091	5370e8945b787d265ba917238ae998b6ee04d8c7e0008cd186fc25e3ee208e8e	pyHanko	R6 dont /P accorde l'impression fidèle (bit 12) sans l'impression (bit 3)
-chiffre-filtre-inconnu.pdf	2150	4fa3901d4b696d2179f70216a44ccc932a34a95a8caab43452806eb65036e9d3	pikepdf/qpdf, puis octets	R4 dont le filtre /Standard est renommé /Inconnu
-chiffre-r6-meme-mot-de-passe.pdf	2450	06a26e9d4af0a59c783c19bbf931a9facf77243315db20d2aa51cb04eabbe434	pikepdf/qpdf	R6 dont le mot de passe utilisateur est celui du propriétaire, « proprietaire »
-chiffre-r6-id-vide.pdf	2434	4378d8608ba6eab96a324a9fade05ffc4fb6f8abffa5836a21a489e1662298f3	pikepdf/qpdf, puis octets	R6 au trailer /ID []
-chiffre-proprietaire-vide.pdf	1749	6b836c97f6895d45e11623b1fa0992a7d7b13846dd58e83a1fd861ec1fb78450	pyHanko	R4 RC4 de 128 bits au mot de passe propriétaire vide : un rechiffrement de PdfBox le remplacerait par l'utilisateur
-chiffre-tabulations.pdf	2182	4ca1def0383ffbec6605c4b73846fff95ff15b7cd7dc9a50b6eafb4c6d4c8ca7	pikepdf/qpdf	R4 AES-128 dont le mot de passe utilisateur porte deux tabulations, que le SASLprep d'un rechiffrement R6 refuse
-chiffre-utilisateur-long.pdf	2150	e475b3d07f88c1cf633a4b23ac9d2233c071c875b540d8bcfe1aaa8cc84fe82c	pikepdf/qpdf	R4 AES-128 dont le mot de passe utilisateur fait 40 octets : /O n'en garde que 32, sans le remplissage qui en marquerait la fin
-droits-usage-ur.pdf	2060	cb471f66fd4ffb0aab422c931042af1ab57a09a67c94e2510e30af4e9f79e5be	pikepdf/qpdf	/Perms /UR (avant /UR3), signature factice
-verrous-multiples.pdf	14561	e841bbb610e09ca125370e30d0ebd85ddd3239c296aafe1f3b177d9856a18adb	pikepdf/qpdf, de p6/champ-verrouille.pdf	/Lock d'action inconnue, et deux références FieldMDP (Include « verrouille », Exclude « libre »)
-certification-p-illisible.pdf	14334	55433bfbce49856b2674955452e255affea74003520d2974674b34ce39871ac2	pikepdf/qpdf, de p6/certifie-p2.pdf	certification dont le /P est le nom /Deux
-certification-pas-un-dictionnaire.pdf	14325	7fedd219c3c1adff3d1c8011b1d7b8983ae4988e50e0d3b65af30f67dc39ccba	pikepdf/qpdf, de p6/certifie-p3.pdf	/Perms /DocMDP est l'entier 3
-certification-sans-reference.pdf	14211	7f1797ee48582e572d21f2e19e9d822d23b5eef83a5522da9e12105e740ac731	pikepdf/qpdf, de p6/certifie-p3.pdf	signature de certification sans /Reference
-certification-parametres-pas-un-dictionnaire.pdf	14290	727ecf3ac797468b39d535ab0971bf1656c92d12d4e1b6a503eb0f4e4858fe7b	pikepdf/qpdf, de p6/certifie-p3.pdf	/TransformParams de la certification est l'entier 3
-certification-sans-parametres.pdf	14271	20679c9180bf130637f91722c211ccfca38e2b76bb0f7d51ecb52d280e7c7174	pikepdf/qpdf, de p6/certifie-p3.pdf	certification sans /TransformParams
-certification-p-absent.pdf	14325	6c48f233b76efcdb5e56f7f7152dabb3a2568d2777126a7a4831981243e8f690	pikepdf/qpdf, de p6/certifie-p3.pdf	certification dont les /TransformParams n'ont pas de /P
-verrou-signature-transformation-seule.pdf	14475	d9fe5ade0c21bc7d9089d6265350e7fdbf86461d00d10f01b61c161294b550d6	pikepdf/qpdf, de p6/approbation-verrouillee-p1.pdf	verrou du document dans la transformation FieldMDP seule (/Lock sans /P)
-verrou-signature-p-illisible.pdf	14484	002e9413148348a72fb009f6d7a91dd17c03ca4a5874da2b6be2cdee3fa907e6	pikepdf/qpdf, de p6/approbation-verrouillee-p2.pdf	/Lock /P est le nom /Deux, la transformation dit 2
-verrou-signature-docmdp.pdf	14584	4e3e9457ec70daf882aa6c5033a75a3648a9d24cbd09d64bf140365de997bf51	pikepdf/qpdf, de p6/approbation-verrouillee-p2.pdf	signature d'approbation qui porte aussi une référence DocMDP de P = 1
-champ-kids-pas-un-tableau.pdf	1348	5142008d572e478859fbe2feb37601c88483c2db39e4dc33430264aebbd11dd2	pikepdf/qpdf	champ texte dont /Kids est l'entier 1
-champ-son-propre-parent.pdf	1354	2f347b0c315c0d4e5e45a1492145cf0a17e31bc15a340d9a8ef2609b0313091b	pikepdf/qpdf	champ sans /FT dont /Parent est lui-même
+chiffre-aesv2-sans-longueur.pdf	2150	69b3d69fc9210b67d55eb22e64911e794db00a04afd2290a3de56a88a9833842	pikepdf/qpdf, puis octets	R4 AES-128 sans /Length au dictionnaire de chiffrement (conforme) : la clé fait 16 octets
+chiffre-impression-fidele-seule.pdf	3091	a174da55ffeb879d95a8136a7ae9aa9f78a9fa06886605c03d59cd770bdc0242	pyHanko	R6 dont /P accorde l'impression fidèle (bit 12) sans l'impression (bit 3)
+chiffre-filtre-inconnu.pdf	2150	ca666d814f6e0b8b26d2dbda7b6c040a7462e58feb505c6d9a515f1915a4a3f1	pikepdf/qpdf, puis octets	R4 dont le filtre /Standard est renommé /Inconnu
+chiffre-r6-meme-mot-de-passe.pdf	2450	6bb0ad9d876bf8db118f456b9e4eb70e9f9de0056f4c8ff234b6594ffd02c59c	pikepdf/qpdf	R6 dont le mot de passe utilisateur est celui du propriétaire, « proprietaire »
+chiffre-r6-id-vide.pdf	2434	3ee75248ea958590461a4576f72b409b43c77ef52a0a9fc2e7e0b5776fd64190	pikepdf/qpdf, puis octets	R6 au trailer /ID []
+chiffre-proprietaire-vide.pdf	1749	3e4b3a205f1c265d4d5ea1800eb6271d832dfa236aa2a98a4c114b7d6bc999b1	pyHanko	R4 RC4 de 128 bits au mot de passe propriétaire vide : un rechiffrement de PdfBox le remplacerait par l'utilisateur
+chiffre-tabulations.pdf	2182	2c361d7670d2136474d8b0eb032b32c7fa6a03e31a696ba98dfddfbb622fc332	pikepdf/qpdf	R4 AES-128 dont le mot de passe utilisateur porte deux tabulations, que le SASLprep d'un rechiffrement R6 refuse
+chiffre-utilisateur-long.pdf	2150	aed39659b53bac18ad9b181a5a96aeb5ca9be76557260d2ff4342ec835ff23f4	pikepdf/qpdf	R4 AES-128 dont le mot de passe utilisateur fait 40 octets : /O n'en garde que 32, sans le remplissage qui en marquerait la fin
+droits-usage-ur.pdf	2060	7c689b5aacfae9dfd76a9c0752bb509fdc0af97c97476c3a156dd450e65c7281	pikepdf/qpdf	/Perms /UR (avant /UR3), signature factice
+verrous-multiples.pdf	14561	7ac70c9c10e9dce10be4738949cfa4d16529120d626d929b460d69bf7301c29c	pikepdf/qpdf, de p6/champ-verrouille.pdf	/Lock d'action inconnue, et deux références FieldMDP (Include « verrouille », Exclude « libre »)
+certification-p-illisible.pdf	14334	4d43ea89e6dcce9e9f1601420cf9bd15d6b11e26aa30c6a615dda9bab40c92db	pikepdf/qpdf, de p6/certifie-p2.pdf	certification dont le /P est le nom /Deux
+certification-pas-un-dictionnaire.pdf	14325	4912717b3ae7471e36bbe73a437daa4a2b72caab4721f08242f1914645220342	pikepdf/qpdf, de p6/certifie-p3.pdf	/Perms /DocMDP est l'entier 3
+certification-sans-reference.pdf	14211	fef481a25c05e5724913f65d77478533018501add2e4bc007e47006b94cee4f4	pikepdf/qpdf, de p6/certifie-p3.pdf	signature de certification sans /Reference
+certification-parametres-pas-un-dictionnaire.pdf	14290	a752be032beb4eb87a10d056fba30febed0d61bfa3a42847a2c807e7c81875c0	pikepdf/qpdf, de p6/certifie-p3.pdf	/TransformParams de la certification est l'entier 3
+certification-sans-parametres.pdf	14271	74f4c1f65bced136822923fe67c29e6436db8423a7e4d564e95e8891cbb7e020	pikepdf/qpdf, de p6/certifie-p3.pdf	certification sans /TransformParams
+certification-p-absent.pdf	14325	69b59e6a2ee40ae9161f767b7ae6ea1777e02aeda4a67cf0be8877f76541f9ae	pikepdf/qpdf, de p6/certifie-p3.pdf	certification dont les /TransformParams n'ont pas de /P
+verrou-signature-transformation-seule.pdf	14475	3c2af829d5acabaa93186b6a1f82ce9d29af9d2a4898cb95edc08e03361b7291	pikepdf/qpdf, de p6/approbation-verrouillee-p1.pdf	verrou du document dans la transformation FieldMDP seule (/Lock sans /P)
+verrou-signature-p-illisible.pdf	14484	3c756d0bbc7aee9940835b391af3f785463e6b3c7dd2849712c922dbdad13f0c	pikepdf/qpdf, de p6/approbation-verrouillee-p2.pdf	/Lock /P est le nom /Deux, la transformation dit 2
+verrou-signature-docmdp.pdf	14584	bd5c92ca60ae1b149a2662bb1ef695db40c3a599c861988e3926cce491beeee8	pikepdf/qpdf, de p6/approbation-verrouillee-p2.pdf	signature d'approbation qui porte aussi une référence DocMDP de P = 1
+champ-kids-pas-un-tableau.pdf	1348	45daaf578c656ca0cfad09ca281ad8830a7519a1460ae538f06efd853b591626	pikepdf/qpdf	champ texte dont /Kids est l'entier 1
+champ-son-propre-parent.pdf	1354	48cc1b2c62d35b3bf8718f8220a4c1a2e3acbc95bf679c574f864cacbbb532d7	pikepdf/qpdf	champ sans /FT dont /Parent est lui-même
 tableaux-imbriques.pdf	120389	d7e948259b104462a1f7f5bfe3968975f79aff3a7283370edfdd718528ed893f	octets écrits ici	60000 tableaux imbriqués, désignés par le catalogue
-chiffre-xref-flux-tronque.pdf	3012	a3e295b9a17ccca7c92bb55dd551e0e326eb9222dc00fb995f50586fb09e5ba1	pyHanko, puis octets	R6 à table des références en flux, sans ses 40 derniers octets
+chiffre-xref-flux-tronque.pdf	3012	f5fb608e2b0575f27b63721e03a4c0eb5549f29ef86604c3a83687d36ed063bf	pyHanko, puis octets	R6 à table des références en flux, sans ses 40 derniers octets
+chiffre-xref-flux-abime.pdf	3020	4e684dfee1b7980244482ec5d1f26be53a8ac8d8e11cbe7a660c4482d7f96f38	pyHanko, puis octets	R6 à table des références en flux, chaîne saine, dont les données de la table ne se décodent plus

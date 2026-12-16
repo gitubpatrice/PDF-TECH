@@ -100,12 +100,14 @@ internal object Guard {
     }
 
     /**
-     * Dans l'ordre de D-049, chacun une fois : les droits (pour chaque genre qu'aucun droit ouvert ne permet, le plus
-     * direct), la certification, le verrou d'une signature d'approbation, chaque champ écrit et verrouillé, puis la
-     * structure à réparer d'un document qui ne peut être réécrit. Tous à la fois : l'utilisateur ne cherche pas en
-     * vain le mot de passe du propriétaire d'un document certifié qui ne permet rien.
+     * Dans l'ordre de D-049, chacun une fois : un chiffrement que PdfBox n'écrit pas comme il le lit (D-061, E4 ; aucun
+     * mot de passe n'y change rien), les droits (pour chaque genre qu'aucun droit ouvert ne permet, le plus direct), la
+     * certification, le verrou d'une signature d'approbation, chaque champ écrit et verrouillé, puis la structure à
+     * réparer d'un document qui ne peut être réécrit. Tous à la fois : l'utilisateur ne cherche pas en vain le mot de
+     * passe du propriétaire d'un document certifié qui ne permet rien.
      */
     private fun refusals(facts: DocumentFacts, modification: Modification): List<Refusal> = buildList {
+        if (facts.encryption?.writable == false) add(Refusal.UnknownEncryption)
         val kinds = ModificationKind.entries.filter { it in modification.kinds }
         facts.encryption?.rights?.let { rights ->
             kinds.map(::rightsPermitting).filter { it.none(rights::allows) }
