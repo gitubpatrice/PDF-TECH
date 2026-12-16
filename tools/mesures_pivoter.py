@@ -40,6 +40,12 @@ PAGE_BYTES = 4096
 MIB = 1024 * 1024
 NANOS_PER_MILLI = 1_000_000
 
+# La règle du délai de grâce (D-061, E3.5, point 5) : deux fois l'écart le plus long entre deux points, fois quatre
+# pour un appareil plus lent, arrondi à la seconde au-dessus, jamais sous les 5 s du départ.
+GRACE_FACTOR = 2 * 4
+GRACE_FLOOR_MS = 5_000
+MILLIS_PER_SECOND = 1000
+
 # La règle de D-061 (E3, point 3) : `c` vaut quatre fois le plus haut des documents de moins de 1 Mio, `k` quatre fois
 # le plus grand rapport des autres, ce plus haut retranché.
 SMALL_BYTES = MIB
@@ -298,6 +304,13 @@ def stream_term(summary: CaseSummary) -> int:
     return summary.ceiling - working["per_input_byte"] * summary.input_bytes - working["base_bytes"]
 
 
+def proposed_grace_ms(longest_gap_nanos: int) -> int:
+    """Le délai de grâce que propose l'écart le plus long, par la règle d'E3.5 ; à comparer à `Frontier.GRACE_MILLIS`."""
+    nanos_per_second = NANOS_PER_MILLI * MILLIS_PER_SECOND
+    seconds = -(-GRACE_FACTOR * longest_gap_nanos // nanos_per_second)
+    return max(GRACE_FLOOR_MS, seconds * MILLIS_PER_SECOND)
+
+
 def proposed_k_and_c(summaries: list[CaseSummary]) -> dict:
     """`k` et `c` selon la règle de D-061 (E3, point 3), sur les vrais documents ouverts ; le terme des flux
     retranché."""
@@ -426,6 +439,9 @@ def report_measures(summaries: list[CaseSummary]) -> dict:
     print("\nÉcarts les plus longs entre deux points :")
     for nanos, case, stage, phase in gaps[:15]:
         print(f"  {millis(nanos)} ms  {case} {stage} {phase}")
+    grace = proposed_grace_ms(gaps[0][0] if gaps else 0)
+    print(f"Délai de grâce proposé (deux fois le plus long, fois quatre, à la seconde au-dessus) : "
+          f"{grace // MILLIS_PER_SECOND} s")
     working = proposed_k_and_c(summaries)
     if working["documents"]:
         print(f"\nMémoire de travail ({working['documents']} documents ouverts) : plus haut des petits "
@@ -440,6 +456,7 @@ def report_measures(summaries: list[CaseSummary]) -> dict:
     return {
         "shares": shares,
         "longest_gaps": [{"nanos": n, "case": c, "stage": s, "phase": p} for n, c, s, p in gaps[:50]],
+        "grace_ms": grace,
         "working": working,
         "heap_max": {"bytes": heaviest.heap, "case": heaviest.case},
         "cases": [
@@ -527,6 +544,12 @@ def auto_test() -> int:
     interrupted = stage_data(segments((0, 0), (71, 10), (142, 10)), 30)
     measured = measure_stage("RUN", interrupted, RUN_STARTS, None)
     expect("interrompue", in_millis(measured.durations).get("OPEN (interrompue)"), 20)
+
+    # La grâce : arrondie au-dessus, sauf une seconde ronde ; jamais sous le plancher.
+    expect("grâce du S9", proposed_grace_ms(2_069_100_000), 17_000)
+    expect("grâce ronde", proposed_grace_ms(2_000 * NANOS_PER_MILLI), 16_000)
+    expect("grâce au plancher", proposed_grace_ms(100 * NANOS_PER_MILLI), GRACE_FLOOR_MS)
+    expect("grâce sans écart", proposed_grace_ms(0), GRACE_FLOOR_MS)
 
     # Contrôles négatifs : des segments hors d'ordre, des débuts hors d'ordre, arrêtent le script.
     refused("segments hors d'ordre", lambda: measure_stage("RUN", stage_data(segments((0, 10), (71, 5)), 20), RUN_STARTS, None),

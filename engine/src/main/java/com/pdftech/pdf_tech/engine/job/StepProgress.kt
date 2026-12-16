@@ -41,8 +41,12 @@ internal enum class Phase {
  * phase sautée (les empreintes d'un enregistrement complet, la recopie d'une copie gardée) se donne ainsi. Rien ne
  * recule : seule une valeur plus grande part à [report].
  *
- * Les parts sont égales ; la relecture et la recopie se partagent la leur. La partie E les fixe sur le S9, par la durée
- * de chaque phase sur le corpus de mesure.
+ * Les parts suivent la durée de chaque phase sur le Galaxy S9, au corpus de mesure, en centièmes de l'étape : la mesure
+ * n'en dit pas plus (D-061, E3.5 ; `tools/mesures_pivoter.py`). `run` a deux modes et une seule liste, faite avant que
+ * la garde choisisse : chaque part y est la moyenne des deux, et une réécriture complète, qui saute les empreintes, fait
+ * avancer la barre de leurs huit centièmes d'un coup. La relecture et la recopie, dont une seule travaille, ont chacune
+ * le plus petit centième, comme la modification de Pivoter, qui ne pèse rien. Un outil dont la modification pèse aura
+ * ses parts, mesurées de même.
  */
 internal class StepProgress private constructor(parts: List<Pair<Phase, Int>>, private val report: (Int, Int) -> Unit) {
     private val starts = EnumMap<Phase, Int>(Phase::class.java)
@@ -92,25 +96,27 @@ internal class StepProgress private constructor(parts: List<Pair<Phase, Int>>, p
         const val TOTAL = 1_000
 
         /** `check` s'arrête aux mesures : ses parts vont aux trois premières phases. */
-        fun ofCheck(report: (Int, Int) -> Unit) =
-            StepProgress(listOf(Phase.COPY to WHOLE, Phase.OPEN to WHOLE, Phase.MEASURE to WHOLE), report)
+        fun ofCheck(report: (Int, Int) -> Unit) = StepProgress(CHECK_PARTS, report)
 
-        /** `run` : toutes ses phases ; la relecture et la recopie se partagent une part, pour ne jamais reculer. */
-        fun ofRun(report: (Int, Int) -> Unit) = StepProgress(
-            listOf(
-                Phase.REREAD to HALF,
-                Phase.COPY to HALF,
-                Phase.OPEN to WHOLE,
-                Phase.MEASURE to WHOLE,
-                Phase.BEFORE to WHOLE,
-                Phase.MODIFY to WHOLE,
-                Phase.AFTER to WHOLE,
-                Phase.WRITE to WHOLE,
-            ),
-            report,
+        /** `run` : toutes ses phases. */
+        fun ofRun(report: (Int, Int) -> Unit) = StepProgress(RUN_PARTS, report)
+
+        /** Sur le S9, `check` : la copie 1,4 %, l'ouverture 92 %, les mesures 6,5 %. */
+        private val CHECK_PARTS = listOf(Phase.COPY to 1, Phase.OPEN to 92, Phase.MEASURE to 7)
+
+        /**
+         * Sur le S9, `run` complet puis incrémental : la relecture 0,7 et 0,2 %, l'ouverture 71 et 57 %, les mesures
+         * 4,3 et 3,4 %, chaque empreinte 0 et 16 %, la modification 0,1 et 0 %, l'écriture 24 et 7 %.
+         */
+        private val RUN_PARTS = listOf(
+            Phase.REREAD to 1,
+            Phase.COPY to 1,
+            Phase.OPEN to 62,
+            Phase.MEASURE to 4,
+            Phase.BEFORE to 8,
+            Phase.MODIFY to 1,
+            Phase.AFTER to 8,
+            Phase.WRITE to 15,
         )
-
-        private const val HALF = 1
-        private const val WHOLE = 2
     }
 }

@@ -16,21 +16,22 @@ class StepProgressTest {
         reported += done
     }
 
+    /** Les parts mesurées sur le S9 (D-061, E3.5), en centièmes. */
     @Test
-    fun `check shares its total between the copy, the opening and the measures`() {
+    fun `check shares its total between the copy, the opening and the measures as measured`() {
         check.finish(Phase.COPY)
         check.finish(Phase.OPEN)
         check.finish(Phase.MEASURE)
 
-        assertThat(reported).containsExactly(333, 666, 1_000).inOrder()
+        assertThat(reported).containsExactly(10, 930, 1_000).inOrder()
     }
 
-    /** La relecture et la recopie se partagent une part : la recopie qui suit une relecture ne recule pas. */
+    /** La moyenne des deux modes ; la relecture et la recopie, dont une seule travaille, un centième chacune. */
     @Test
-    fun `run shares its total between its eight phases, the rereading and the copy halving one part`() {
+    fun `run shares its total between its eight phases as measured`() {
         Phase.entries.forEach(run::finish)
 
-        assertThat(reported).containsExactly(71, 142, 285, 428, 571, 714, 857, 1_000).inOrder()
+        assertThat(reported).containsExactly(10, 20, 640, 680, 760, 770, 850, 1_000).inOrder()
     }
 
     @Test
@@ -38,7 +39,7 @@ class StepProgressTest {
         run.advance(Phase.COPY, done = 1, total = 2)
         run.advance(Phase.MODIFY, done = 3, total = 4)
 
-        assertThat(reported).containsExactly(71 + 35, 571 + 107).inOrder()
+        assertThat(reported).containsExactly(10 + 5, 760 + 7).inOrder()
     }
 
     /** Une phase sautée se donne ainsi : la recopie d'une copie gardée, les empreintes d'une réécriture complète. */
@@ -47,7 +48,7 @@ class StepProgressTest {
         run.advance(Phase.WRITE, done = 0, total = 10)
 
         assertThat(reported).containsExactly(run.startOf(Phase.WRITE))
-        assertThat(run.startOf(Phase.WRITE)).isEqualTo(857)
+        assertThat(run.startOf(Phase.WRITE)).isEqualTo(850)
     }
 
     @Test
@@ -57,7 +58,7 @@ class StepProgressTest {
         run.finish(Phase.REREAD)
         run.advance(Phase.MEASURE, done = 0, total = 5)
 
-        assertThat(reported).containsExactly(285)
+        assertThat(reported).containsExactly(640)
     }
 
     /** Les estimations du moteur (une taille, une borne) ne font pas sortir une phase de sa part. */
@@ -66,14 +67,14 @@ class StepProgressTest {
         run.advance(Phase.COPY, done = 3, total = 2)
         run.advance(Phase.MEASURE, done = -1, total = 2)
 
-        assertThat(reported).containsExactly(142, 285).inOrder()
+        assertThat(reported).containsExactly(20, 640).inOrder()
     }
 
     @Test
     fun `an empty total gives the whole phase`() {
         run.advance(Phase.MODIFY, done = 0, total = 0)
 
-        assertThat(reported).containsExactly(714)
+        assertThat(reported).containsExactly(770)
     }
 
     @Test
@@ -82,7 +83,7 @@ class StepProgressTest {
         run.complete()
         run.complete()
 
-        assertThat(reported).containsExactly(642, 1_000).inOrder()
+        assertThat(reported).containsExactly(765, 1_000).inOrder()
     }
 
     @Test

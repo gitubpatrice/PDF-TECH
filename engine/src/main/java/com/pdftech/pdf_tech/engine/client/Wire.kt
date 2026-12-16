@@ -104,10 +104,11 @@ internal object Frontier {
     const val START_MILLIS = 15_000L
 
     /**
-     * Le délai de grâce d'une tâche annulée (§3, R-10) : au-delà, `:pdf` est arrêté. Cinq secondes au départ, à fixer
-     * par la mesure de la latence d'annulation sur le Galaxy S9 (§16).
+     * Le délai de grâce d'une tâche annulée (§3, R-10) : au-delà, `:pdf` est arrêté. Deux fois l'écart le plus long
+     * entre deux points d'annulation sur le Galaxy S9, au corpus de mesure, fois quatre pour un appareil plus lent,
+     * arrondi à la seconde au-dessus (D-061, E3.5) : 2 × 2,07 s × 4, l'écriture de la révision au plafond.
      */
-    const val GRACE_MILLIS = 5_000L
+    const val GRACE_MILLIS = 17_000L
 
     /**
      * Le temps, au plus, qu'un `:pdf` arrêté soit oublié du système avant qu'un lien neuf se crée ; au-delà, le lien
