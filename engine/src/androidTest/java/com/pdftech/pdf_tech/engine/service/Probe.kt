@@ -504,17 +504,17 @@ private fun exhaustMemory(): Nothing {
 private fun descend(): Int = descend() + 1
 
 /**
- * Le service de la sonde, dans le processus `:probe` : le vrai binder, un délai de grâce court. Un binder par instance
- * du `Service`, comme `PdfService` de Read Files Tech : Android en recrée une à chaque liaison qui suit une déliaison.
- * PdfBox n'y garde rien en mémoire : chaque document ouvert déborde dans le `scratch/` de sa demande, ce que les tests
- * regardent, sans un document de plus de 32 Mio.
+ * Le service de la sonde, dans le processus `:probe` : le vrai binder, un délai de grâce court ([graceMillis]). Un
+ * binder par instance du `Service`, comme `PdfService` de Read Files Tech : Android en recrée une à chaque liaison qui
+ * suit une déliaison. PdfBox n'y garde rien en mémoire : chaque document ouvert déborde dans le `scratch/` de sa
+ * demande, ce que les tests regardent, sans un document de plus de 32 Mio.
  */
-class ProbeService : Service() {
+open class ProbeService(private val graceMillis: Long = GRACE_MILLIS) : Service() {
     private val binder by lazy {
         binders.incrementAndGet()
         val root = Workspaces.rootIn(this)
         val space = DiskSpace.of(this)
-        EngineBinder(ProbeTools(root), Workspaces(root, space, mainMemoryBytes = 0), GRACE_MILLIS)
+        EngineBinder(ProbeTools(root), Workspaces(root, space, mainMemoryBytes = 0), graceMillis)
     }
 
     /** Les ressources de PdfBox, que la vraie tâche emploie dans ce processus, comme le fera le service de `:pdf`. */
@@ -530,6 +530,13 @@ class ProbeService : Service() {
         val binders = AtomicInteger()
     }
 }
+
+/**
+ * La sonde dont `:probe` ne s'arrête jamais de lui-même, ni orphelin ni épuisé : seul le client l'arrête. Un test y voit
+ * ce que fait le client, que le service cacherait au bout de son délai de grâce (D-061, E4, T1). Même processus que
+ * [ProbeService] ; une heure de grâce, plus que tout test.
+ */
+class PatientProbeService : ProbeService(graceMillis = 3_600_000L)
 
 /**
  * Un second client, dans le processus `:orphan` : lié, il fait le plan de la tâche que nomme son intention ([PROBE]),

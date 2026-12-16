@@ -87,7 +87,9 @@ internal abstract class FrontierHarness(serviceClass: Class<out Service> = Probe
         workspaces.forEach { directoryOf(it).deleteRecursively() }
     }
 
-    protected fun engineJobs(graceMillis: Long) = EngineJobs(context, service, Dispatchers.IO, scope, graceMillis)
+    /** Un client de [service], par défaut celui de la classe, qui laisse [graceMillis] à une tâche annulée. */
+    protected fun engineJobs(graceMillis: Long, service: ComponentName = this.service) =
+        EngineJobs(context, service, Dispatchers.IO, scope, graceMillis)
 
     /** Un espace de travail neuf pour [probe], que [tearDown] supprime. */
     protected fun workspaceOf(probe: Probe): WorkspaceRef = probe.workspaceIn(context).also(::removedAtTheEnd)

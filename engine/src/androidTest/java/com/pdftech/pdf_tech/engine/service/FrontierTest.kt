@@ -262,10 +262,14 @@ internal class FrontierTest : FrontierHarness() {
         assertThat(outcome(Probe.DONE)).isInstanceOf(Outcome.Done::class.java)
     }
 
-    /** Un délai de grâce qui n'expire pas pendant le test : seul le tas épuisé peut y faire arrêter `:pdf`. */
+    /**
+     * Des délais de grâce qui n'expirent pas pendant le test, celui du client et celui du service ([PatientProbeService]) :
+     * seul le client peut y arrêter `:pdf`, et seulement pour le tas épuisé. Avec le délai de la sonde, le service s'arrête
+     * lui-même au bout d'une seconde, et cacherait un client qui ne le fait pas (vu par le banc, D-061, E4).
+     */
     @Test
     fun aCancelledJobThatRunsOutOfMemoryGetsTheEngineStopped() {
-        engineJobs(NEVER_MILLIS).use { patient ->
+        engineJobs(NEVER_MILLIS, ComponentName(context, PatientProbeService::class.java)).use { patient ->
             outcome(Probe.DONE, on = patient)
             val pid = checkNotNull(pidOf(PROBE))
 

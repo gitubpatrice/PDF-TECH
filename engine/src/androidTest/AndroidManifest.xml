@@ -17,6 +17,11 @@
             android:name="com.pdftech.pdf_tech.engine.service.ProbeService"
             android:exported="false"
             android:process=":probe" />
+        <!-- La même sonde, dont `:probe` ne s'arrête jamais de lui-même : ce que fait le client s'y voit seul. -->
+        <service
+            android:name="com.pdftech.pdf_tech.engine.service.PatientProbeService"
+            android:exported="false"
+            android:process=":probe" />
         <service
             android:name="com.pdftech.pdf_tech.engine.service.OrphanService"
             android:exported="false"
