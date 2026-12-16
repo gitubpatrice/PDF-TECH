@@ -216,13 +216,9 @@ private class Measurement(private val context: Context, private val request: Mea
     private class Staged<T>(private val result: Result<Outcome<T>>, private val scope: MeasureScope, private val end: Long) {
         val outcome: Outcome<T>? get() = result.getOrNull()
 
-        fun json(): JSONObject = scope.toJson(end).put(
-            Fiche.OUTCOME,
-            result.fold(
-                onSuccess = { it.toString() },
-                onFailure = { if (it is JobCancelledException) Fiche.CANCELLED else Fiche.error(it.javaClass) },
-            ),
-        ).put(Fiche.TRACE, result.exceptionOrNull()?.takeUnless { it is JobCancelledException }?.let(::trace))
+        fun json(): JSONObject = scope.toJson(end)
+            .put(Fiche.OUTCOME, result.fold(onSuccess = { it.toString() }, onFailure = Fiche::stopped))
+            .put(Fiche.TRACE, result.exceptionOrNull()?.takeUnless { it is JobCancelledException }?.let(::trace))
 
         /** Ce qu'a levé l'étape, et ses causes : chacune, son message et le haut de sa pile. */
         private fun trace(thrown: Throwable): JSONArray = JSONArray(

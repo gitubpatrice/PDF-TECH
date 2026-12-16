@@ -1,5 +1,7 @@
 package com.pdftech.pdf_tech.engine.measure
 
+import com.pdftech.pdf_tech.engine.document.meansOutOfMemory
+import com.pdftech.pdf_tech.engine.job.JobCancelledException
 import org.json.JSONObject
 
 /**
@@ -52,6 +54,16 @@ internal object Fiche {
 
     /** L'issue d'une étape arrêtée par [kind]. */
     fun error(kind: Class<out Throwable>) = "erreur : ${kind.name}"
+
+    /**
+     * L'issue d'une étape arrêtée par [thrown] : [CANCELLED], [OUT_OF_MEMORY] pour un tas épuisé sous toute forme, comme
+     * la voie « outil » le dit (`meansOutOfMemory` ; D-061, E5), sinon [error]. La pile de [thrown] reste dans [TRACE].
+     */
+    fun stopped(thrown: Throwable): String = when {
+        thrown is JobCancelledException -> CANCELLED
+        thrown.meansOutOfMemory() -> OUT_OF_MEMORY
+        else -> error(thrown.javaClass)
+    }
 
     /** Les issues des étapes de [fiche], dans leur ordre. */
     fun outcomes(fiche: JSONObject): List<String> =

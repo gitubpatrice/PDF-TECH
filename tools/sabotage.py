@@ -13,7 +13,9 @@ Suites :
     exécution (D-056, D-057 ; `DocumentStageTest`) ;
   - `document` : l'ouverture unique et les faits (R-14, R-15, R-16 ; paquet `document`, `DocumentOpenerTest`), dont
     qui a ouvert un document chiffré, et ce qui se rechiffre (D-057 ; `EncryptionFactsTest`, `ReencryptionTest`), et
-    le tas épuisé qui l'emporte sur ce que l'étape relève après lui (D-060, F1 à F4 ; `OpenedDocumentTest`) ;
+    le tas épuisé qui l'emporte sur ce que l'étape relève après lui (D-060, F1 à F4 ; `OpenedDocumentTest`), y compris
+    sous la forme qu'Android lui donne dans `String.getBytes`, jamais pris pour un fichier mal formé (D-061, E5 ;
+    `OutOfMemoryTest`) ;
   - `garde` : la garde des outils qui modifient un document (D-049, D-056 ; `Guard`, `GuardOracleTest`, `GuardTest`) ;
   - `ecriture` : les écrivains recopiés du prototype, l'enregistrement selon la garde et les sorties de l'espace
     (D-057 ; `ChangeTracker`, `FullWriter`, `IncrementalWriter`, `SavePlan`, `Workspace`, `PendingOutput`) ;
@@ -140,6 +142,7 @@ TESTS = {
     "PasswordPaddingTest": ("document.PasswordPaddingTest", JVM),
     "OpeningRefusalTest": ("document.OpeningRefusalTest", JVM),
     "OpenedDocumentTest": ("document.OpenedDocumentTest", JVM),
+    "OutOfMemoryTest": ("document.OutOfMemoryTest", JVM),
     "PasswordTest": ("contract.PasswordTest", JVM),
     "GuardOracleTest": ("document.GuardOracleTest", INSTRUMENTED),
     "GuardTest": ("document.GuardTest", JVM),
@@ -200,6 +203,11 @@ class Sabotage(NamedTuple):
 
 
 FRONTIER = [Sabotage(*entry) for entry in [
+    # Le manque de mémoire qu'Android déguise dans `String.getBytes` (D-061, E5) : `OutOfMemory`, `:pdf` arrêté.
+    ("tas déguisé pris pour une erreur interne", "service/ToolLane.kt",
+     "        thrown.meansOutOfMemory() -> Failure.OutOfMemory" + NL,
+     "",
+     "aLackOfMemoryInTheFormAndroidGivesItSaysSoAndTheNextJobRunsInAFreshOne"),
     ("chien de garde muet", "client/EngineJobs.kt",
      "            withTimeoutOrNull(graceMillis) { end.await() } ?: link.kill()",
      "            withTimeoutOrNull(graceMillis) { end.await() }",
@@ -327,7 +335,7 @@ FRONTIER = [Sabotage(*entry) for entry in [
      "aJobLaunchedAfterCloseIsAProgrammingError"),
     ("attrape-tout retiré", "service/ToolLane.kt",
      "    } catch (failure: Exception) {" + NL
-     + "        JobEnd.Failed(if (failure.meansDiskFull()) Failure.StorageFull else Failure.Internal)" + NL + "    }",
+     + "        JobEnd.Failed(failureOf(failure))" + NL + "    }",
      "    }",
      "aToolThatThrowsFailsTheJobAndTheEngineLivesOn"),
     ("refus d'exécution changé en échec", "client/Wire.kt",
@@ -609,7 +617,8 @@ DOCUMENT = [Sabotage(*entry) for entry in [
      + "            } catch (expected: IllegalStateException) {" + NL,
      "aFileShortenedBeforeItsFactsAreReadIsRefusedAsUnreadable"),
     ("exception d'exécution d'un fichier mal formé laissée sortir", "document/DocumentOpener.kt",
-     "    } catch (expected: RuntimeException) {" + NL + "        malformed" + NL + "    } catch (expected: StackOverflowError) {",
+     "    } catch (failure: RuntimeException) {" + NL + "        if (failure.meansOutOfMemory()) throw failure" + NL
+     + "        malformed" + NL + "    } catch (expected: StackOverflowError) {",
      "    } catch (expected: StackOverflowError) {",
      "noDamagedFileLetsAnExceptionOut"),
     ("pile épuisée par un fichier mal formé laissée sortir", "document/DocumentOpener.kt",
@@ -871,9 +880,39 @@ DOCUMENT += [Sabotage(*entry) for entry in [
     # raison propre. Le test qui la refuse reste ; le sabotage de NFKC est vu par « ² » et « ½ ».
     # Un tas épuisé l'emporte sur ce que l'étape relève après lui (§3 ; D-060, F1 à F4).
     ("tas épuisé masqué par le manque relevé", "document/DocumentOpener.kt",
-     "            exhausted = true",
+     "            exhausted = error.meansOutOfMemory()",
      "            exhausted = false",
      "OpenedDocumentTest#an exhausted heap prevails over a lack of room swallowed before it"),
+    # Un tas épuisé sous la forme qu'Android lui donne dans `String.getBytes` (D-061, E5) : reconnu dans toute la
+    # chaîne des causes, à sa seule forme, et jamais pris pour un fichier mal formé ni masqué par le manque relevé.
+    ("tas déguisé masqué par le manque relevé", "document/DocumentOpener.kt",
+     "            exhausted = error.meansOutOfMemory()",
+     "            exhausted = error is OutOfMemoryError",
+     "OpenedDocumentTest#a heap exhausted in the form Android gives it prevails as well"),
+    ("tas déguisé pris pour un fichier mal formé", "document/DocumentOpener.kt",
+     "        if (failure.meansOutOfMemory()) throw failure" + NL,
+     "",
+     "OutOfMemoryTest#a lack of memory in disguise is not a malformed file"),
+    ("forme déguisée du manque oubliée", "document/OutOfMemory.kt",
+     "    cause is OutOfMemoryError || cause.isDisguisedOutOfMemory()",
+     "    cause is OutOfMemoryError",
+     "OutOfMemoryTest#a lack of memory in either form anywhere in the chain means the heap is exhausted"),
+    ("manque enveloppé ignoré", "document/OutOfMemory.kt",
+     "internal fun Throwable.meansOutOfMemory(): Boolean = causes().any { cause ->",
+     "internal fun Throwable.meansOutOfMemory(): Boolean = listOf(this).any { cause ->",
+     "OutOfMemoryTest#a lack of memory in either form anywhere in the chain means the heap is exhausted"),
+    ("forme déguisée sans la native", "document/OutOfMemory.kt",
+     "thrower != null && thrower.isNativeMethod && thrower.className",
+     "thrower != null && thrower.className",
+     "OutOfMemoryTest#only a null pointer thrown by a native of CharsetUtils is a lack of memory in disguise"),
+    ("forme déguisée de toute native", "document/OutOfMemory.kt",
+     " && thrower.className == CHARSET_UTILS",
+     "",
+     "OutOfMemoryTest#only a null pointer thrown by a native of CharsetUtils is a lack of memory in disguise"),
+    ("forme déguisée de toute exception", "document/OutOfMemory.kt",
+     "return this is NullPointerException && thrower != null",
+     "return thrower != null",
+     "OutOfMemoryTest#only a null pointer thrown by a native of CharsetUtils is a lack of memory in disguise"),
 ]]
 
 GARDE = [Sabotage(*entry) for entry in [
@@ -1297,8 +1336,8 @@ PLACE = [Sabotage(*entry) for entry in [
      "AndroidDiskSpaceTest#theWorkspacesLiveOutsideTheCacheAndroidEmpties"),
     # Le disque plein en cours de route est l'échec StorageFull (§7), reconnu à l'errno ou constaté par le moteur.
     ("disque plein pris pour une erreur interne", "service/ToolLane.kt",
-     "        JobEnd.Failed(if (failure.meansDiskFull()) Failure.StorageFull else Failure.Internal)",
-     '        JobEnd.Failed(if (failure.message == "disque plein") Failure.StorageFull else Failure.Internal)',
+     "        thrown.meansDiskFull() -> Failure.StorageFull",
+     '        thrown.message == "disque plein" -> Failure.StorageFull',
      "aDiskFullErrorIsAFailureThatLeavesNoOutput"),
     ("cause directe seule lue", "document/DiskFull.kt",
      "internal fun Throwable.meansDiskFull(): Boolean = causes().any { cause ->",
@@ -2383,6 +2422,11 @@ REVISION = [Sabotage(*entry) for entry in [
 # lu ou une dichotomie fausse. Le lest du service, lui, se garde à la mesure : un lest que le tas échantillonné ne
 # compte pas trouble l'essai (le sabotage « lest non tenu accepté » montre que cette garde est lue).
 LEST = [Sabotage(*entry, sources=TEST_SOURCES) for entry in [
+    # Une étape arrêtée par le manque de mémoire qu'Android déguise (D-061, E5) a manqué de mémoire, pas troublé l'essai.
+    ("tas déguisé pris pour un trouble de l'essai", "measure/Fiche.kt",
+     "        thrown.meansOutOfMemory() -> OUT_OF_MEMORY" + NL,
+     "",
+     "aStageStoppedByALackOfMemoryInDisguiseRanOutOfMemory"),
     ("dichotomie hors des pas du lest", "measure/HeapNeed.kt",
      "val middle = (passing + failing) / 2 / STEP_MIB * STEP_MIB",
      "val middle = (passing + failing) / 2",

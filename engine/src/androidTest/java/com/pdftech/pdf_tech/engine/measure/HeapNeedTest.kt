@@ -2,6 +2,8 @@ package com.pdftech.pdf_tech.engine.measure
 
 import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.Truth.assertWithMessage
+import com.pdftech.pdf_tech.engine.document.disguisedOutOfMemory
+import com.pdftech.pdf_tech.engine.job.JobCancelledException
 import com.pdftech.pdf_tech.engine.measure.HeapNeed.Need
 import com.pdftech.pdf_tech.engine.measure.HeapNeed.Trial
 import org.json.JSONArray
@@ -81,6 +83,15 @@ class HeapNeedTest {
             .isEqualTo(Trial.Disturbed("Done puis Done"))
         assertThat(HeapNeed.trialOf(fiche("Done", Fiche.error(StackOverflowError::class.java))))
             .isEqualTo(Trial.Disturbed("Done puis ${Fiche.error(StackOverflowError::class.java)}"))
+    }
+
+    /** Un tas épuisé sous la forme qu'Android lui donne dans `String.getBytes` est un manque de mémoire (D-061, E5). */
+    @Test
+    fun aStageStoppedByALackOfMemoryInDisguiseRanOutOfMemory() {
+        assertThat(Fiche.stopped(disguisedOutOfMemory())).isEqualTo(Fiche.OUT_OF_MEMORY)
+        assertThat(HeapNeed.trialOf(fiche("Done", Fiche.stopped(disguisedOutOfMemory())))).isEqualTo(Trial.OutOfMemory)
+        assertThat(Fiche.stopped(JobCancelledException())).isEqualTo(Fiche.CANCELLED)
+        assertThat(Fiche.stopped(NullPointerException())).isEqualTo(Fiche.error(NullPointerException::class.java))
     }
 
     @Test

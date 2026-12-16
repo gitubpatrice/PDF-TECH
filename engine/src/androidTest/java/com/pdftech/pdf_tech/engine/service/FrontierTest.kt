@@ -4,6 +4,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
+import android.os.Build
 import android.os.IBinder
 import android.os.Process
 import com.google.common.truth.Truth.assertThat
@@ -348,6 +349,39 @@ internal class FrontierTest : FrontierHarness() {
 
         assertThat(outcome(Probe.DONE)).isInstanceOf(Outcome.Done::class.java)
         assertThat(pidOf(PROBE)).isNotEqualTo(pid)
+    }
+
+    /**
+     * De même du manque de mémoire qu'Android déguise en `NullPointerException` dans `String.getBytes` (D-061, E5) : sa
+     * forme seule, sur tout appareil.
+     */
+    @Test
+    fun aLackOfMemoryInTheFormAndroidGivesItSaysSoAndTheNextJobRunsInAFreshOne() {
+        outcome(Probe.DONE)
+        val pid = checkNotNull(pidOf(PROBE))
+
+        assertThat(outcome(Probe.DISGUISED_OOM)).isEqualTo(Outcome.Failed(Failure.OutOfMemory))
+
+        assertThat(outcome(Probe.DONE)).isInstanceOf(Outcome.Done::class.java)
+        assertThat(pidOf(PROBE)).isNotEqualTo(pid)
+    }
+
+    /**
+     * Le vrai manque d'un encodage sur un tas épuisé, comme `COSWriter` en a eu sur le S9, se dit `OutOfMemory` quelle
+     * que soit sa forme. Jusqu'à Android 10, c'est la `NullPointerException` (observé sur l'API 26 et le S9, API 29).
+     */
+    @Test
+    fun aLackOfMemoryWhileEncodingSaysSoWhateverFormItTakes() {
+        val encoding = workspaceOf(Probe.OOM_IN_GET_BYTES)
+
+        assertThat(outcome(Probe.OOM_IN_GET_BYTES.request(encoding))).isEqualTo(Outcome.Failed(Failure.OutOfMemory))
+
+        val form = seenIn(encoding).single()
+        if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.Q) {
+            assertThat(form).isEqualTo(NullPointerException::class.java.name)
+        } else {
+            assertThat(form).isAnyOf(NullPointerException::class.java.name, OutOfMemoryError::class.java.name)
+        }
     }
 
     /**

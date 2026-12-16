@@ -58,15 +58,19 @@ internal class OpenedDocument(
      * [step] sur ce document ; puis, quelle qu'en soit l'issue, [checkReads] et [checkRoom], dans cet ordre (D-059,
      * D-060 décision 4). PdfBox charge encore des objets à la demande, pendant la garde, les mesures ou l'enregistrement
      * : ce qu'il fait d'une lecture ou d'un tampon qui ont échoué ne vaut rien, ni pour un plan ni pour une sortie. Ce
-     * que [step] a levé en conséquence s'efface devant eux. Sauf un tas épuisé, qui l'emporte, comme sur l'annulation
-     * (§3) : le client doit l'apprendre pour arrêter `:pdf`, et il dit alors ce qui manque au document (D-060, F1 à F4).
+     * que [step] a levé en conséquence s'efface devant eux. Sauf un tas épuisé, sous toute forme ([meansOutOfMemory]),
+     * qui l'emporte, comme sur l'annulation (§3) : le client doit l'apprendre pour arrêter `:pdf`, et il dit alors ce
+     * qui manque au document (D-060, F1 à F4 ; D-061, E5).
      */
+    // TooGenericExceptionCaught : rien n'est avalé, ce que [step] lève repart tel quel ; seul compte qu'il dise un tas
+    // épuisé, quelle qu'en soit la forme.
+    @Suppress("TooGenericExceptionCaught")
     inline fun <T> checked(step: () -> T): T {
         var exhausted = false
         try {
             return step()
-        } catch (error: OutOfMemoryError) {
-            exhausted = true
+        } catch (error: Throwable) {
+            exhausted = error.meansOutOfMemory()
             throw error
         } finally {
             if (!exhausted) {
@@ -207,13 +211,15 @@ internal object DocumentOpener {
      * tableaux emboîtés par dizaines de milliers). Une entrée de la liste fermée de R-22.
      *
      * L'exception du `checkpoint` de [open], qui n'hérite pas d'`IOException`, est avalée ici aussi : [open] rappelle
-     * ce `checkpoint` à sa fin, qui la relève.
+     * ce `checkpoint` à sa fin, qui la relève. Un tas épuisé sous la forme qu'Android lui donne dans `String.getBytes`
+     * ([meansOutOfMemory]) n'est pas un fichier mal formé : il sort d'ici (D-061, E5).
      */
     // TooGenericExceptionCaught : le filet lui-même ; PdfBox ne dit pas quelles exceptions d'exécution il lève.
     @Suppress("TooGenericExceptionCaught")
-    private inline fun <T> orIfMalformed(malformed: T, read: () -> T): T = try {
+    internal inline fun <T> orIfMalformed(malformed: T, read: () -> T): T = try {
         read()
-    } catch (expected: RuntimeException) {
+    } catch (failure: RuntimeException) {
+        if (failure.meansOutOfMemory()) throw failure
         malformed
     } catch (expected: StackOverflowError) {
         malformed

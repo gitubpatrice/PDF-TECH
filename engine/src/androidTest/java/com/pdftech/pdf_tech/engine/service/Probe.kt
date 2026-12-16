@@ -27,6 +27,7 @@ import com.pdftech.pdf_tech.engine.document.Modification
 import com.pdftech.pdf_tech.engine.document.ModificationKind
 import com.pdftech.pdf_tech.engine.document.ToolLimits
 import com.pdftech.pdf_tech.engine.document.WorkingLimit
+import com.pdftech.pdf_tech.engine.document.disguisedOutOfMemory
 import com.pdftech.pdf_tech.engine.job.DocumentTool
 import com.pdftech.pdf_tech.engine.job.DocumentWork
 import com.pdftech.pdf_tech.engine.job.JobCancelledException
@@ -146,6 +147,23 @@ internal enum class Probe {
     },
     OOM {
         override fun act(scope: ModifyScope, workspace: File) = exhaustMemory()
+    },
+
+    /** Lève le manque de mémoire qu'Android déguise dans `String.getBytes`, sous sa forme seule (D-061, E5). */
+    DISGUISED_OOM {
+        override fun act(scope: ModifyScope, workspace: File): Unit = throw disguisedOutOfMemory()
+    },
+
+    /**
+     * Encode en ISO-8859-1, comme `COSWriter` écrit chaque objet, une chaîne que le tas épuisé ne laisse pas encoder :
+     * le vrai manque, sous la forme que lui donne l'appareil, qu'elle note avant de le lever (D-061, E5).
+     */
+    OOM_IN_GET_BYTES {
+        override fun act(scope: ModifyScope, workspace: File) {
+            val thrown = encodedOnAnExhaustedHeap()
+            seen(workspace, listOf(thrown.javaClass.name))
+            throw thrown
+        }
     },
 
     /** Déborde la pile, comme `COSWriter` qui descend un document trop profond (D-061, E4, T3). */
@@ -499,6 +517,36 @@ private fun exhaustMemory(): Nothing {
     val hoard = ArrayList<ByteArray>()
     while (true) hoard += ByteArray(16 * 1024 * 1024)
 }
+
+/**
+ * Ce que lève l'encodage en ISO-8859-1 d'une chaîne de [ENCODED_CHARS] caractères, le tas rempli par blocs de
+ * [HOARD_BLOCK_BYTES] jusqu'au manque, puis [FREED_BLOCKS] rendus : la chaîne ne peut pas s'encoder. Un encodage qui
+ * tient rend une `IllegalStateException`, que le test voit. Le tas est rendu au retour.
+ */
+// TooGenericExceptionCaught : ce que lève l'encodage, quel qu'il soit, est ce que la sonde éprouve.
+@Suppress("TooGenericExceptionCaught")
+private fun encodedOnAnExhaustedHeap(): Throwable {
+    val text = "a".repeat(ENCODED_CHARS)
+    val hoard = ArrayList<ByteArray>()
+    try {
+        while (true) hoard += ByteArray(HOARD_BLOCK_BYTES)
+    } catch (expected: OutOfMemoryError) {
+        repeat(FREED_BLOCKS) { hoard.removeAt(hoard.lastIndex) }
+    }
+    val thrown = try {
+        text.toByteArray(Charsets.ISO_8859_1)
+        null
+    } catch (thrown: Throwable) {
+        thrown
+    }
+    // Le tas reste rempli jusqu'ici : `hoard`, lu après l'encodage, n'est pas rendu pendant.
+    return thrown ?: IllegalStateException("l'encodage a tenu, ${hoard.size} blocs tenus")
+}
+
+/** La chaîne de [Probe.OOM_IN_GET_BYTES] : 16 Mio à encoder, bien plus que les blocs rendus. */
+private const val ENCODED_CHARS = 16 * 1024 * 1024
+private const val HOARD_BLOCK_BYTES = 1024 * 1024
+private const val FREED_BLOCKS = 2
 
 /** Une descente sans fond : l'addition qui suit l'appel interdit d'en faire une boucle. */
 private fun descend(): Int = descend() + 1

@@ -9,6 +9,7 @@ import com.pdftech.pdf_tech.engine.contract.Refusal
 import com.pdftech.pdf_tech.engine.contract.ToolRequest
 import com.pdftech.pdf_tech.engine.document.PdfBoxCaches
 import com.pdftech.pdf_tech.engine.document.meansDiskFull
+import com.pdftech.pdf_tech.engine.document.meansOutOfMemory
 import com.pdftech.pdf_tech.engine.job.DocumentTask
 import com.pdftech.pdf_tech.engine.job.DocumentWork
 import com.pdftech.pdf_tech.engine.job.InputUnavailableException
@@ -67,8 +68,7 @@ internal class ToolLane(private val dispatcher: ToolDispatcher, private val onEx
      * L'issue de [job] : ce que rend son étape, ou ce qu'elle a levé changé en issue. C'est le premier attrape-tout de
      * la liste fermée de R-22, celui de `PdfBinder.answer()` de Read Files Tech (3f474a8, `PdfService.kt:186-203`) :
      * quoi qu'un fichier piégé fasse lever aux bibliothèques, la réponse part, et l'appli vit. Ce qui ne se rattrape pas
-     * (un plantage natif) arrête `:pdf`, que le client voit mourir. Une erreur qui dit le disque plein, où qu'elle soit
-     * née (copie, débordement de PdfBox, sortie), est l'échec `StorageFull`, que l'utilisateur peut lever (§7).
+     * (un plantage natif) arrête `:pdf`, que le client voit mourir. Le reste est dit par [failureOf].
      */
     // TooGenericExceptionCaught : les exceptions des bibliothèques sur un fichier hostile, toutes une issue (R-22).
     @Suppress("TooGenericExceptionCaught")
@@ -89,7 +89,19 @@ internal class ToolLane(private val dispatcher: ToolDispatcher, private val onEx
         // l'ouverture (`DocumentOpener.orIfMalformed`), jamais une erreur du moteur (D-061, E4).
         JobEnd.Refused(listOf(Refusal.Unreadable))
     } catch (failure: Exception) {
-        JobEnd.Failed(if (failure.meansDiskFull()) Failure.StorageFull else Failure.Internal)
+        JobEnd.Failed(failureOf(failure))
+    }
+
+    /**
+     * L'échec que dit [thrown] : un tas épuisé sous la forme qu'Android lui donne dans `String.getBytes`
+     * ([meansOutOfMemory] ; D-061, E5), qui épuise le moteur comme un `OutOfMemoryError` ; une erreur qui dit le disque
+     * plein, où qu'elle soit née (copie, débordement de PdfBox, sortie), l'échec `StorageFull`, que l'utilisateur peut
+     * lever (§7) ; sinon une erreur du moteur.
+     */
+    private fun failureOf(thrown: Exception): Failure = when {
+        thrown.meansOutOfMemory() -> Failure.OutOfMemory
+        thrown.meansDiskFull() -> Failure.StorageFull
+        else -> Failure.Internal
     }
 
     private fun <T> Outcome<T>.toEnd(done: (T) -> JobEnd): JobEnd = when (this) {

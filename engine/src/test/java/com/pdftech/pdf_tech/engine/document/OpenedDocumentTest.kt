@@ -1,5 +1,6 @@
 package com.pdftech.pdf_tech.engine.document
 
+import com.google.common.truth.Truth.assertThat
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.PDPage
 import org.junit.jupiter.api.Test
@@ -18,7 +19,15 @@ class OpenedDocumentTest {
      * arrêter `:pdf` (§3), et il dit alors ce qui manque au document. Sans lui, l'étape relève ce manque.
      */
     @Test
-    fun `an exhausted heap prevails over a lack of room swallowed before it`() {
+    fun `an exhausted heap prevails over a lack of room swallowed before it`() =
+        assertPrevailsOverASwallowedLackOfRoom(OutOfMemoryError("sonde"))
+
+    /** De même sous la forme qu'Android lui donne dans `String.getBytes` ([meansOutOfMemory] ; D-061, E5). */
+    @Test
+    fun `a heap exhausted in the form Android gives it prevails as well`() =
+        assertPrevailsOverASwallowedLackOfRoom(disguisedOutOfMemory())
+
+    private fun assertPrevailsOverASwallowedLackOfRoom(exhausted: Throwable) {
         val memory = PdfMemory(TestOpenings.scratchIn(folder), ROOM_BYTES, TestLimits.NO_WORKING_CEILING, mainMemoryBytes = 0)
         val input = File(folder, "entree.pdf").also { file ->
             PDDocument().use { document ->
@@ -28,12 +37,13 @@ class OpenedDocumentTest {
         }
 
         (TestOpenings.opening(input, memory) as Opening.Opened).document.use { document ->
-            assertThrows<OutOfMemoryError> {
+            val thrown = assertThrows<Throwable> {
                 document.checked {
                     swallowALackOfRoom(document)
-                    throw OutOfMemoryError("sonde")
+                    throw exhausted
                 }
             }
+            assertThat(thrown).isSameInstanceAs(exhausted)
             assertThrows<DiskFullException> { document.checked { swallowALackOfRoom(document) } }
         }
     }
