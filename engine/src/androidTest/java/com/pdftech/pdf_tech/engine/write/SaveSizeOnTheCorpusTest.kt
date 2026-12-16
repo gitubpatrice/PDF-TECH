@@ -93,7 +93,7 @@ class SaveSizeOnTheCorpusTest {
     /** [document], l'entrée [input] ouverte, jugé par la garde, puis mesuré et enregistré comme le fait la tâche. */
     private fun saved(fiche: Fiche, document: OpenedDocument, input: File, export: File) {
         val case = fiche.case
-        val work = Tools.route(case.request(WORKSPACE))
+        val work = Tools.ofThisProcess().route(case.request(WORKSPACE))
         val verdict = work.limits.withPages(Guard.judge(document.facts, work.modification), document.facts.pages)
         if (verdict !is Verdict.Allowed) {
             fiche.problems += "refusé par la garde : $verdict"

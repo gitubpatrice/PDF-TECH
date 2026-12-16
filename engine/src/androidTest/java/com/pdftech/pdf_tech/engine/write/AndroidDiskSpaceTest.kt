@@ -1,6 +1,7 @@
 package com.pdftech.pdf_tech.engine.write
 
 import android.os.storage.StorageManager
+import android.system.Os
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.common.truth.Truth.assertThat
 import com.pdftech.pdf_tech.engine.document.DiskFullException
@@ -9,6 +10,7 @@ import org.junit.Assert.assertThrows
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import java.io.File
+import java.io.FileDescriptor
 import java.io.RandomAccessFile
 import java.util.UUID
 
@@ -53,7 +55,40 @@ class AndroidDiskSpaceTest {
         assertThat(Workspaces.rootIn(context).parentFile).isEqualTo(context.noBackupFilesDir)
     }
 
+    /**
+     * Le chemin rapide sur le vrai noyau (D-061, E3.5) : sur un disque qui a la place, une réservation s'alloue au
+     * fichier sans Android, à sa taille ; et la place sûre ne dépasse pas le compte d'Android. Un mébioctet, rendu
+     * aussitôt : sans effet sur un téléphone.
+     */
+    @Test
+    fun withRoomAReservationIsAllocatedByTheKernelAloneBelowWhatAndroidCounts() {
+        val disk = context.noBackupFilesDir
+        assumeTrue("disque sans la marge", KernelVolume.usableBytes(disk) > QuickDiskSpace.MARGIN_BYTES + 2 * BYTES)
+        val quick = QuickDiskSpace(Unasked, KernelVolume)
+
+        RandomAccessFile(reserved, "rw").use { file ->
+            quick.reserve(file.fd, BYTES)
+            assertThat(Os.fstat(file.fd).st_blocks * BLOCK_BYTES).isAtLeast(BYTES)
+        }
+
+        assertThat(reserved.length()).isEqualTo(BYTES)
+        assertThat(quick.allocatableBytes(disk, BYTES)).isAtMost(space.allocatableBytes(disk, BYTES))
+    }
+
+    /** Android, qu'on ne doit pas appeler. */
+    private object Unasked : DiskSpace {
+        override fun allocatableBytes(directory: File, wanted: Long): Long = throw AssertionError("Android appelé")
+
+        override fun free(directory: File, bytes: Long) = throw AssertionError("Android appelé")
+
+        override fun reserve(file: FileDescriptor, bytes: Long) = throw AssertionError("Android appelé")
+    }
+
     private companion object {
         const val MORE_THAN_ANY_DISK = 1L shl 50
+        const val BYTES = 1L shl 20
+
+        /** L'unité de `st_blocks` (POSIX). */
+        const val BLOCK_BYTES = 512L
     }
 }

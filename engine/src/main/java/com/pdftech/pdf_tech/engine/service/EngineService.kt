@@ -3,8 +3,7 @@ package com.pdftech.pdf_tech.engine.service
 import android.app.Service
 import android.content.Intent
 import android.os.IBinder
-import android.os.storage.StorageManager
-import com.pdftech.pdf_tech.engine.write.AndroidDiskSpace
+import com.pdftech.pdf_tech.engine.write.DiskSpace
 import com.pdftech.pdf_tech.engine.write.Workspaces
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 
@@ -18,7 +17,7 @@ import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 internal class EngineService : Service() {
     private val binder by lazy {
         val root = Workspaces.rootIn(this)
-        EngineBinder(Tools, Workspaces(root, AndroidDiskSpace(getSystemService(StorageManager::class.java))))
+        EngineBinder(Tools.ofThisProcess(), Workspaces(root, DiskSpace.of(this)))
     }
 
     /** Les ressources de PdfBox-Android (polices, glyphes), que la bibliothèque demande avant tout usage. */

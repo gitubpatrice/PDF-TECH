@@ -1,11 +1,13 @@
 package com.pdftech.pdf_tech.engine.document
 
 import com.google.common.truth.Truth.assertThat
+import com.google.common.truth.Truth.assertWithMessage
 import com.pdftech.pdf_tech.engine.contract.LimitKind
 import com.pdftech.pdf_tech.engine.contract.PlanTerms
 import com.pdftech.pdf_tech.engine.contract.Refusal
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import java.math.BigInteger
 
 /**
  * Les plafonds d'un outil sur un document (R-13, D-060, décisions 3 et 4), ce que la phase d'avant PdfBox en refuse, et
@@ -52,6 +54,70 @@ class LimitsTest {
     @Test
     fun `the production working memory keeps the main memory of PdfBox`() {
         assertThat(Limits.ROTATE.working.baseBytes).isAtLeast(PdfMemory.MAIN_MEMORY_BYTES)
+    }
+
+    /**
+     * Le tas (D-061, E3.5) : à la référence et au-dessus, les mêmes plafonds ; en dessous, chacun de ceux que porte le
+     * tas, multiplié par (tas − R) / (référence − R) et arrondi vers le bas ; la mémoire de travail, que borne le
+     * disque, inchangée.
+     */
+    @Test
+    fun `the ceilings follow the heap below the reference only`() {
+        val reference = Limits.ROTATE
+        for (heapMiB in listOf(192L, 256L, 512L)) {
+            assertThat(reference.forHeap(heapMiB * MIB)).isSameInstanceAs(reference)
+        }
+        val whole = Limits.REFERENCE_HEAP_BYTES - Limits.HEAP_RESERVE_BYTES
+        for (heapMiB in listOf(64L, 96L, 128L, 191L)) {
+            val lowered = reference.forHeap(heapMiB * MIB)
+            val share = heapMiB * MIB - Limits.HEAP_RESERVE_BYTES
+            val expected = reference.heapBound.map { it.kind to it.ceiling * share / whole }
+
+            assertThat(lowered.heapBound.map { it.kind to it.ceiling }).isEqualTo(expected)
+            assertThat(lowered.working).isSameInstanceAs(reference.working)
+        }
+        assertThat(reference.forHeap(Limits.REFERENCE_HEAP_BYTES - 1).objects.ceiling)
+            .isEqualTo(reference.objects.ceiling - 1)
+    }
+
+    /**
+     * La réserve éprouvée contre les besoins mesurés au lest (D-061, E3.5) : le plus haut de l'API 34 et du S9, au quart, à
+     * la moitié et au plafond. La droite de chaque plafond lié au tas passe au-dessus de chacun de ses points. L'entrée et
+     * les pages n'ont qu'un point, au plafond : leur besoin, presque tout fixe, ne monte pas au-delà. Abaissé avec son
+     * plafond, chaque besoin tient dans la moitié de tout tas, du plus petit qu'Android laisse à une appli jusqu'à la
+     * référence. Un document au plafond de deux d'entre eux reste sous la somme de leurs droites : il tient dans le tas.
+     */
+    @Test
+    fun `each measured need, lowered with its ceiling, keeps the margin of two on every heap`() {
+        for (need in MEASURED) {
+            for ((value, mib) in need.points) {
+                assertWithMessage("${need.kind} à $value").that(need.mib(value)).isAtLeast(mib.toDouble())
+            }
+            for (heapMiB in SMALLEST_HEAP_MIB..Limits.REFERENCE_HEAP_BYTES / MIB) {
+                val ceiling = Limits.ROTATE.forHeap(heapMiB * MIB).heapBound.single { it.kind == need.kind }.ceiling
+                assertWithMessage("${need.kind} sur $heapMiB Mio").that(2 * need.mib(ceiling)).isAtMost(heapMiB.toDouble())
+            }
+        }
+        val lines = MEASURED.associateBy { it.kind }
+        val atCeiling = Limits.ROTATE.heapBound.associate { it.kind to it.ceiling }
+        for ((kinds, mib) in COMBINED) {
+            val sum = kinds.sumOf { lines.getValue(it).mib(atCeiling.getValue(it)) }
+            assertWithMessage("$kinds").that(sum).isAtLeast(mib.toDouble())
+        }
+    }
+
+    /** Sous la réserve, chaque plafond tombe à 1 : tout est refusé, rien ne plante. Sans dépasser un `Long`. */
+    @Test
+    fun `a heap under the reserve keeps ceilings of one, and huge ceilings do not overflow`() {
+        val tiny = Limits.ROTATE.forHeap(Limits.HEAP_RESERVE_BYTES)
+        val huge = limits(inputBytes = Long.MAX_VALUE, encryptedInputBytes = Long.MAX_VALUE).forHeap(96 * MIB)
+        val share = 96 * MIB - Limits.HEAP_RESERVE_BYTES
+        val whole = Limits.REFERENCE_HEAP_BYTES - Limits.HEAP_RESERVE_BYTES
+
+        assertThat(tiny.heapBound.map { it.ceiling }.toSet()).containsExactly(1L)
+        assertThat(huge.inputBytes.ceiling).isEqualTo(
+            (BigInteger.valueOf(Long.MAX_VALUE) * BigInteger.valueOf(share) / BigInteger.valueOf(whole)).toLong(),
+        )
     }
 
     /** Admis, un document reçoit le plafond de sa mémoire de travail, ses flux comptés par la passe. */
@@ -181,9 +247,39 @@ class LimitsTest {
 
     private fun latin1(text: String) = text.toByteArray(Charsets.ISO_8859_1)
 
+    /** Le besoin en tas mesuré sous un plafond : ses [points] (valeur, Mio), et sa droite, [fixedMiB] + [mibPerUnit] par [unit]. */
+    private class MeasuredNeed(
+        val kind: LimitKind,
+        val unit: Long,
+        val fixedMiB: Double,
+        val mibPerUnit: Double,
+        vararg val points: Pair<Long, Int>,
+    ) {
+        fun mib(value: Long) = fixedMiB + mibPerUnit * value / unit
+    }
+
     private companion object {
         const val BIG = 1L shl 40
         const val PAGE = 4_096L
+        const val MIB = 1L shl 20
+
+        /** Le plus petit tas qu'Android 8 laisse à une appli : 32 Mo, petit écran en ldpi ou mdpi (CDD 8.0, § 3.7). */
+        const val SMALLEST_HEAP_MIB = 32L
+
+        /** Les besoins du lest (E3.5), le pire des formes de chaque plafond : les objets en flux, par ajout. */
+        val MEASURED = listOf(
+            MeasuredNeed(LimitKind.INPUT_BYTES, MIB, 16.0, 0.0, 200 * MIB to 16),
+            MeasuredNeed(LimitKind.ENCRYPTED_INPUT_BYTES, MIB, 12.0, 2.0, 8 * MIB to 28, 16 * MIB to 44, 32 * MIB to 76),
+            MeasuredNeed(LimitKind.OBJECTS, 1_000, 8.0, 0.54, 37_500L to 28, 75_000L to 48, 150_000L to 88),
+            MeasuredNeed(LimitKind.PAGES, 1, 12.0, 0.0, 10_000L to 12),
+            MeasuredNeed(LimitKind.REVISION_BYTES, MIB, 4.0, 3.34, 6 * MIB to 24, 12 * MIB to 44, 24 * MIB to 84),
+        )
+
+        /** Les documents au plafond de deux à la fois, et leur besoin mesuré. */
+        val COMBINED = listOf(
+            listOf(LimitKind.OBJECTS, LimitKind.ENCRYPTED_INPUT_BYTES) to 100,
+            listOf(LimitKind.OBJECTS, LimitKind.REVISION_BYTES) to 136,
+        )
 
         /** Des entrées libres bien au-delà de ce qu'un plafond d'un octet par octet laisse à un petit fichier. */
         const val BOMB_ROWS = 1_000_000

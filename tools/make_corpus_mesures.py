@@ -1,11 +1,16 @@
-"""Écrit le corpus de mesure de Pivoter (D-061, E3.2) : des PDF trop gros pour le dépôt, chacun au plafond exact de
-production ou un cran au-dessus, dans corpus-mesures/ (ignoré par Git) ; puis leur manifeste, corpus/mesures.json
-(versionné, asset de l'APK de test). Le manifeste donne les plafonds pour lesquels les fichiers sont faits, et pour
-chacun sa taille, son empreinte, ce qu'il éprouve, ses faits relus par qpdf, et ses cas au format de l'oracle
-(tools/make_oracle_pivoter.py, la règle partagée).
+"""Écrit le corpus de mesure de Pivoter (D-061, E3.2 et E3.5) : des PDF trop gros pour le dépôt, dans
+corpus-mesures/ (ignoré par Git) ; puis leur manifeste, corpus/mesures.json (versionné, asset de l'APK de test).
+- Chaque plafond de production lié au tas, atteint exactement, puis dépassé d'un cran.
+- Pour les objets, le chiffré et la révision, aussi le quart et la moitié du plafond : leurs besoins en tas se lisent
+  sur une droite, un terme fixe et une pente (E3.5).
+- Deux fichiers combinés, au plafond de deux plafonds à la fois : les objets et le chiffré, les objets et la révision.
+  La marge de deux vaut pour chaque plafond seul ; eux doivent tenir dans le tas entier. Le manifeste les marque
+  (`combines`).
+Le manifeste donne les plafonds pour lesquels les fichiers sont faits, et pour chacun sa taille, son empreinte, ce qu'il
+éprouve, ses faits relus par qpdf, et ses cas au format de l'oracle (tools/make_oracle_pivoter.py, la règle partagée).
 
 Aucun fichier n'est produit par PdfBox : les octets sont écrits ici (une table classique, ou des flux d'objets et un
-flux de références), les deux chiffrés par pikepdf. Chaque fichier est relu par pikepdf avant que le manifeste ne
+flux de références), les chiffrés par pikepdf. Chaque fichier est relu par pikepdf avant que le manifeste ne
 s'écrive : sa taille, son /Size et l'atteinte de chaque objet depuis /Root, ses pages, son chiffrement, /SigFlags, sa
 table. Le compte est celui du moteur :
 - les objets : le plus grand de /Size, des entrées en usage et de la somme des /N (`ObjectCount`) ;
@@ -29,6 +34,7 @@ import hashlib
 import io
 import itertools
 import json
+import re
 import struct
 import sys
 import zlib
@@ -47,21 +53,22 @@ MIB = 1024 * 1024
 PREFIX = "mesures/"  # le chemin d'un fichier du corpus de mesure dans les cas
 MANIFEST = "mesures.json"
 
-# Les plafonds de production de Pivoter (`Limits.ROTATE`) : la seule copie hors du moteur, que le test compare à lui.
+# Les plafonds de production de Pivoter (`Limits.ROTATE`, au tas de référence) : la seule copie hors du moteur, que le
+# test compare à lui.
 PRODUCTION = {
     "INPUT_BYTES": 200 * MIB,
-    "ENCRYPTED_INPUT_BYTES": 64 * MIB,
-    "OBJECTS": 500_000,
+    "ENCRYPTED_INPUT_BYTES": 32 * MIB,
+    "OBJECTS": 150_000,
     "PAGES": 10_000,
-    "REVISION_BYTES": 32 * MIB,
+    "REVISION_BYTES": 24 * MIB,
 }
 TRIAL = {"INPUT_BYTES": 5 * MIB, "ENCRYPTED_INPUT_BYTES": 2 * MIB, "OBJECTS": 2_000, "PAGES": 250,
          "REVISION_BYTES": MIB}
 
 FAN_OUT = 100  # enfants au plus d'un nœud d'arbre (pages, structure), objets au plus d'un flux d'objets
-# La gamme sous le plafond des objets (E3.3) : avec lui, elle chiffre le tas que coûte un objet sur chaque appareil,
-# même là où le plafond ne passe pas. (suffixe, diviseur du plafond)
-OBJECT_RANGE = (("quart", 4), ("moitie", 2))
+# La gamme sous un plafond (E3.3, E3.5) : avec lui, elle donne la droite du besoin en tas, son terme fixe et sa pente.
+# (suffixe, diviseur du plafond, ce qu'il en dit)
+RANGE = (("quart", 4, "au quart"), ("moitie", 2, "à la moitié"))
 FORM_PAGES = 50
 FIELDS_PER_PAGE = 100
 STRING_BYTES = 32_000  # une chaîne en ligne, sous la limite de 32 767 octets des lecteurs (ISO 32000-1, annexe C)
@@ -88,6 +95,7 @@ HEX_ID_BYTES = 34  # `<` 32 chiffres `>` : une chaîne de l'identifiant
 PAD_KEY = "/PdfTechBourrage"
 PAD_MIDDLE, PAD_MIN, PAD_MAX = 64, 16, 112
 AES_BLOCK = 16
+TAIL_BYTES = 4096  # la fin d'un fichier, où se lit le trailer d'une table classique
 
 
 class Mismatch(Exception):
@@ -115,6 +123,7 @@ class Spec:
     append_only: bool = False
     object_streams: bool = False
     exceeds: str | None = None  # le plafond dépassé d'un cran, un `LimitKind`
+    combines: tuple[str, ...] = ()  # les plafonds atteints ensemble, des `LimitKind`
 
 
 # --- Écrire un PDF ---------------------------------------------------------------------------------------------------
@@ -255,14 +264,18 @@ def struct_tree(objects: Objects, root: int, elements: int) -> None:
 
 # --- Les fichiers ----------------------------------------------------------------------------------------------------
 
-def many_objects(size: int, *, streams: bool, append_only: bool) -> Callable[[str], Built]:
+def many_objects(size: int, *, streams: bool, append_only: bool,
+                 strings: list[int] | None = None) -> Callable[[str], Built]:
     """/Size [size] : size − 1 objets, tous atteints par /Root (un arbre de structure). En flux d'objets, les flux
-    d'objets et le flux de références en font partie."""
+    d'objets et le flux de références en font partie. Une page blanche, ou une page par chaîne de [strings]."""
     def build(name: str) -> Built:
         objects = Objects()
         catalog, pages, tree = objects.reserve(), objects.reserve(), objects.reserve()
         form = b" /AcroForm %d 0 R" % objects.add(APPEND_ONLY) if append_only else b""
-        page_tree(objects, pages, None, 1, blank_page)
+        if strings is None:
+            page_tree(objects, pages, None, 1, blank_page)
+        else:
+            page_tree(objects, pages, None, len(strings), string_pages(strings))
         objects.put(catalog, b"<< /Type /Catalog /Pages %d 0 R /StructTreeRoot %d 0 R /MarkInfo << /Marked true >>%s >>"
                     % (pages, tree, form))
         numbered = size - 1
@@ -311,6 +324,13 @@ def revision_strings(revision: int) -> list[int]:
     return [STRING_BYTES] * (count - 1) + ([last] if last > 0 else [])
 
 
+def string_pages(lengths: list[int]) -> PageMaker:
+    """Des pages aux chaînes en ligne de [lengths] octets, une par page, dans l'ordre des pages."""
+    strings = iter(lengths)
+    return lambda _, parent: (
+        b"<< /Type /Page /Parent %d 0 R %s /PdfTechMesure (%s) >>" % (parent, MEDIA_BOX, b"A" * next(strings)))
+
+
 def revision_pages(revision: int) -> Callable[[str], Built]:
     """Des pages aux chaînes en ligne de STRING_BYTES octets, « ajouts seulement » : leur révision vaut [revision]."""
     lengths = revision_strings(revision)
@@ -319,9 +339,7 @@ def revision_pages(revision: int) -> Callable[[str], Built]:
         objects = Objects()
         catalog, pages, form = objects.reserve(), objects.reserve(), objects.reserve()
         objects.put(form, APPEND_ONLY)
-        strings = iter(lengths)
-        page_tree(objects, pages, None, len(lengths), lambda _, parent: (
-            b"<< /Type /Page /Parent %d 0 R %s /PdfTechMesure (%s) >>" % (parent, MEDIA_BOX, b"A" * next(strings))))
+        page_tree(objects, pages, None, len(lengths), string_pages(lengths))
         objects.put(catalog, b"<< /Type /Catalog /Pages %d 0 R /AcroForm %d 0 R >>" % (pages, form))
         return Built(classic(objects, name), reached=len(objects))
     return build
@@ -395,13 +413,39 @@ def large_input(target: int) -> Callable[[str], Built]:
     return build
 
 
-def encrypted(target: int, encryption: pikepdf.Encryption) -> Callable[[str], Built]:
+def pikepdf_struct_tree(pdf: pikepdf.Pdf, elements: int) -> None:
+    """L'arbre de structure de struct_tree, fait par pikepdf : [elements] éléments, FAN_OUT enfants au plus par
+    nœud, tous atteints par /Root."""
+    root = pdf.make_indirect(pikepdf.Dictionary(Type=pikepdf.Name.StructTreeRoot))
+    numbers = [pdf.make_indirect(pikepdf.Dictionary(S=pikepdf.Name.Span)) for _ in range(elements)]
+    for index, element in enumerate(numbers):
+        element.P = root if index < FAN_OUT else numbers[(index - FAN_OUT) // FAN_OUT]
+        children = numbers[FAN_OUT * (index + 1):FAN_OUT * (index + 2)]
+        if children:
+            element.K = pikepdf.Array(children)
+    root.K = pikepdf.Array(numbers[:FAN_OUT])
+    pdf.Root.StructTreeRoot = root
+    pdf.Root.MarkInfo = pikepdf.Dictionary(Marked=True)
+
+
+def trailer_size(data: bytes) -> int:
+    """Le /Size du trailer d'une table classique, en clair même dans un chiffré."""
+    sizes = re.findall(rb"/Size (\d+)", data[-TAIL_BYTES:])
+    if len(sizes) != 1:
+        raise Mismatch(f"{len(sizes)} /Size dans le trailer")
+    return int(sizes[0])
+
+
+def encrypted(target: int, encryption: pikepdf.Encryption, size: int | None = None) -> Callable[[str], Built]:
     """[target] octets exactement, chiffrés par pikepdf : une page au gros contenu. Le contenu règle la taille par blocs
-    d'AES, un nom du catalogue, qu'aucun chiffrement ne touche, l'octet près."""
-    def once(content: int, pad: int) -> Built:
+    d'AES, un nom du catalogue, qu'aucun chiffrement ne touche, l'octet près. Avec [size], le /Size aussi : un arbre de
+    structure, atteint par le catalogue, fait le compte."""
+    def once(content: int, pad: int, elements: int) -> Built:
         pdf = pikepdf.new()
         pdf.add_blank_page(page_size=(612, 792))
         pdf.pages[0].obj.Contents = pdf.make_stream(b"q Q\n" * (content // 4) + b" " * (content % 4))
+        if elements:
+            pikepdf_struct_tree(pdf, elements)
         pdf.Root[PAD_KEY] = pikepdf.Name("/" + "A" * pad)
         out = io.BytesIO()
         pdf.save(out, encryption=encryption, compress_streams=False, static_id=True,
@@ -409,9 +453,12 @@ def encrypted(target: int, encryption: pikepdf.Encryption) -> Callable[[str], Bu
         return Built(out.getvalue(), reached=None)
 
     def build(_: str) -> Built:
-        content, pad = target - 4096, PAD_MIDDLE
-        for _ in range(8):
-            built = once(content, pad)
+        content, pad, elements = target - 4096, PAD_MIDDLE, 0 if size is None else size
+        for _ in range(12):
+            built = once(content, pad, elements)
+            if size is not None and (found := trailer_size(built.data)) != size:
+                elements += size - found
+                continue
             missing = target - len(built.data)
             if missing == 0:
                 return built
@@ -419,7 +466,8 @@ def encrypted(target: int, encryption: pikepdf.Encryption) -> Callable[[str], Bu
             if not PAD_MIN <= pad <= PAD_MAX:
                 shift = (pad - PAD_MIDDLE) // AES_BLOCK * AES_BLOCK
                 content, pad = content + shift, pad - shift
-        raise Mismatch(f"chiffré de {target} octets exactement : introuvable")
+        raise Mismatch(f"chiffré de {target} octets exactement" + ("" if size is None else f", /Size {size}") +
+                       " : introuvable")
     return build
 
 
@@ -441,11 +489,28 @@ def specs(ceilings: dict[str, int], form_pages: int) -> list[Spec]:
                                               ("REVISION_BYTES", "ENCRYPTED_INPUT_BYTES", "INPUT_BYTES"))
     r4 = Known(user=USER_PW, owner=OWNER_PW)
     r6 = Known(user="", owner="")
-    in_range = [spec for name, divisor in OBJECT_RANGE
-                for spec in object_forms(objects // divisor, f"-{name}", f"{name} du plafond des objets")]
+    r4_encryption = pikepdf.Encryption(owner=OWNER_PW, user=USER_PW, R=4, aes=True)
+    in_range = [spec for name, divisor, label in RANGE for spec in (
+        *object_forms(objects // divisor, f"-{name}", f"{label} du plafond des objets"),
+        Spec(f"chiffre-r4-{name}.pdf", f"un chiffré R4 (AES-128) {label} de son plafond",
+             encrypted(encrypted_bytes // divisor, r4_encryption), 1, exact_bytes=encrypted_bytes // divisor, known=r4,
+             revision=4),
+        Spec(f"revision-{name}.pdf", f"une révision prévue {label} de son plafond", revision_pages(revision // divisor),
+             len(revision_strings(revision // divisor)), append_only=True),
+    )]
+    combined_strings = revision_strings(revision - REVISION_MARGIN)
+    combined = [
+        Spec("objets-chiffre.pdf", "les plafonds des objets et du chiffré à la fois : un R4 rechiffré en complet",
+             encrypted(encrypted_bytes, r4_encryption, size=objects), 1, size=objects, exact_bytes=encrypted_bytes,
+             known=r4, revision=4, combines=("OBJECTS", "ENCRYPTED_INPUT_BYTES")),
+        Spec("objets-revision.pdf", "les plafonds des objets et de la révision à la fois : en flux d'objets, par ajout",
+             many_objects(objects, streams=True, append_only=True, strings=combined_strings), len(combined_strings),
+             size=objects, object_streams=True, append_only=True, combines=("OBJECTS", "REVISION_BYTES")),
+    ]
     return [
         *object_forms(objects, "", "le plafond des objets"),
         *in_range,
+        *combined,
         Spec("objets-plus-1.pdf", "un objet de plus que le plafond",
              many_objects(objects + 1, streams=False, append_only=False), 1, size=objects + 1, exceeds="OBJECTS"),
         Spec("pages.pdf", "le plafond des pages", pages_only(pages), pages),
@@ -458,14 +523,13 @@ def specs(ceilings: dict[str, int], form_pages: int) -> list[Spec]:
              revision_pages(revision + REVISION_MARGIN), len(revision_strings(revision + REVISION_MARGIN)),
              append_only=True, exceeds="REVISION_BYTES"),
         Spec("chiffre-r4.pdf", "un chiffré R4 (AES-128) au plafond, rechiffré en complet par son propriétaire",
-             encrypted(encrypted_bytes, pikepdf.Encryption(owner=OWNER_PW, user=USER_PW, R=4, aes=True)), 1,
-             exact_bytes=encrypted_bytes, known=r4, revision=4),
+             encrypted(encrypted_bytes, r4_encryption), 1, exact_bytes=encrypted_bytes, known=r4, revision=4),
         Spec("chiffre-r6.pdf", "un chiffré R6 au plafond, aux deux mots de passe vides : ouvert en propriétaire",
              encrypted(encrypted_bytes, pikepdf.Encryption(owner="", user="", R=6)), 1,
              exact_bytes=encrypted_bytes, known=r6, revision=6),
         Spec("chiffre-r4-plus-1.pdf", "un chiffré d'un octet de plus que son plafond",
-             encrypted(encrypted_bytes + 1, pikepdf.Encryption(owner=OWNER_PW, user=USER_PW, R=4, aes=True)), 1,
-             exact_bytes=encrypted_bytes + 1, known=r4, revision=4, exceeds="ENCRYPTED_INPUT_BYTES"),
+             encrypted(encrypted_bytes + 1, r4_encryption), 1, exact_bytes=encrypted_bytes + 1, known=r4, revision=4,
+             exceeds="ENCRYPTED_INPUT_BYTES"),
         Spec("entree.pdf", "une entrée au plafond : des images de 1 Mio", large_input(input_bytes),
              input_bytes // MIB - 1, exact_bytes=input_bytes),
         Spec("entree-plus-1.pdf", "une entrée d'un octet de plus que son plafond", large_input(input_bytes + 1),
@@ -557,14 +621,17 @@ def main() -> int:
         name = PREFIX + spec.name
         files[name] = {"bytes": len(built.data), "sha256": hashlib.sha256(built.data).hexdigest(),
                        "proves": spec.proves, "facts": facts}
+        if spec.combines:
+            files[name]["combines"] = list(spec.combines)
         cases += cases_for(name, facts, spec, ceilings)
         print(f"{spec.name} : {len(built.data):_} octets, {spec.pages} pages".replace("_", " "))
     for index, case in enumerate(cases):
         case["rotation"] = ROTATIONS[index % len(ROTATIONS)]
     manifest = {
-        "about": ("Corpus de mesure de Pivoter (D-061, E3.2), écrit par tools/make_corpus_mesures.py : des PDF trop "
-                  "gros pour le dépôt (corpus-mesures/, poussé par adb), au plafond de production ou un cran "
-                  "au-dessus ; leurs faits relus par qpdf, leurs cas au format de l'oracle."),
+        "about": ("Corpus de mesure de Pivoter (D-061, E3.2 et E3.5), écrit par tools/make_corpus_mesures.py : des "
+                  "PDF trop gros pour le dépôt (corpus-mesures/, poussé par adb), au plafond de production ou un cran "
+                  "au-dessus, au quart et à la moitié de trois d'entre eux, et deux au plafond de deux à la fois "
+                  "(combines) ; leurs faits relus par qpdf, leurs cas au format de l'oracle."),
         "ceilings": ceilings,
         "files": files,
         "cases": cases,

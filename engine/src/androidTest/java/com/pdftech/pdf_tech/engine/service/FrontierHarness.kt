@@ -7,7 +7,6 @@ import android.content.Context
 import android.os.ParcelFileDescriptor
 import android.os.Process
 import android.os.SystemClock
-import android.os.storage.StorageManager
 import android.system.ErrnoException
 import android.system.Os
 import androidx.test.platform.app.InstrumentationRegistry
@@ -36,7 +35,7 @@ import com.pdftech.pdf_tech.engine.document.Corpus
 import com.pdftech.pdf_tech.engine.document.Limits
 import com.pdftech.pdf_tech.engine.document.ToolLimits
 import com.pdftech.pdf_tech.engine.job.InputCopy
-import com.pdftech.pdf_tech.engine.write.AndroidDiskSpace
+import com.pdftech.pdf_tech.engine.write.DiskSpace
 import com.pdftech.pdf_tech.engine.write.Workspace
 import com.pdftech.pdf_tech.engine.write.Workspaces
 import kotlinx.coroutines.CoroutineScope
@@ -107,7 +106,7 @@ internal abstract class FrontierHarness(serviceClass: Class<out Service> = Probe
         JobRequest(id = 1, Probe.DONE.request(workspaceOf(Probe.DONE)), JobStage.Check),
         InputSource(listOf(InputRef(0)), readsDocument),
         listener,
-        Workspaces(Workspaces.rootIn(context), AndroidDiskSpace(context.getSystemService(StorageManager::class.java))),
+        Workspaces(Workspaces.rootIn(context), DiskSpace.of(context)),
         time,
         forget = {},
     )

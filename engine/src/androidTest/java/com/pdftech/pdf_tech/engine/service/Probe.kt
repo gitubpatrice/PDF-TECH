@@ -8,7 +8,6 @@ import android.os.Binder
 import android.os.IBinder
 import android.os.ParcelFileDescriptor
 import android.os.Process
-import android.os.storage.StorageManager
 import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
@@ -34,7 +33,7 @@ import com.pdftech.pdf_tech.engine.job.JobCancelledException
 import com.pdftech.pdf_tech.engine.job.ModifyScope
 import com.pdftech.pdf_tech.engine.job.Phase
 import com.pdftech.pdf_tech.engine.job.StepProgress
-import com.pdftech.pdf_tech.engine.write.AndroidDiskSpace
+import com.pdftech.pdf_tech.engine.write.DiskSpace
 import com.pdftech.pdf_tech.engine.write.Revision
 import com.pdftech.pdf_tech.engine.write.Workspace
 import com.pdftech.pdf_tech.engine.write.Workspaces
@@ -504,7 +503,7 @@ class ProbeService : Service() {
     private val binder by lazy {
         binders.incrementAndGet()
         val root = Workspaces.rootIn(this)
-        val space = AndroidDiskSpace(getSystemService(StorageManager::class.java))
+        val space = DiskSpace.of(this)
         EngineBinder(ProbeTools(root), Workspaces(root, space, mainMemoryBytes = 0), GRACE_MILLIS)
     }
 

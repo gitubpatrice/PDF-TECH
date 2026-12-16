@@ -1,16 +1,16 @@
 {
- "about": "Corpus de mesure de Pivoter (D-061, E3.2), écrit par tools/make_corpus_mesures.py : des PDF trop gros pour le dépôt (corpus-mesures/, poussé par adb), au plafond de production ou un cran au-dessus ; leurs faits relus par qpdf, leurs cas au format de l'oracle.",
+ "about": "Corpus de mesure de Pivoter (D-061, E3.2 et E3.5), écrit par tools/make_corpus_mesures.py : des PDF trop gros pour le dépôt (corpus-mesures/, poussé par adb), au plafond de production ou un cran au-dessus, au quart et à la moitié de trois d'entre eux, et deux au plafond de deux à la fois (combines) ; leurs faits relus par qpdf, leurs cas au format de l'oracle.",
  "ceilings": {
   "INPUT_BYTES": 209715200,
-  "ENCRYPTED_INPUT_BYTES": 67108864,
-  "OBJECTS": 500000,
+  "ENCRYPTED_INPUT_BYTES": 33554432,
+  "OBJECTS": 150000,
   "PAGES": 10000,
-  "REVISION_BYTES": 33554432
+  "REVISION_BYTES": 25165824
  },
  "files": {
   "mesures/objets-table-complet.pdf": {
-   "bytes": 38693180,
-   "sha256": "5aa9c61dbcec435b657f2afe333fe858b8ee4746e256d56f46107236a2c8334a",
+   "bytes": 11375679,
+   "sha256": "3ee2a0cca49dfe064c2221d0654568e87ac04242e4cf6b1255efafc1a9fd3f38",
    "proves": "le plafond des objets, table classique, enregistré en complet",
    "facts": {
     "damaged": false,
@@ -26,8 +26,8 @@
    }
   },
   "mesures/objets-table-ajouts.pdf": {
-   "bytes": 38693492,
-   "sha256": "d5d2eed40d94a6b69cbbdfb5d3f38541443b474c1114e3ed55276c647f072a2f",
+   "bytes": 11375991,
+   "sha256": "e76781d48a94cbf4cd28d3cd751d5de08b72730c4335576da6fdd0316c7d0b93",
    "proves": "le plafond des objets, table classique, enregistré par ajout",
    "facts": {
     "damaged": false,
@@ -43,8 +43,8 @@
    }
   },
   "mesures/objets-flux-complet.pdf": {
-   "bytes": 5119412,
-   "sha256": "783c20e1f400e49ec5837b43544c9d88178a9064ea6f9209dc449ca3df2cd306",
+   "bytes": 1530455,
+   "sha256": "1c389c40c631410f0785a0d1f522f00b48189bfb7a66e71d3f64abc051d2c2e7",
    "proves": "le plafond des objets, flux d'objets, enregistré en complet",
    "facts": {
     "damaged": false,
@@ -60,8 +60,8 @@
    }
   },
   "mesures/objets-flux-ajouts.pdf": {
-   "bytes": 5120010,
-   "sha256": "42332b5dc9fe7475840f0aad7196106c5c5c110fddeb2c0a37b6d27db5eb5af1",
+   "bytes": 1529750,
+   "sha256": "5cbc9016e48e5c43730301f52b8dc45b9708874e17b01c586bdc9332e4a22686",
    "proves": "le plafond des objets, flux d'objets, enregistré par ajout",
    "facts": {
     "damaged": false,
@@ -77,9 +77,9 @@
    }
   },
   "mesures/objets-table-complet-quart.pdf": {
-   "bytes": 9424429,
-   "sha256": "bdc69973be2d9b6b98cc9e78ae25f98ad1210d45d39136572382ea494f2e987b",
-   "proves": "quart du plafond des objets, table classique, enregistré en complet",
+   "bytes": 2782157,
+   "sha256": "7bf9cc42b95393b1d1919590a8e1ac127eb0d3d2f3431a8147f79c9555d527ce",
+   "proves": "au quart du plafond des objets, table classique, enregistré en complet",
    "facts": {
     "damaged": false,
     "pages": 1,
@@ -94,9 +94,9 @@
    }
   },
   "mesures/objets-table-ajouts-quart.pdf": {
-   "bytes": 9424741,
-   "sha256": "3e60b198212bbe08a7f2a48d70f1b355d46ed62aa5ec7cc09d25218156b42ca0",
-   "proves": "quart du plafond des objets, table classique, enregistré par ajout",
+   "bytes": 2782370,
+   "sha256": "777f0f81ccfe4b3e8125f2792275a1ebd84154468ca8a0ad3e64398dc529ab17",
+   "proves": "au quart du plafond des objets, table classique, enregistré par ajout",
    "facts": {
     "damaged": false,
     "pages": 1,
@@ -111,9 +111,9 @@
    }
   },
   "mesures/objets-flux-complet-quart.pdf": {
-   "bytes": 1271162,
-   "sha256": "095c56f88d7381bd5c45d52ba126648733b77b2fd660cdd2ef7be1f0dc6a4ffc",
-   "proves": "quart du plafond des objets, flux d'objets, enregistré en complet",
+   "bytes": 376565,
+   "sha256": "2e70558130f9a1c271a952acd0bd743e51143041e7e7c86ba2dad73b7bf60cc4",
+   "proves": "au quart du plafond des objets, flux d'objets, enregistré en complet",
    "facts": {
     "damaged": false,
     "pages": 1,
@@ -128,9 +128,9 @@
    }
   },
   "mesures/objets-flux-ajouts-quart.pdf": {
-   "bytes": 1270337,
-   "sha256": "0ecd66e53dfba11f476bdad2ee97a95a4d7fc11db8106a6f22d67fac75378e0b",
-   "proves": "quart du plafond des objets, flux d'objets, enregistré par ajout",
+   "bytes": 376377,
+   "sha256": "8696e538b196614efa9015779234d43a2461a8629d7a7d032b767c763b974392",
+   "proves": "au quart du plafond des objets, flux d'objets, enregistré par ajout",
    "facts": {
     "damaged": false,
     "pages": 1,
@@ -144,10 +144,60 @@
     "structure_sound": true
    }
   },
+  "mesures/chiffre-r4-quart.pdf": {
+   "bytes": 8388608,
+   "sha256": "2aee3787674ff3818b9f66ad27d6c28982dbc8e2261bedf328d12d1fdca9f21d",
+   "proves": "un chiffré R4 (AES-128) au quart de son plafond",
+   "facts": {
+    "damaged": false,
+    "pages": 1,
+    "encryption": {
+     "filter": "Standard",
+     "revision": 4,
+     "permissions": -1028,
+     "user": "motdepasse",
+     "owner": "proprietaire",
+     "user_rights": [
+      "accessibility",
+      "extract",
+      "modify_annotation",
+      "modify_form",
+      "modify_other",
+      "print_highres",
+      "print_lowres"
+     ],
+     "reencryptable": true
+    },
+    "signatures": 0,
+    "certification": null,
+    "signature_lock": null,
+    "locks": [],
+    "usage_rights": false,
+    "append_only": false,
+    "structure_sound": true
+   }
+  },
+  "mesures/revision-quart.pdf": {
+   "bytes": 6264855,
+   "sha256": "a9f694020d70977a0c8f6709025e6cebcde88fec2ef36f37289e3964146c5c92",
+   "proves": "une révision prévue au quart de son plafond",
+   "facts": {
+    "damaged": false,
+    "pages": 196,
+    "encryption": null,
+    "signatures": 0,
+    "certification": null,
+    "signature_lock": null,
+    "locks": [],
+    "usage_rights": false,
+    "append_only": true,
+    "structure_sound": true
+   }
+  },
   "mesures/objets-table-complet-moitie.pdf": {
-   "bytes": 19180680,
-   "sha256": "b4a2f806ff5c01ad81317ca635ef54e497d924950d23c81d000de959e8cabcbd",
-   "proves": "moitie du plafond des objets, table classique, enregistré en complet",
+   "bytes": 5596532,
+   "sha256": "1b37a5d70f1a468aec34a46b816a9c54fddda9d446ad5647af3ed9c7fd9eddf5",
+   "proves": "à la moitié du plafond des objets, table classique, enregistré en complet",
    "facts": {
     "damaged": false,
     "pages": 1,
@@ -162,9 +212,9 @@
    }
   },
   "mesures/objets-table-ajouts-moitie.pdf": {
-   "bytes": 19180992,
-   "sha256": "9b8fa226abdd59ef2e374db399a7acd6c87adc1efcec14baf4bf744a1526cc60",
-   "proves": "moitie du plafond des objets, table classique, enregistré par ajout",
+   "bytes": 5596745,
+   "sha256": "ff7ed82056b9f9df55a14645e028c844b2fb478ae021a40a9573474b3d7b54d3",
+   "proves": "à la moitié du plafond des objets, table classique, enregistré par ajout",
    "facts": {
     "damaged": false,
     "pages": 1,
@@ -179,9 +229,9 @@
    }
   },
   "mesures/objets-flux-complet-moitie.pdf": {
-   "bytes": 2562905,
-   "sha256": "517279dc63c627c6f102354ccbce802e8bd1f478f7542a1ba88eeafe62a20412",
-   "proves": "moitie du plafond des objets, flux d'objets, enregistré en complet",
+   "bytes": 756559,
+   "sha256": "0d61be084733a9a2394c423f37098ffb8b500a0fa77cb8b89260dbaca6edf31e",
+   "proves": "à la moitié du plafond des objets, flux d'objets, enregistré en complet",
    "facts": {
     "damaged": false,
     "pages": 1,
@@ -196,9 +246,9 @@
    }
   },
   "mesures/objets-flux-ajouts-moitie.pdf": {
-   "bytes": 2562783,
-   "sha256": "c6d9fa5b66478a7b00a4f1253fe935be6736c0afe45d164eb2660e704479b16e",
-   "proves": "moitie du plafond des objets, flux d'objets, enregistré par ajout",
+   "bytes": 755871,
+   "sha256": "f76b513bba9ecbec6f95b8a5c5086afd6360aa5cec67db34bfcb019cbff1e0b9",
+   "proves": "à la moitié du plafond des objets, flux d'objets, enregistré par ajout",
    "facts": {
     "damaged": false,
     "pages": 1,
@@ -212,9 +262,117 @@
     "structure_sound": true
    }
   },
+  "mesures/chiffre-r4-moitie.pdf": {
+   "bytes": 16777216,
+   "sha256": "e5f7eb3e7183e39a7fccd5a9d645d6f62acbc691cebc71d694fb76caa2cf9681",
+   "proves": "un chiffré R4 (AES-128) à la moitié de son plafond",
+   "facts": {
+    "damaged": false,
+    "pages": 1,
+    "encryption": {
+     "filter": "Standard",
+     "revision": 4,
+     "permissions": -1028,
+     "user": "motdepasse",
+     "owner": "proprietaire",
+     "user_rights": [
+      "accessibility",
+      "extract",
+      "modify_annotation",
+      "modify_form",
+      "modify_other",
+      "print_highres",
+      "print_lowres"
+     ],
+     "reencryptable": true
+    },
+    "signatures": 0,
+    "certification": null,
+    "signature_lock": null,
+    "locks": [],
+    "usage_rights": false,
+    "append_only": false,
+    "structure_sound": true
+   }
+  },
+  "mesures/revision-moitie.pdf": {
+   "bytes": 12532131,
+   "sha256": "8704a32bd43b58478a45945a3c45052b68157cc82fd3a1d3b4b2b6ace6b20aac",
+   "proves": "une révision prévue à la moitié de son plafond",
+   "facts": {
+    "damaged": false,
+    "pages": 391,
+    "encryption": null,
+    "signatures": 0,
+    "certification": null,
+    "signature_lock": null,
+    "locks": [],
+    "usage_rights": false,
+    "append_only": true,
+    "structure_sound": true
+   }
+  },
+  "mesures/objets-chiffre.pdf": {
+   "bytes": 33554432,
+   "sha256": "1b9ca6e094a5b6db335b9b2ab118b1af69060c7b070deca7d0b078ea4c902010",
+   "proves": "les plafonds des objets et du chiffré à la fois : un R4 rechiffré en complet",
+   "facts": {
+    "damaged": false,
+    "pages": 1,
+    "encryption": {
+     "filter": "Standard",
+     "revision": 4,
+     "permissions": -1028,
+     "user": "motdepasse",
+     "owner": "proprietaire",
+     "user_rights": [
+      "accessibility",
+      "extract",
+      "modify_annotation",
+      "modify_form",
+      "modify_other",
+      "print_highres",
+      "print_lowres"
+     ],
+     "reencryptable": true
+    },
+    "signatures": 0,
+    "certification": null,
+    "signature_lock": null,
+    "locks": [],
+    "usage_rights": false,
+    "append_only": false,
+    "structure_sound": true
+   },
+   "combines": [
+    "OBJECTS",
+    "ENCRYPTED_INPUT_BYTES"
+   ]
+  },
+  "mesures/objets-revision.pdf": {
+   "bytes": 1569193,
+   "sha256": "a63e5511ead5734ff502ba995c38efe5207373c1392a02409cecd51f02c33dfa",
+   "proves": "les plafonds des objets et de la révision à la fois : en flux d'objets, par ajout",
+   "facts": {
+    "damaged": false,
+    "pages": 780,
+    "encryption": null,
+    "signatures": 0,
+    "certification": null,
+    "signature_lock": null,
+    "locks": [],
+    "usage_rights": false,
+    "append_only": true,
+    "structure_sound": true
+   },
+   "combines": [
+    "OBJECTS",
+    "REVISION_BYTES"
+   ]
+  },
   "mesures/objets-plus-1.pdf": {
-   "bytes": 38693258,
-   "sha256": "07ee6302246cad610903e63d2fface6fc463f10a9d0da9fd3c4f4288e0b1bf2b",
+   "bytes": 11375757,
+   "sha256": "a940656bfe860e043748e1b57d4d0a30d445067396f359764393eef335b5b4da",
    "proves": "un objet de plus que le plafond",
    "facts": {
     "damaged": false,
@@ -264,12 +422,12 @@
    }
   },
   "mesures/revision-sous.pdf": {
-   "bytes": 33406974,
-   "sha256": "6505e9552b8b1b427e1031c3d66943a66ed73e58862d82387d5452ca7b43e90c",
+   "bytes": 25050422,
+   "sha256": "6dc952e04e8710281fac3691cea94f94b7040e1f86be783e43d763059d13db8b",
    "proves": "une révision prévue juste sous son plafond",
    "facts": {
     "damaged": false,
-    "pages": 1040,
+    "pages": 780,
     "encryption": null,
     "signatures": 0,
     "certification": null,
@@ -281,12 +439,12 @@
    }
   },
   "mesures/revision-dessus.pdf": {
-   "bytes": 33439498,
-   "sha256": "85213d7f79eacfb3ef1c29253ac15559f4050117cabd8e90a8db00a03ce6a021",
+   "bytes": 25083065,
+   "sha256": "901638460d1ccaea7368ed92efa200c35b2ad5311290bb8c737924b8436019d7",
    "proves": "une révision prévue juste au-dessus de son plafond",
    "facts": {
     "damaged": false,
-    "pages": 1042,
+    "pages": 781,
     "encryption": null,
     "signatures": 0,
     "certification": null,
@@ -298,8 +456,8 @@
    }
   },
   "mesures/chiffre-r4.pdf": {
-   "bytes": 67108864,
-   "sha256": "0f99bbbd6216860b07b25645186572d6dbc87fa896b886d8b8d3002952078f56",
+   "bytes": 33554432,
+   "sha256": "ff2fd6c7371ac6142696324045f660661aefef95d0f001f27ad8139e6514e9bc",
    "proves": "un chiffré R4 (AES-128) au plafond, rechiffré en complet par son propriétaire",
    "facts": {
     "damaged": false,
@@ -331,8 +489,8 @@
    }
   },
   "mesures/chiffre-r6.pdf": {
-   "bytes": 67108864,
-   "sha256": "7dc9cd67a3414c07aba38df912874f5d5bf4d18bfefa4c6c739017758b8eb17e",
+   "bytes": 33554432,
+   "sha256": "93b24075b700b930889955b697428e1362f04b82834c2fa1abb1b0e766f8df13",
    "proves": "un chiffré R6 au plafond, aux deux mots de passe vides : ouvert en propriétaire",
    "facts": {
     "damaged": false,
@@ -364,8 +522,8 @@
    }
   },
   "mesures/chiffre-r4-plus-1.pdf": {
-   "bytes": 67108865,
-   "sha256": "8dfaa5f06ed63e11e92309bf24f4636bce81a74653aa5c4084b04423930ca688",
+   "bytes": 33554433,
+   "sha256": "60b3a569a3dfae8a6f470a610a7d7aef93a6b7d2d37cb3b6326a8402cfb22bee",
    "proves": "un chiffré d'un octet de plus que son plafond",
    "facts": {
     "damaged": false,
@@ -610,6 +768,89 @@
    "rotation": "HALF"
   },
   {
+   "id": "mesures--chiffre-r4-quart--sans-mot-de-passe",
+   "input": "mesures/chiffre-r4-quart.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "password_required"
+     }
+    ]
+   },
+   "pages": null,
+   "why": null,
+   "pdfium": {
+    "input": false,
+    "output": false
+   },
+   "rotation": "THREE_QUARTERS"
+  },
+  {
+   "id": "mesures--chiffre-r4-quart--utilisateur",
+   "input": "mesures/chiffre-r4-quart.pdf",
+   "password": "motdepasse",
+   "opening": "user",
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "permission",
+      "permission": "modify_assembly"
+     }
+    ]
+   },
+   "pages": 1,
+   "why": null,
+   "pdfium": {
+    "input": false,
+    "output": false
+   },
+   "rotation": "QUARTER"
+  },
+  {
+   "id": "mesures--chiffre-r4-quart--proprietaire",
+   "input": "mesures/chiffre-r4-quart.pdf",
+   "password": "proprietaire",
+   "opening": "owner",
+   "expected": {
+    "mode": "full",
+    "consequences": [],
+    "notices": [],
+    "encryption": "reencrypted"
+   },
+   "pages": 1,
+   "why": null,
+   "pdfium": {
+    "input": false,
+    "output": false
+   },
+   "rotation": "HALF"
+  },
+  {
+   "id": "mesures--revision-quart--sans-mot-de-passe",
+   "input": "mesures/revision-quart.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "incremental",
+    "consequences": [
+     "history_kept"
+    ],
+    "notices": [],
+    "encryption": "none"
+   },
+   "pages": 196,
+   "why": null,
+   "pdfium": {
+    "input": true,
+    "output": true
+   },
+   "rotation": "THREE_QUARTERS"
+  },
+  {
    "id": "mesures--objets-table-complet-moitie--sans-mot-de-passe",
    "input": "mesures/objets-table-complet-moitie.pdf",
    "password": null,
@@ -626,7 +867,7 @@
     "input": true,
     "output": true
    },
-   "rotation": "THREE_QUARTERS"
+   "rotation": "QUARTER"
   },
   {
    "id": "mesures--objets-table-ajouts-moitie--sans-mot-de-passe",
@@ -647,7 +888,7 @@
     "input": true,
     "output": true
    },
-   "rotation": "QUARTER"
+   "rotation": "HALF"
   },
   {
    "id": "mesures--objets-flux-complet-moitie--sans-mot-de-passe",
@@ -666,7 +907,7 @@
     "input": true,
     "output": true
    },
-   "rotation": "HALF"
+   "rotation": "THREE_QUARTERS"
   },
   {
    "id": "mesures--objets-flux-ajouts-moitie--sans-mot-de-passe",
@@ -687,6 +928,172 @@
     "input": true,
     "output": true
    },
+   "rotation": "QUARTER"
+  },
+  {
+   "id": "mesures--chiffre-r4-moitie--sans-mot-de-passe",
+   "input": "mesures/chiffre-r4-moitie.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "password_required"
+     }
+    ]
+   },
+   "pages": null,
+   "why": null,
+   "pdfium": {
+    "input": false,
+    "output": false
+   },
+   "rotation": "HALF"
+  },
+  {
+   "id": "mesures--chiffre-r4-moitie--utilisateur",
+   "input": "mesures/chiffre-r4-moitie.pdf",
+   "password": "motdepasse",
+   "opening": "user",
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "permission",
+      "permission": "modify_assembly"
+     }
+    ]
+   },
+   "pages": 1,
+   "why": null,
+   "pdfium": {
+    "input": false,
+    "output": false
+   },
+   "rotation": "THREE_QUARTERS"
+  },
+  {
+   "id": "mesures--chiffre-r4-moitie--proprietaire",
+   "input": "mesures/chiffre-r4-moitie.pdf",
+   "password": "proprietaire",
+   "opening": "owner",
+   "expected": {
+    "mode": "full",
+    "consequences": [],
+    "notices": [],
+    "encryption": "reencrypted"
+   },
+   "pages": 1,
+   "why": null,
+   "pdfium": {
+    "input": false,
+    "output": false
+   },
+   "rotation": "QUARTER"
+  },
+  {
+   "id": "mesures--revision-moitie--sans-mot-de-passe",
+   "input": "mesures/revision-moitie.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "incremental",
+    "consequences": [
+     "history_kept"
+    ],
+    "notices": [],
+    "encryption": "none"
+   },
+   "pages": 391,
+   "why": null,
+   "pdfium": {
+    "input": true,
+    "output": true
+   },
+   "rotation": "HALF"
+  },
+  {
+   "id": "mesures--objets-chiffre--sans-mot-de-passe",
+   "input": "mesures/objets-chiffre.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "password_required"
+     }
+    ]
+   },
+   "pages": null,
+   "why": null,
+   "pdfium": {
+    "input": false,
+    "output": false
+   },
+   "rotation": "THREE_QUARTERS"
+  },
+  {
+   "id": "mesures--objets-chiffre--utilisateur",
+   "input": "mesures/objets-chiffre.pdf",
+   "password": "motdepasse",
+   "opening": "user",
+   "expected": {
+    "mode": "refused",
+    "reasons": [
+     {
+      "reason": "permission",
+      "permission": "modify_assembly"
+     }
+    ]
+   },
+   "pages": 1,
+   "why": null,
+   "pdfium": {
+    "input": false,
+    "output": false
+   },
+   "rotation": "QUARTER"
+  },
+  {
+   "id": "mesures--objets-chiffre--proprietaire",
+   "input": "mesures/objets-chiffre.pdf",
+   "password": "proprietaire",
+   "opening": "owner",
+   "expected": {
+    "mode": "full",
+    "consequences": [],
+    "notices": [],
+    "encryption": "reencrypted"
+   },
+   "pages": 1,
+   "why": null,
+   "pdfium": {
+    "input": false,
+    "output": false
+   },
+   "rotation": "HALF"
+  },
+  {
+   "id": "mesures--objets-revision--sans-mot-de-passe",
+   "input": "mesures/objets-revision.pdf",
+   "password": null,
+   "opening": null,
+   "expected": {
+    "mode": "incremental",
+    "consequences": [
+     "history_kept"
+    ],
+    "notices": [],
+    "encryption": "none"
+   },
+   "pages": 780,
+   "why": null,
+   "pdfium": {
+    "input": true,
+    "output": true
+   },
    "rotation": "THREE_QUARTERS"
   },
   {
@@ -700,7 +1107,7 @@
      {
       "reason": "too_large",
       "limit": "OBJECTS",
-      "ceiling": 500000
+      "ceiling": 150000
      }
     ]
    },
@@ -767,7 +1174,7 @@
     "notices": [],
     "encryption": "none"
    },
-   "pages": 1040,
+   "pages": 780,
    "why": null,
    "pdfium": {
     "input": true,
@@ -786,7 +1193,7 @@
      {
       "reason": "too_large",
       "limit": "REVISION_BYTES",
-      "ceiling": 33554432
+      "ceiling": 25165824
      }
     ]
    },
@@ -890,7 +1297,7 @@
      {
       "reason": "too_large",
       "limit": "ENCRYPTED_INPUT_BYTES",
-      "ceiling": 67108864
+      "ceiling": 33554432
      }
     ]
    },
@@ -913,7 +1320,7 @@
      {
       "reason": "too_large",
       "limit": "ENCRYPTED_INPUT_BYTES",
-      "ceiling": 67108864
+      "ceiling": 33554432
      }
     ]
    },
@@ -936,7 +1343,7 @@
      {
       "reason": "too_large",
       "limit": "ENCRYPTED_INPUT_BYTES",
-      "ceiling": 67108864
+      "ceiling": 33554432
      }
     ]
    },

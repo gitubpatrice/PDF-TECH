@@ -44,6 +44,13 @@ internal class PdfMemory(
     }
 
     companion object {
-        const val MAIN_MEMORY_BYTES = 32L * 1024 * 1024
+        /**
+         * La mémoire principale de la production, dans le tas de `:pdf` : des pages de 4 Kio, prises à mesure, puis
+         * gardées jusqu'à ce que le document parte. Tout document qui déborde la remplit : c'est un terme fixe de son
+         * besoin en tas, que [ToolLimits.forHeap] n'abaisse pas. À 32 Mio, elle faisait l'essentiel des 40 Mio de
+         * l'entrée de 200 Mio et des cartes de 60 Mio (D-061, E3.5) ; à 8 Mio, ce qui suit va sur le disque, en un
+         * coût mesuré sur le S9.
+         */
+        const val MAIN_MEMORY_BYTES = 8L * 1024 * 1024
     }
 }

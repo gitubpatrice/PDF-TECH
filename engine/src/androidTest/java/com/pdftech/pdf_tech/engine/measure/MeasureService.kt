@@ -11,7 +11,6 @@ import android.os.Looper
 import android.os.Message
 import android.os.Messenger
 import android.os.Process
-import android.os.storage.StorageManager
 import com.pdftech.pdf_tech.engine.contract.Outcome
 import com.pdftech.pdf_tech.engine.contract.Outputs
 import com.pdftech.pdf_tech.engine.contract.WorkspaceRef
@@ -25,7 +24,7 @@ import com.pdftech.pdf_tech.engine.job.JobCancelledException
 import com.pdftech.pdf_tech.engine.job.JudgedPlan
 import com.pdftech.pdf_tech.engine.service.PivoterOracle
 import com.pdftech.pdf_tech.engine.service.Tools
-import com.pdftech.pdf_tech.engine.write.AndroidDiskSpace
+import com.pdftech.pdf_tech.engine.write.DiskSpace
 import com.pdftech.pdf_tech.engine.write.Workspace
 import com.pdftech.pdf_tech.engine.write.Workspaces
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
@@ -90,9 +89,9 @@ private class Measurement(private val context: Context, private val request: Mea
         val directory = File(root, ref.name)
         check(directory.mkdirs()) { "espace de travail non créé" }
         try {
-            val workspace = Workspaces(root, AndroidDiskSpace(context.getSystemService(StorageManager::class.java)))
+            val workspace = Workspaces(root, DiskSpace.of(context))
                 .resolve(ref)
-            val routed = Tools.route(request.case.request(ref))
+            val routed = Tools.ofThisProcess().route(request.case.request(ref))
             val work =
                 DocumentWork(routed.request, routed.modification, MeasuringTool(routed.tool, memory), routed.limits)
             val fiche = when (val ballast = Ballast.take(request.conditions.ballastMiB)) {

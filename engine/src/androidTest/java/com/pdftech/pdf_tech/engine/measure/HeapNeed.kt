@@ -23,9 +23,16 @@ internal object HeapNeed {
         data class Disturbed(val outcome: String) : Trial
     }
 
+    /** La marge d'un document au plafond d'un seul plafond : la moitié du tas (D-057, point 10). */
+    const val MARGIN_OF_TWO = 2
+
+    /** La marge d'un document au plafond de deux plafonds à la fois : le tas entier (D-061, E3.5). */
+    const val WHOLE_HEAP = 1
+
     /** Ce que la recherche a trouvé, sur un tas de `heapMiB` Mio ; en JSON, pour le résumé exporté. */
     sealed interface Need {
-        val holdsTheMargin: Boolean
+        /** Le besoin tient dans le tas divisé par [margin]. */
+        fun holds(margin: Int): Boolean
 
         fun json(): JSONObject
 
@@ -34,23 +41,22 @@ internal object HeapNeed {
             /** Le besoin, par excès : le tas moins le dernier lest qui passe. */
             val needMiB: Int get() = heapMiB - passingMiB
 
-            /** La marge de deux (D-057, point 10) : le besoin tient dans la moitié du tas. */
-            override val holdsTheMargin: Boolean get() = 2 * needMiB <= heapMiB
+            override fun holds(margin: Int): Boolean = margin * needMiB <= heapMiB
 
             override fun json(): JSONObject = JSONObject().put("need_mib", needMiB).put("passing_ballast_mib", passingMiB)
-                .put("failing_ballast_mib", failingMiB).put("margin_of_two", holdsTheMargin)
+                .put("failing_ballast_mib", failingMiB).put("margin_of_two", holds(MARGIN_OF_TWO))
         }
 
         /** Sans lest, il manque déjà de mémoire : son besoin dépasse le tas. */
         data object BeyondTheHeap : Need {
-            override val holdsTheMargin = false
+            override fun holds(margin: Int): Boolean = false
 
             override fun json(): JSONObject = JSONObject().put("beyond_the_heap", true).put("margin_of_two", false)
         }
 
         /** Sous [ballastMiB] Mio de lest, l'issue [outcome], qui n'est ni celle de l'oracle ni un manque de mémoire. */
         data class Disturbed(val ballastMiB: Int, val outcome: String) : Need {
-            override val holdsTheMargin = false
+            override fun holds(margin: Int): Boolean = false
 
             override fun json(): JSONObject = JSONObject().put("disturbed_at_ballast_mib", ballastMiB)
                 .put("outcome", outcome)

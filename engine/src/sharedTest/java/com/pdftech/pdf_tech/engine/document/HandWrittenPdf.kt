@@ -50,6 +50,11 @@ internal class HandWrittenPdf {
         putObjectStream(number, count = 1, header.length, flatePasses = 1, encoded)
     }
 
+    /** Le flux [number] de [length] octets nuls, sans filtre : il grossit le fichier ([heapBomb]). */
+    fun putPadding(number: Int, length: Int): HandWrittenPdf = apply {
+        plain[number] = stream("<< /Length $length >>", ByteArray(length))
+    }
+
     /** Le flux d'objets [number] : [count] objets, le premier à [first], et [encoded] compressé [flatePasses] fois. */
     private fun putObjectStream(number: Int, count: Int, first: Int, flatePasses: Int, encoded: ByteArray) {
         val filters = List(flatePasses) { "/FlateDecode" }.joinToString(" ", "[", "]")

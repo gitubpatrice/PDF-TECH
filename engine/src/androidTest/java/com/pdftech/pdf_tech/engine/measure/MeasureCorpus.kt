@@ -30,6 +30,13 @@ internal object MeasureCorpus {
     val cases: List<OracleCase> by lazy { manifest.getJSONArray("cases").objects().map(::OracleCase) }
 
     /**
+     * Vrai si [input] est l'un de ses fichiers au plafond de deux plafonds à la fois (E3.5) : la marge de deux vaut
+     * pour chaque plafond seul, et lui doit tenir dans le tas entier. Faux pour un fichier d'un autre corpus.
+     */
+    fun combines(input: String): Boolean =
+        manifest.getJSONObject("files").optJSONObject(input)?.has(COMBINES) == true
+
+    /**
      * Ses fichiers sont sur l'appareil, tels que le manifeste les décrit. Absents, le test s'arrête sur une hypothèse :
      * sauté, jamais vert. Présents, chacun doit avoir sa taille et son empreinte, sinon c'est un échec : une copie
      * interrompue, ou un corpus d'une autre génération.
@@ -48,14 +55,16 @@ internal object MeasureCorpus {
 
     /**
      * Le corpus est fait pour les plafonds de production de Pivoter : la seule copie de leurs valeurs hors du moteur
-     * est ainsi gardée. Sinon, il faut le régénérer.
+     * est ainsi gardée. Sinon, il faut le régénérer. Ce sont ceux du tas de référence : sous lui, ceux de l'appareil
+     * sont abaissés ([com.pdftech.pdf_tech.engine.document.ToolLimits.forHeap]), et le corpus ne les éprouve pas.
      */
     fun requireProductionCeilings() {
+        assertWithMessage("tas de l'appareil sous la référence : ses plafonds sont abaissés")
+            .that(Runtime.getRuntime().maxMemory()).isAtLeast(Limits.REFERENCE_HEAP_BYTES)
         val written = manifest.getJSONObject("ceilings").let { ceilings ->
             ceilings.keys().asSequence().associate { LimitKind.valueOf(it) to ceilings.getLong(it) }
         }
-        val production = Limits.ROTATE.run { listOf(inputBytes, encryptedInputBytes, objects, pages, revisionBytes) }
-            .associate { it.kind to it.ceiling }
+        val production = Limits.ROTATE.heapBound.associate { it.kind to it.ceiling }
         assertWithMessage("corpus de mesure fait pour d'autres plafonds : le régénérer").that(written)
             .isEqualTo(production)
     }
@@ -71,4 +80,7 @@ internal object MeasureCorpus {
     }
 
     private const val BLOCK_BYTES = 1 shl 20
+
+    /** La clé d'un fichier combiné, dans le manifeste : les plafonds qu'il atteint ensemble. */
+    private const val COMBINES = "combines"
 }

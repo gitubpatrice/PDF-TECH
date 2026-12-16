@@ -31,7 +31,7 @@ internal class MemoryProbe {
     /**
      * Oublie le document, à la fin d'une étape : `close` ne rend pas les pages de la mémoire principale
      * (`inMemoryStoragePages`, bytecode de PdfBox-Android 2.0.27), et une `ScratchFile` gardée ici les ferait porter à
-     * l'étape suivante, jusqu'à 32 Mio que `:pdf` n'a pas.
+     * l'étape suivante, jusqu'à toute la mémoire principale, que `:pdf` n'a pas.
      */
     fun forget() {
         scratch = null

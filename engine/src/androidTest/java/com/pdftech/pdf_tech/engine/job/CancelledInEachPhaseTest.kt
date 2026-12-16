@@ -1,7 +1,6 @@
 package com.pdftech.pdf_tech.engine.job
 
 import android.os.ParcelFileDescriptor
-import android.os.storage.StorageManager
 import android.system.ErrnoException
 import android.system.Os
 import androidx.test.platform.app.InstrumentationRegistry
@@ -23,7 +22,7 @@ import com.pdftech.pdf_tech.engine.service.FrontierHarness
 import com.pdftech.pdf_tech.engine.service.PivoterOracle
 import com.pdftech.pdf_tech.engine.service.ProofExport
 import com.pdftech.pdf_tech.engine.service.Tools
-import com.pdftech.pdf_tech.engine.write.AndroidDiskSpace
+import com.pdftech.pdf_tech.engine.write.DiskSpace
 import com.pdftech.pdf_tech.engine.write.Workspace
 import com.pdftech.pdf_tech.engine.write.Workspaces
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
@@ -61,7 +60,7 @@ class CancelledInEachPhaseTest {
      */
     private val workspaces = Workspaces(
         Workspaces.rootIn(context),
-        AndroidDiskSpace(context.getSystemService(StorageManager::class.java)),
+        DiskSpace.of(context),
         mainMemoryBytes = 0,
     )
     private val created = mutableListOf<File>()
@@ -95,7 +94,7 @@ class CancelledInEachPhaseTest {
         val case = PivoterOracle.families(CorpusPart.VERSIONED).getValue(SMALL)
         val input = Corpus.file(case.input)
         val ref = newWorkspace()
-        val routed = Tools.route(case.request(ref))
+        val routed = Tools.ofThisProcess().route(case.request(ref))
         val work = DocumentWork(routed.request, routed.modification, routed.tool, TestLimits.tightened(objects = 1))
 
         val outcome = TaskScope(workspaces.resolve(ref), input, cancelAt = null).use { scope ->
@@ -178,7 +177,7 @@ class CancelledInEachPhaseTest {
             val plan = if (stage == Stage.RUN) planned(subject, ref) else null
             val before = AppFiles.beside(context, directory)
             return TaskScope(workspaces.resolve(ref), subject.input, cancelAt).use { scope ->
-                val outcome = outcomeOf(DocumentTask(Tools.route(subject.request(ref)), scope), stage, plan)
+                val outcome = outcomeOf(DocumentTask(Tools.ofThisProcess().route(subject.request(ref)), scope), stage, plan)
                 Attempt(scope, outcome, directory, before).judge()
             }
         } finally {
@@ -199,7 +198,7 @@ class CancelledInEachPhaseTest {
     /** Le plan de [subject] dans l'espace [ref], fait sans annulation. */
     private fun planned(subject: Subject, ref: WorkspaceRef): JudgedPlan =
         TaskScope(workspaces.resolve(ref), subject.input, cancelAt = null).use { scope ->
-            val outcome = DocumentTask(Tools.route(subject.request(ref)), scope).check()
+            val outcome = DocumentTask(Tools.ofThisProcess().route(subject.request(ref)), scope).check()
             checkNotNull((outcome as? Outcome.Done)?.value) { "${subject.name} : plan $outcome" }
         }
 

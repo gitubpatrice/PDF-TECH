@@ -1,7 +1,6 @@
 package com.pdftech.pdf_tech.engine.job
 
 import android.os.ParcelFileDescriptor
-import android.os.storage.StorageManager
 import android.system.ErrnoException
 import android.system.Os
 import androidx.test.platform.app.InstrumentationRegistry
@@ -13,7 +12,6 @@ import com.pdftech.pdf_tech.engine.document.HandWrittenPdf
 import com.pdftech.pdf_tech.engine.document.Limits
 import com.pdftech.pdf_tech.engine.document.TestLimits
 import com.pdftech.pdf_tech.engine.document.ToolLimits
-import com.pdftech.pdf_tech.engine.write.AndroidDiskSpace
 import com.pdftech.pdf_tech.engine.write.Ballast
 import com.pdftech.pdf_tech.engine.write.DiskSpace
 import com.pdftech.pdf_tech.engine.write.Workspace
@@ -72,7 +70,7 @@ class InputCopyTest {
     @Test
     fun aFileOverItsCeilingIsRefusedBeforeItIsCopied() {
         document.writeBytes(Random(SEED).nextBytes(SMALL_BYTES))
-        val space = CountingSpace(androidSpace())
+        val space = CountingSpace(productionSpace())
         val workspace = workspace(space)
 
         val copying = copyOf(document, workspace, TestLimits.tightened(inputBytes = SMALL_BYTES - 1L))
@@ -86,7 +84,7 @@ class InputCopyTest {
     @Test
     fun aFileAtItsCeilingIsCopied() {
         document.writeBytes(Random(SEED).nextBytes(SMALL_BYTES))
-        val space = CountingSpace(androidSpace())
+        val space = CountingSpace(productionSpace())
 
         assertThat(copyOf(document, workspace(space), TestLimits.tightened(inputBytes = SMALL_BYTES.toLong())))
             .isInstanceOf(Copying.Copied::class.java)
@@ -161,14 +159,14 @@ class InputCopyTest {
         }
     }
 
-    private fun workspace(space: DiskSpace = androidSpace()): Workspace {
+    private fun workspace(space: DiskSpace = productionSpace()): Workspace {
         File(root, ref.name).mkdirs()
         return Workspaces(root, space).resolve(ref)
     }
 
-    private fun androidSpace() = AndroidDiskSpace(context.getSystemService(StorageManager::class.java))
+    private fun productionSpace() = DiskSpace.of(context)
 
-    /** La place d'Android, qui compte les réservations qu'on lui demande. */
+    /** La place de production, qui compte les réservations qu'on lui demande. */
     private class CountingSpace(private val space: DiskSpace) : DiskSpace by space {
         private val reserved = AtomicInteger()
         val reservations: Int get() = reserved.get()

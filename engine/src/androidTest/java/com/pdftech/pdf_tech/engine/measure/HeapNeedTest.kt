@@ -59,9 +59,13 @@ class HeapNeedTest {
     }
 
     @Test
-    fun theMarginOfTwoHoldsUpToHalfTheHeap() {
-        assertThat(Need.Measured(HEAP, HEAP / 2, HEAP / 2 + 4).holdsTheMargin).isTrue()
-        assertThat(Need.Measured(HEAP, HEAP / 2 - 4, HEAP / 2).holdsTheMargin).isFalse()
+    fun theMarginOfTwoHoldsUpToHalfTheHeapAndTheWholeHeapUpToIt() {
+        assertThat(Need.Measured(HEAP, HEAP / 2, HEAP / 2 + 4).holds(HeapNeed.MARGIN_OF_TWO)).isTrue()
+        assertThat(Need.Measured(HEAP, HEAP / 2 - 4, HEAP / 2).holds(HeapNeed.MARGIN_OF_TWO)).isFalse()
+        assertThat(Need.Measured(HEAP, HEAP / 2 - 4, HEAP / 2).holds(HeapNeed.WHOLE_HEAP)).isTrue()
+        assertThat(Need.Measured(HEAP, 0, 4).holds(HeapNeed.WHOLE_HEAP)).isTrue()
+        assertThat(Need.BeyondTheHeap.holds(HeapNeed.WHOLE_HEAP)).isFalse()
+        assertThat(Need.Disturbed(0, "refusé").holds(HeapNeed.WHOLE_HEAP)).isFalse()
     }
 
     @Test

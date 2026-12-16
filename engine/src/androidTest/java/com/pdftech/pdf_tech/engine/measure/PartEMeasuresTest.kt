@@ -50,8 +50,9 @@ class PartEMeasuresTest {
 
     /**
      * Le besoin en tas de chaque document qui va jusqu'à l'écriture (E3.3) : un cas par fichier, du corpus de mesure et
-     * du corpus réel, cherché par le lest ([HeapNeed]). Chaque essai passe ou manque de mémoire, rien d'autre, et chaque
-     * besoin tient dans la moitié du tas (D-057, point 10). Le résumé s'exporte avec les fiches (`besoins.json`).
+     * du corpus réel, cherché par le lest ([HeapNeed]). Chaque essai passe ou manque de mémoire, rien d'autre. Chaque
+     * besoin tient dans la moitié du tas (D-057, point 10) : la marge vaut pour chaque plafond seul, et un document au
+     * plafond de deux à la fois tient dans le tas entier (E3.5). Le résumé s'exporte avec les fiches (`besoins.json`).
      */
     @Test
     fun eachDocumentThatWritesNeedsAtMostHalfTheHeap() {
@@ -78,8 +79,8 @@ class PartEMeasuresTest {
         val disturbed = needs.filterValues { it is HeapNeed.Need.Disturbed }.map { (case, need) -> "${case.id} : $need" }
         assertWithMessage("essais troublés : ni l'issue de l'oracle ni un manque de mémoire, ou un lest non tenu")
             .that(disturbed).isEmpty()
-        val short = needs.filterValues { !it.holdsTheMargin }.map { (case, need) -> "${case.id} : $need" }
-        assertWithMessage("besoin au-delà de la moitié du tas ($heapMiB Mio)").that(short).isEmpty()
+        val short = needs.filterNot { (case, need) -> need.holds(marginOf(case)) }.map { (case, need) -> "${case.id} : $need" }
+        assertWithMessage("besoin au-delà de sa part du tas ($heapMiB Mio)").that(short).isEmpty()
     }
 
     /**
@@ -145,6 +146,9 @@ class PartEMeasuresTest {
         Measures.measure(MeasureRequest(case, Corpus.file(case.input), fiche, conditions))
 
     private fun outcomes(fiche: JSONObject) = Fiche.outcomes(fiche).joinToString(" puis ")
+
+    private fun marginOf(case: OracleCase) =
+        if (MeasureCorpus.combines(case.input)) HeapNeed.WHOLE_HEAP else HeapNeed.MARGIN_OF_TWO
 
     private companion object {
         const val MEASURES = "mesures"

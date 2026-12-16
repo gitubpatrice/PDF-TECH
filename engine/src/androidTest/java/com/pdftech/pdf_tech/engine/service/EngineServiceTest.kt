@@ -10,6 +10,7 @@ import com.pdftech.pdf_tech.engine.contract.Refusal
 import com.pdftech.pdf_tech.engine.contract.RotatePages
 import com.pdftech.pdf_tech.engine.contract.Rotation
 import com.pdftech.pdf_tech.engine.document.Corpus
+import com.pdftech.pdf_tech.engine.document.Limits
 import com.pdftech.pdf_tech.engine.document.heapBomb
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.pdmodel.PDDocument
@@ -72,7 +73,10 @@ internal class EngineServiceTest : FrontierHarness(EngineService::class.java) {
         val workspace = newWorkspace()
         val bomb = File.createTempFile(HEAP_BOMB, ".pdf", context.cacheDir)
         try {
-            heapBomb(HEAP_BOMB_MIB).write(bomb)
+            heapBomb(HEAP_BOMB_MIB, HEAP_BOMB_PADDING_MIB).write(bomb)
+            // Le flux décodé et le bourrage tiennent sous le plafond de la mémoire de travail : rien ne la refuse avant.
+            assertThat(Limits.ROTATE.working.of(bomb.length(), filed = 0).ceiling)
+                .isAtLeast((HEAP_BOMB_MIB + HEAP_BOMB_PADDING_MIB + HEAP_BOMB_SLACK_MIB) * MIB)
 
             val planned = plan(RotatePages(InputRef(0), workspace, Rotation.QUARTER), opener(bomb), jobs, HEAP_BOMB_MILLIS)
 
@@ -105,10 +109,20 @@ internal class EngineServiceTest : FrontierHarness(EngineService::class.java) {
 
         /**
          * 56 Mio de `[]` : environ 850 Mio de tas dans PdfBox, bien plus que le plus grand tas d'une appli de nos
-         * appareils (512 Mio, l'émulateur API 26, sans limite de croissance ; 256 sur le S9, 192 sur l'API 34). Décodés,
-         * ils restent sous la base du plafond de la mémoire de travail, 64 Mio : la bombe n'est pas refusée avant.
+         * appareils (512 Mio, l'émulateur API 26, sans limite de croissance ; 256 sur le S9, 192 sur l'API 34).
          */
         const val HEAP_BOMB_MIB = 56
+
+        /**
+         * Le bourrage qui grossit le fichier de la bombe (E3.5) : la mémoire de travail de production, 4 octets par
+         * octet plus 32 Mio, lui donne alors 80 Mio, pour 68 Mio de flux décodé et de bourrage.
+         */
+        const val HEAP_BOMB_PADDING_MIB = 12
+
+        /** Ce que le plafond garde en plus de la bombe : les pages par flux, et ce qu'en lit PdfBox à côté. */
+        const val HEAP_BOMB_SLACK_MIB = 4
+
+        const val MIB = 1L shl 20
 
         /**
          * Le délai du plan de la bombe, qui suit ce que PdfBox analyse et non la taille du fichier. Sous Android 8, ART

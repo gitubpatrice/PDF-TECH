@@ -43,12 +43,13 @@ internal class Workspace(
      * La mémoire de travail de PdfBox pour un document ouvert maintenant, au plus son plafond relatif [ceiling] (D-060,
      * décision 4), et qui déborde dans `scratch/` d'au plus la place allouable à cet instant (D-059) : à prendre la
      * copie faite, juste avant l'ouverture. Le débordement ne prend alors jamais plus que ce qu'Android permet, et la
-     * place mesurée document ouvert ([missingBytes]) reste juste. Elle retient lequel des deux borne.
+     * place mesurée document ouvert ([missingBytes]) reste juste. Elle retient lequel des deux borne. Elle veut du
+     * disque tout son plafond : s'il y est sûrement, le plafond borne, sans le compte d'Android ([QuickDiskSpace]).
      *
      * @throws IOException le disque ne se lit pas.
      */
     fun memory(ceiling: Limit): PdfMemory =
-        PdfMemory(scratch, space.allocatableBytes(directory), ceiling, mainMemoryBytes)
+        PdfMemory(scratch, space.allocatableBytes(directory, wanted = ceiling.ceiling), ceiling, mainMemoryBytes)
 
     /**
      * Vide `scratch/` : la fin d'une étape. Un lien y est effacé, jamais ce qu'il désigne. Ce qui ne s'efface pas,
@@ -64,7 +65,7 @@ internal class Workspace(
      *
      * @throws IOException le disque ne se lit pas.
      */
-    fun missingBytes(bytes: Long): Long = (bytes - space.allocatableBytes(directory)).coerceAtLeast(0)
+    fun missingBytes(bytes: Long): Long = (bytes - space.allocatableBytes(directory, wanted = bytes)).coerceAtLeast(0)
 
     /**
      * Rend libres [bytes] octets pour une écriture à venir dans l'espace ([DiskSpace.free]) : ce qui manque, zéro si

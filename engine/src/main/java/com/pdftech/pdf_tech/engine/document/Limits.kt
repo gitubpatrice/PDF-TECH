@@ -80,6 +80,9 @@ internal class ToolLimits(
     val pages = Limit(LimitKind.PAGES, pages)
     val revisionBytes = Limit(LimitKind.REVISION_BYTES, revisionBytes)
 
+    /** Les plafonds que porte le tas, ceux qu'abaisse [forHeap] : tous, sauf la mémoire de travail. */
+    val heapBound: List<Limit> get() = listOf(inputBytes, encryptedInputBytes, objects, pages, revisionBytes)
+
     init {
         require(encryptedInputBytes <= inputBytes) { "un chiffré plus grand que tout fichier" }
     }
@@ -130,25 +133,70 @@ internal class ToolLimits(
         val tooMany = pages.refusal(pageCount.toLong()) ?: return verdict
         return Verdict.Refused((verdict as? Verdict.Refused)?.reasons.orEmpty() + tooMany)
     }
+
+    /**
+     * Ces plafonds sur un tas de [heapBytes] octets (D-061, E3.5). Ils sont taillés pour le tas de référence
+     * ([Limits.REFERENCE_HEAP_BYTES]), où le document au plafond de chacun tient dans la moitié du tas (D-057, point 10).
+     * - À la référence et au-dessus, les mêmes : une politique, la même sur tout téléphone, et non une sûreté.
+     * - En dessous, chaque plafond que porte le tas (tous, sauf la mémoire de travail, que borne le disque) est
+     *   multiplié par (tas − R) / (référence − R), arrondi vers le bas, jamais sous 1. Le besoin d'un document croît en
+     *   ligne droite avec son plafond, depuis un terme fixe ; R, [Limits.HEAP_RESERVE_BYTES], est choisi pour que chaque
+     *   besoin abaissé tienne dans la moitié du tas abaissé.
+     */
+    fun forHeap(heapBytes: Long): ToolLimits {
+        if (heapBytes >= Limits.REFERENCE_HEAP_BYTES) return this
+        val share = (heapBytes - Limits.HEAP_RESERVE_BYTES).coerceAtLeast(0)
+        val whole = Limits.REFERENCE_HEAP_BYTES - Limits.HEAP_RESERVE_BYTES
+
+        // ⌊plafond × share / whole⌋ sans dépasser un Long : share < whole.
+        fun Limit.scaled() = (ceiling / whole * share + ceiling % whole * share / whole).coerceAtLeast(1)
+        return ToolLimits(
+            inputBytes.scaled(),
+            encryptedInputBytes.scaled(),
+            objects.scaled(),
+            pages.scaled(),
+            revisionBytes.scaled(),
+            working,
+        )
+    }
 }
 
 /**
- * Les plafonds de production, un bloc par outil : les seules valeurs écrites, les tests en construisent de petits
- * (D-060, décision 3). Valeurs de départ, à fixer par mesure sur le S9 en partie E, avec une marge de deux sur le tas
- * de `:pdf` (D-057, point 10).
+ * Les plafonds de production, un bloc par outil, sur le tas de référence : les seules valeurs écrites, les tests en
+ * construisent de petits (D-060, décision 3). Chacun tient la marge de deux sur la moitié de ce tas (D-057, point 10),
+ * mesurée au lest sur le S9 et l'API 34 (D-061, E3.3 et E3.5) ; [ToolLimits.forHeap] les abaisse sur un tas plus petit.
+ * Chaque besoin cité est celui du document au plafond, le pire de ses formes ; `LimitsTest` éprouve contre eux la règle
+ * de [ToolLimits.forHeap].
  */
 internal object Limits {
-    val ROTATE = ToolLimits(
-        inputBytes = 200 * MIB,
-        // PdfBox lit chaque flux chiffré entier dans le tas pour le déchiffrer, et un flux peut faire tout le fichier.
-        encryptedInputBytes = 64 * MIB,
-        objects = 500_000,
-        pages = 10_000,
-        // `COSWriter` écrit la révision dans un `ByteArrayOutputStream`, puis la recopie : environ trois fois dans le tas.
-        revisionBytes = 32 * MIB,
-        // Jamais moins que la mémoire principale de PdfBox (`PdfMemory.MAIN_MEMORY_BYTES`) : un petit document la garde.
-        working = WorkingLimit(perInputByte = 32, baseBytes = 64 * MIB),
-    )
-
     private const val MIB = 1024L * 1024
+
+    /**
+     * Le tas de référence : la limite de croissance des téléphones dans la configuration d'Android
+     * (`dalvik.vm.heapgrowthlimit`, celle de l'émulateur API 34). Le S9 en a 256 Mio.
+     */
+    const val REFERENCE_HEAP_BYTES = 192 * MIB
+
+    /**
+     * La réserve de [ToolLimits.forHeap] (D-061, E3.5) : deux fois le plus grand terme fixe des droites mesurées, 12 Mio
+     * au chiffré. L'entrée et les pages ont un besoin presque tout fixe, qui ne monte pas au-delà de celui de leur
+     * plafond : il tient dans la moitié du plus petit tas qu'Android 8 laisse à une appli (32 Mo, CDD 8.0, § 3.7).
+     */
+    const val HEAP_RESERVE_BYTES = 24 * MIB
+
+    val ROTATE = ToolLimits(
+        // Besoin de 16 Mio, presque tout fixe : PdfBox lit les flux à la demande, et sa mémoire principale se remplit.
+        inputBytes = 200 * MIB,
+        // 12 Mio + 2 octets par octet, besoin de 76 Mio : PdfBox lit chaque flux chiffré entier dans le tas, deux fois.
+        encryptedInputBytes = 32 * MIB,
+        // 8 Mio + 0,54 Kio par objet, besoin de 88 Mio : le pire, des flux d'objets enregistrés par ajout.
+        objects = 150_000,
+        // Besoin de 12 Mio.
+        pages = 10_000,
+        // 4 Mio + 3,3 octets par octet, besoin de 84 Mio : `COSWriter` écrit la révision en mémoire, puis la recopie.
+        revisionBytes = 24 * MIB,
+        // Quatre fois la plus grande mémoire de travail mesurée par octet, nette du terme par flux (1,0, aux chiffrés) ;
+        // jamais moins que la mémoire principale de PdfBox (`PdfMemory.MAIN_MEMORY_BYTES`), qu'un petit document garde.
+        working = WorkingLimit(perInputByte = 4, baseBytes = 32 * MIB),
+    )
 }

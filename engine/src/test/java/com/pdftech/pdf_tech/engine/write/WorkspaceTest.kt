@@ -268,6 +268,21 @@ class WorkspaceTest {
         assertThat(belowMain.setting.maxMainMemoryBytes).isEqualTo(MAIN_MEMORY_BYTES - 1)
     }
 
+    /**
+     * Ce que l'espace veut du disque (D-061, E3.5) : pour la mémoire d'un document ouvert, tout son plafond ; pour une
+     * mesure, ce qu'elle mesure. Une place qui y est sûrement se dit alors sans le compte d'Android ([QuickDiskSpace]).
+     */
+    @Test
+    fun `the workspace tells the disk how much it wants`() {
+        directory.mkdirs()
+        val workspace = workspaces.resolve(ref)
+
+        workspace.memory(working(7_000))
+        workspace.missingBytes(1_500)
+
+        assertThat(disk.wanted).containsExactly(7_000L, 1_500L).inOrder()
+    }
+
     private fun working(bytes: Long) = Limit(LimitKind.WORKING_BYTES, bytes)
 
     @Test
@@ -333,8 +348,9 @@ class WorkspaceTest {
         var takenBeforeGrant = 0L
         var refusal: IOException? = null
         val granted = mutableListOf<String>()
+        val wanted = mutableListOf<Long>()
 
-        override fun allocatableBytes(directory: File): Long = allocatable
+        override fun allocatableBytes(directory: File, wanted: Long): Long = allocatable.also { this.wanted += wanted }
 
         override fun free(directory: File, bytes: Long) = grant("free", bytes, keeps = false)
 
