@@ -1683,6 +1683,33 @@ PIVOTER = [Sabotage(*entry) for entry in [
      "ChangeTrackerTest#each piece of a stream it reads is a checkpoint"),
 ]]
 
+# Le PdfRenderer d'Android 11 à 15 ne voit pas la révision d'une page compressée d'un fichier hybride (D-061, E4) :
+# l'oracle le dit ([HiddenRevisions], code des tests). Ses pages se voient partout ; sa version d'Android, sur l'une
+# ou l'autre famille d'appareils seulement : le banc se joue sur l'API 34, le reste a été vu sur l'API 26 et le S9.
+REVISION_SHOWN = "RotationOracleTest#aRotationAddedByARevisionTurnsOnScreenWhereverPdfRendererReadsTheRevision"
+PIVOTER += [Sabotage(*entry, sources=TEST_SOURCES) for entry in [
+    ("page compressée d'un hybride non cachée", "pages/HiddenRevisions.kt",
+     "page.cosObject in compressed",
+     "page.cosObject in emptySet<COSBase>()",
+     REVISION_SHOWN),
+    ("page compressée cachée sous une table en flux", "pages/HiddenRevisions.kt",
+     "            if (cos.isXRefStream) return emptySet()" + NL,
+     "",
+     REVISION_SHOWN),
+    ("entrées compressées d'un flux de références oubliées", "pages/HiddenRevisions.kt",
+     "                stored += number",
+     "                Unit",
+     REVISION_SHOWN),
+    ("défaut de PdfRenderer supposé nulle part", "pages/HiddenRevisions.kt",
+     "= Build.VERSION.SDK_INT in FIRST_AFFECTED..LAST_AFFECTED",
+     "= false",
+     REVISION_SHOWN),
+    ("défaut de PdfRenderer supposé partout", "pages/HiddenRevisions.kt",
+     "= Build.VERSION.SDK_INT in FIRST_AFFECTED..LAST_AFFECTED",
+     "= true",
+     REVISION_SHOWN, "API 26 et S9, le 2026-12-16"),
+]]
+
 PLAFONDS = [Sabotage(*entry) for entry in [
     # La taille de l'entrée, avant la copie, seule et avant la place (D-060, décision 3, phase 1).
     ("taille de l'entrée ignorée avant la copie", "job/InputCopy.kt",
@@ -2220,6 +2247,20 @@ MATRICE = [Sabotage(*entry) for entry in [
     ("Pivoter bloqué sur un long document", "pages/Rotate.kt",
      "        val pages = pagesOf(document, scope::checkpoint)",
      "        val pages = pagesOf(document, scope::checkpoint).also { if (it.size > 200) Thread.sleep(60_000) }",
+     MATRIX),
+]]
+# La page dont PdfRenderer ne voit pas la révision (D-061, E4) garde ses dimensions : p6/signe-hybride, tourné d'un
+# quart de tour, ne se voit tourner qu'hors d'Android 11 à 15. Le banc se joue sur l'API 34.
+MATRICE += [Sabotage(*entry, sources=TEST_SOURCES) for entry in [
+    ("révision cachée attendue tournée", "service/PivoterMatrixTest.kt",
+     "index in hidden -> page.also {",
+     "index in emptySet<Int>() -> page.also {",
+     MATRIX),
+    # La page 1 de p6/signe-hybride, compressée dans sa section hybride, la signature l'a redéfinie en clair : le
+    # PDFium d'Android 11 à 15 garde la première déclaration, PdfBox la dernière.
+    ("première déclaration compressée oubliée", "pages/HiddenRevisions.kt",
+     "cos.xrefTable.keys.filter { it.number in stored }",
+     "cos.xrefTable.filterValues { it < 0 }.keys",
      MATRIX),
 ]]
 

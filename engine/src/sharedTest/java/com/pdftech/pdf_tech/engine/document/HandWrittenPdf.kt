@@ -78,25 +78,28 @@ internal class HandWrittenPdf {
             offsets[streamNumber] = streamOffset
             pdf.write(xrefStream(streamNumber, offsets, trailer))
         }
+        val size = if (table.stream) streamNumber + 1 else streamNumber
         val start = when {
-            table.classic -> pdf.size().also {
-                val size = if (table.stream) streamNumber + 1 else streamNumber
-                val pointer = if (table.stream) "/XRefStm $streamOffset" else ""
-                pdf.write(classicTable(size, offsets, "$pointer $trailer"))
-            }
+            table.classic -> pdf.size().also { pdf.write(classicTable(size, offsets, trailer)) }
             table.stream -> streamOffset
             else -> null
         }
-        start?.let { pdf.write(ascii("startxref\n$it\n")) }
-        pdf.write(ascii("%%EOF\n"))
+        pdf.endSection(start)
+        if (table == Table.HYBRID) {
+            val second = pdf.size()
+            pdf.write(ascii("xref\n0 0\ntrailer\n<< /Size $size /Root 1 0 R /Prev $start /XRefStm $streamOffset $trailer >>\n"))
+            pdf.endSection(second)
+        }
         file.writeBytes(pdf.toByteArray())
         return file
     }
 
     /**
      * La table des références d'un fichier : aucune, en flux, classique, ou les deux (fichier hybride, ISO 32000-1,
-     * §7.5.8.4), où la table classique déclare les objets en clair et la table en flux, que son trailer désigne par
-     * `/XRefStm`, et qui déclare aussi les membres des flux d'objets.
+     * §7.5.8.4), écrit comme Word 365 : une table classique, qui déclare les objets en clair et dit libres les membres
+     * des flux d'objets, puis une seconde section, vide, dont le trailer désigne par `/XRefStm` la table en flux, qui
+     * les déclare tous. D'une seule section, les membres dits libres ou absents de sa table, le PDFium d'Android 16 et
+     * pypdfium2 n'ouvraient pas une page compressée, et qpdf lisait supprimés les membres dits libres (D-061, E4).
      */
     enum class Table(val stream: Boolean, val classic: Boolean) {
         NONE(stream = false, classic = false),
@@ -131,6 +134,12 @@ internal class HandWrittenPdf {
         }
         table.append("trailer\n<< /Size $size /Root 1 0 R $trailer >>\n")
         return ascii(table.toString())
+    }
+
+    /** La fin d'une section : la position de sa table, [start] (aucune : pas de `startxref`), puis `%%EOF`. */
+    private fun ByteArrayOutputStream.endSection(start: Int?) {
+        start?.let { write(ascii("startxref\n$it\n")) }
+        write(ascii("%%EOF\n"))
     }
 
     /** Une entrée de la table en flux, `/W [1 4 2]`, en gros-boutiste. */

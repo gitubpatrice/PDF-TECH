@@ -8,9 +8,12 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.google.common.truth.Truth.assertWithMessage
 import com.pdftech.pdf_tech.engine.contract.Rotation
 import com.pdftech.pdf_tech.engine.document.HandWrittenPdf
+import com.pdftech.pdf_tech.engine.document.HandWrittenPdf.Table
 import com.pdftech.pdf_tech.engine.document.PageTree
 import com.pdftech.pdf_tech.engine.job.RecordingScope
+import com.pdftech.pdf_tech.engine.write.IncrementalWriter
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
+import com.tom_roush.pdfbox.io.RandomAccessBufferedFileInputStream
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import org.junit.After
 import org.junit.Before
@@ -83,6 +86,48 @@ class RotationOracleTest {
             val output = turned(input, rotation, "racine-page-${rotation.degrees}.pdf")
 
             assertWithMessage("racine, tournée de ${rotation.degrees}").that(displayed(output)).isEqualTo(rotation.degrees)
+        }
+    }
+
+    /**
+     * Un quart de tour ajouté par une révision ([IncrementalWriter], le mode d'un document signé) s'affiche tourné,
+     * sauf là où PdfRenderer ne voit pas la révision d'une page compressée d'un fichier hybride ([HiddenRevisions],
+     * D-061, E4) : il l'affiche alors comme avant. La page est en clair ou dans un flux d'objets, sous une table en flux
+     * ou hybride : seule la page compressée d'un fichier hybride est dite cachée, et elle ne s'affiche comme avant que
+     * sur les versions d'Android qui ont le défaut.
+     */
+    @Test
+    fun aRotationAddedByARevisionTurnsOnScreenWhereverPdfRendererReadsTheRevision() {
+        for (table in listOf(Table.HYBRID, Table.STREAM)) {
+            for (compressed in listOf(false, true)) {
+                val name = "$table-${if (compressed) "compressee" else "en-clair"}"
+                val page = "<< /Type /Page $PARENT /MediaBox [0 0 200 300] /Contents 4 0 R >>"
+                val pdf = HandWrittenPdf()
+                    .put(1, "<< /Type /Catalog /Pages 2 0 R >>")
+                    .put(2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>")
+                    .put(4, "<< /Length ${MARK.length} >>\nstream\n$MARK\nendstream")
+                val input = (if (compressed) pdf.putStream(5, mapOf(3 to page)) else pdf.put(3, page))
+                    .write(File(folder, "$name.pdf"), table)
+                val hidden = HiddenRevisions.pagesOf(input)
+                assertWithMessage("$name : affichée").that(displayed(input)).isEqualTo(0)
+                assertWithMessage("$name : pages cachées").that(hidden)
+                    .isEqualTo(if (table == Table.HYBRID && compressed) setOf(0) else emptySet())
+
+                val expected = if (hidden.isNotEmpty() && HiddenRevisions.onThisDevice) 0 else Rotation.QUARTER.degrees
+                assertWithMessage("$name, révisée").that(displayed(revised(input, "$name-revision.pdf")))
+                    .isEqualTo(expected)
+            }
+        }
+    }
+
+    /** [input] tourné d'un quart de tour par Pivoter, puis enregistré sous [name] par une révision. */
+    private fun revised(input: File, name: String): File = File(folder, name).also { output ->
+        PDDocument.load(input).use { document ->
+            Rotate(Rotation.QUARTER).modify(document, RecordingScope())
+            val pages = document.pages.mapTo(HashSet()) { it.cosObject }
+            RandomAccessBufferedFileInputStream(input).use { source ->
+                output.outputStream().use { IncrementalWriter.write(document, source, pages, it) {} }
+            }
         }
     }
 

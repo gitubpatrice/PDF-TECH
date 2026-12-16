@@ -6,6 +6,8 @@ import com.google.common.truth.Truth.assertThat
 import com.pdftech.pdf_tech.engine.contract.Outcome
 import com.pdftech.pdf_tech.engine.contract.Rotation
 import com.pdftech.pdf_tech.engine.document.Corpus
+import com.pdftech.pdf_tech.engine.pages.HiddenRevisions
+import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import org.junit.Test
 import java.io.File
 import java.io.IOException
@@ -72,7 +74,7 @@ internal class PivoterMatrixTest : OracleCaseHarness() {
                     fiche.problems += "${after.sizes.size} pages rendues, ${fiche.case.pages} attendues"
                 }
                 if (fiche.case.pdfiumOpensInput) {
-                    turned(fiche, pagesOf(input), after.sizes)
+                    turned(fiche, pagesOf(input), after.sizes, hiddenPages(fiche.case, input))
                 } else {
                     fiche.notes += "entrée que PdfRenderer n'ouvre pas : dimensions non comparées"
                 }
@@ -80,8 +82,11 @@ internal class PivoterMatrixTest : OracleCaseHarness() {
         }
     }
 
-    /** Chaque page de [after] a les dimensions de celle de [before], tournées comme la demande le dit. */
-    private fun turned(fiche: CaseFiche, before: Rendering, after: List<Pair<Int, Int>>) {
+    /**
+     * Chaque page de [after] a les dimensions de celle de [before], tournées comme la demande le dit, sauf celles de
+     * [hidden], dont ce PdfRenderer ne voit pas la révision : elles gardent les leurs, et la fiche le dit.
+     */
+    private fun turned(fiche: CaseFiche, before: Rendering, after: List<Pair<Int, Int>>, hidden: Set<Int>) {
         val quarter = fiche.case.rotation != Rotation.HALF
         when (before) {
             is Rendering.Refused -> fiche.problems += "PdfRenderer n'ouvre pas l'entrée : ${before.reason}"
@@ -90,11 +95,27 @@ internal class PivoterMatrixTest : OracleCaseHarness() {
             } else {
                 before.sizes.zip(after).forEachIndexed { index, (page, rotated) ->
                     val (width, height) = page
-                    val expected = if (quarter && width != height) height to width else page
+                    val expected = when {
+                        index in hidden -> page.also {
+                            fiche.notes += "page ${index + 1} : révision que PdfRenderer ne voit pas (D-061, E4)"
+                        }
+                        quarter && width != height -> height to width
+                        else -> page
+                    }
                     if (rotated != expected) fiche.problems += "page ${index + 1} : $rotated, attendu $expected"
                 }
             }
         }
+    }
+
+    /**
+     * Les pages de [input] dont ce PdfRenderer ne voit pas la révision ([HiddenRevisions], D-061, E4) : aucune hors
+     * d'Android 11 à 15, ni quand le cas n'ajoute pas de révision.
+     */
+    private fun hiddenPages(case: OracleCase, input: File): Set<Int> {
+        if (!HiddenRevisions.onThisDevice || case.expected.getString("mode") != PivoterOracle.INCREMENTAL) return emptySet()
+        PDFBoxResourceLoader.init(context)
+        return HiddenRevisions.pagesOf(input, case.password.orEmpty())
     }
 
     /** Largeur et hauteur de chaque page de [file], en points, ou ce que dit PdfRenderer en le refusant. */
