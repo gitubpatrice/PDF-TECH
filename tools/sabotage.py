@@ -2712,6 +2712,32 @@ SESSIONS = [Sabotage(*entry) for entry in [
      "RasterOpening.Lost -> NotOpened(JobEnd.Failed(Failure.EngineStopped))",
      "RasterOpening.Lost -> NotOpened(JobEnd.Refused(listOf(Refusal.Unreadable)))",
      "aSpoiledEngineServesNothingMoreAndClosesWithoutFalling", SOURCES, 27),
+    # B.2, relecture adverse : la page 0 introuvable, la perte dite, le fournisseur en erreur, la copie inachevée,
+    # l'ouverture qui attendait sa place pendant un refus.
+    ("première page introuvable qui lève", "raster/PageRaster.kt",
+     "catch (expected: IllegalStateException)",
+     "catch (expected: UnsupportedOperationException)",
+     "aDocumentWhoseFirstPageIsMissingIsUnreadable"),
+    ("chiffré qui perd PdfRenderer sans le dire", "service/ServedSession.kt",
+     "Refusal.PasswordRequired)), support.rules.raster.isSpoiled)",
+     "Refusal.PasswordRequired)))",
+     "anEncryptedFileAsksForItsPasswordAndTheOpenSessionsRenderOn", SOURCES, 27),
+    ("perte de PdfRenderer que le client n'apprend pas", "service/ServedSession.kt",
+     "JobResult(end, notOpened.spoilsRenderer)",
+     "JobResult(end)",
+     "aFileThatIsNotAPdfIsUnreadableAndTheOpenSessionsRenderOn", SOURCES, 27),
+    ("fournisseur en erreur pris pour une erreur interne", "service/SessionInput.kt",
+     "catch (expected: InputReadException)",
+     "catch (expected: UnsupportedOperationException)",
+     "aPipeClosedWithAnErrorMakesTheInputUnavailable"),
+    ("copie inachevée d'un tube laissée dans input/", "job/InputCopy.kt",
+     "                file.close()" + NL + "                part.delete()",
+     "                file.close()" + NL + "                part.exists()",
+     "anOpeningCancelledWhileCopyingAPipeEndsAtOnce"),
+    ("ouverture qui attendait sa place pendant le refus", "raster/PageRaster.kt",
+     "        if (spoiled) return RasterOpening.Lost" + NL,
+     "",
+     "anOpeningQueuedBehindARefusalFindsTheRendererLost", SOURCES, 27),
     # B7 : la page comme PdfRenderer la dessine.
     ("fond transparent", "raster/PageRaster.kt",
      "            image.eraseColor(Color.WHITE)" + NL,
@@ -2912,8 +2938,9 @@ def main() -> int:
                 path.write_bytes(pristine.encode("utf-8"))
             print(f"{sabotage.name:42} {sabotage.test:62} {VERDICTS[passed]}", flush=True)
             failures += 0 if passed is False else 1
-        # Les témoins, sur la copie intacte : ceux de l'APK ordinaire, puis ceux de l'APK des mesures.
-        witnesses = sorted({sabotage.test for sabotage in sabotages})
+        # Les témoins, sur la copie intacte : ceux de l'APK ordinaire, puis ceux de l'APK des mesures. Un test dont
+        # aucun sabotage ne se montre sous cette API n'en est pas un : il s'y saute, comme le défaut qu'il garde.
+        witnesses = sorted({sabotage.test for sabotage in sabotages if shown_on(sabotage, bench.api)})
         for measured in (False, True):
             tests = [test for test in witnesses if (Test.of(test, suite_class).where == MEASURED) == measured]
             if tests and not bench.install(measured):

@@ -28,11 +28,13 @@ internal class SessionListener(private val link: EngineConnection) : ISessionLis
     }
 
     override fun notOpened(result: JobResult) {
+        // L'issue d'abord : l'arrêt qui suit finirait l'ouverture en `EngineStopped` ([engineStopped], sur un autre fil),
+        // et l'appli rejouerait un fichier refusé.
+        opening.complete(SessionOpening.NotOpened(result.end))
         // À la réception, comme pour une tâche : le client arrête un `:pdf` épuisé, ou dont PdfRenderer est perdu, même
         // pour une ouverture qu'il a abandonnée (§3, B6).
         if (result.end.exhaustsEngine) link.stop(StopCause.Exhausted)
         if (result.spoilsRenderer) link.stop(StopCause.RendererSpoiled)
-        opening.complete(SessionOpening.NotOpened(result.end))
     }
 
     override fun released() {

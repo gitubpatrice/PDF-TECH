@@ -207,7 +207,7 @@ internal class ServedSession(
                     is RasterOpening.Opened -> {
                         document = opened.document
                         kept = true
-                        Ready(opened.document.pages, opened.document.pageSize(0))
+                        Ready(opened.document.pages, opened.firstPage)
                     }
                     RasterOpening.Encrypted ->
                         NotOpened(JobEnd.Refused(listOf(Refusal.PasswordRequired)), support.rules.raster.isSpoiled)

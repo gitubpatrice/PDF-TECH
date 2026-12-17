@@ -23,7 +23,7 @@ internal object ProbeRaster : RasterOpener {
     override val isSpoiled: Boolean get() = PdfRendererOpener.isSpoiled
 
     override fun open(file: ParcelFileDescriptor): RasterOpening = when (val opening = PdfRendererOpener.open(file)) {
-        is RasterOpening.Opened -> RasterOpening.Opened(Probed(opening.document))
+        is RasterOpening.Opened -> RasterOpening.Opened(Probed(opening.document), opening.firstPage)
         RasterOpening.Encrypted, RasterOpening.Unreadable, RasterOpening.Lost -> opening
     }
 

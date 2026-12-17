@@ -49,6 +49,7 @@ import com.pdftech.pdf_tech.engine.document.Corpus
 import com.pdftech.pdf_tech.engine.document.Limits
 import com.pdftech.pdf_tech.engine.raster.PdfRendererOpener
 import com.pdftech.pdf_tech.engine.write.DiskSpace
+import com.pdftech.pdf_tech.engine.write.Workspace
 import com.pdftech.pdf_tech.engine.write.Workspaces
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.cos.COSInteger
@@ -326,11 +327,57 @@ internal class SessionTest : FrontierHarness() {
      */
     @Test
     fun aPageTheDocumentCountsWithoutHavingItIsUnrenderable() {
-        val session = open(countingAPageItLacks())
+        val session = open(countingAPageItLacks(pages = 1))
 
         assertThat(session.pages).isEqualTo(2)
         assertThat(render(session, 1, FRAME)).isEqualTo(Rendering.PageUnrenderable)
         assertThat(render(session, 0, FRAME)).isInstanceOf(Rendering.Rendered::class.java)
+    }
+
+    /**
+     * Un document dont la première page manque est illisible (B6) : la session n'a pas de page à montrer. L'échec d'une
+     * page ne perd pas PdfRenderer, même sous Android 8 : la session ouverte rend toujours, après le ramasse-miettes et
+     * les finalisations de `:probe`, qui vit.
+     */
+    @Test
+    fun aDocumentWhoseFirstPageIsMissingIsUnreadable() {
+        val session = open()
+        val probePid = checkNotNull(pidOf(PROBE))
+
+        assertThat(openOutcome(countingAPageItLacks(pages = 0))).isEqualTo(Outcome.Refused(listOf(Refusal.Unreadable)))
+
+        assertRendersItsFirstPage(session, COLLECTING)
+        assertThat(pidOf(PROBE)).isEqualTo(probePid)
+    }
+
+    /**
+     * Sous Android 8, une ouverture qui attendait sa place pendant qu'une autre se faisait refuser trouve PdfRenderer
+     * perdu, et finit `Failed(EngineStopped)` sans l'appeler (B6) : la perte se lit sous le verrou de rendu. C commence
+     * avant le refus de B (un contrôle à son entrée ne le verrait pas) ; sa place est celle de A, que la libération de A
+     * rend après le refus de B, derrière lui dans la file équitable du verrou, que tient un rendu lent de A.
+     */
+    @Test
+    fun anOpeningQueuedBehindARefusalFindsTheRendererLost() {
+        assumeTrue(Build.VERSION.SDK_INT <= Build.VERSION_CODES.O_MR1)
+        spoilable(ComponentName(context, PatientProbeService::class.java)) { engine, source, _ ->
+            val a = HeldListener()
+            val b = HeldListener()
+            val c = HeldListener()
+            engine.openSession(SessionRequest(RAW_SESSION_ID, InputRef(0), null, newWorkspace()), source, a)
+            val remote = awaited(a.opened)
+            val slow = scope.async(Dispatchers.IO) { remote.render(0, SLOW).result }
+            Thread.sleep(IN_FLIGHT_MILLIS)
+            engine.openSession(SessionRequest(RAW_SESSION_ID + 1, NOT_A_PDF_INPUT, null, newWorkspace()), source, b)
+            Thread.sleep(IN_FLIGHT_MILLIS)
+            remote.close()
+            engine.openSession(SessionRequest(RAW_SESSION_ID + 2, InputRef(0), null, newWorkspace()), source, c)
+            assertThat(b.notOpened.isCompleted).isFalse()
+
+            assertThat(awaited(b.notOpened).spoilsRenderer).isTrue()
+            assertThat(awaited(c.notOpened).end).isEqualTo(JobEnd.Failed(Failure.EngineStopped))
+            assertThat(runBlocking { withTimeout(TIMEOUT_MILLIS) { slow.await() } })
+                .isInstanceOf(RenderResult.Rendered::class.java)
+        }
     }
 
     /** Un tube se copie dans l'espace de la session, et son document se rend comme le fichier (B5.1). */
@@ -342,7 +389,20 @@ internal class SessionTest : FrontierHarness() {
         assertRendersItsFirstPage(session)
     }
 
-    /** Un tube plus long que le plafond des sessions est refusé, et sa copie s'arrête au plafond (B5.1). */
+    /** Un tube que son fournisseur ferme en erreur rend l'entrée indisponible (B5.1), comme pour une tâche. */
+    @Test
+    fun aPipeClosedWithAnErrorMakesTheInputUnavailable() {
+        val failing = InputOpener { _, _ ->
+            val (read, write) = ParcelFileDescriptor.createReliablePipe()
+            feed(write, document.readBytes(), error = "fournisseur en panne")
+            InputOpening.Opened(read)
+        }
+
+        assertThat(openOutcome(failing))
+            .isEqualTo(Outcome.Failed(Failure.InputUnavailable(InputRef(0), InputProblem.READ_FAILED)))
+    }
+
+    /** Un tube plus long que le plafond des sessions est refusé (B5.1). */
     @Test
     fun aPipeLongerThanTheCeilingIsRefused() {
         val long = Corpus.file(LONG)
@@ -356,7 +416,8 @@ internal class SessionTest : FrontierHarness() {
 
     /**
      * Une ouverture annulée pendant la copie d'un tube que son fournisseur ne finit pas finit aussitôt (B5.1) : la copie
-     * lit l'annulation pendant qu'elle attend, le chien de garde n'arrête pas `:probe`, et la place se rend.
+     * lit l'annulation pendant qu'elle attend, le chien de garde n'arrête pas `:probe`, la copie inachevée s'efface, et
+     * la place se rend.
      */
     @Test
     fun anOpeningCancelledWhileCopyingAPipeEndsAtOnce() {
@@ -364,7 +425,8 @@ internal class SessionTest : FrontierHarness() {
         try {
             Os.write(write.fileDescriptor, document.readBytes(), 0, PIPE_START_BYTES)
             val unfinished = InputOpener { _, _ -> InputOpening.Opened(read) }
-            val opening = scope.launch { sessions.open(InputRef(0), null, newWorkspace(), unfinished) }
+            val workspace = newWorkspace()
+            val opening = scope.launch { sessions.open(InputRef(0), null, workspace, unfinished) }
             Thread.sleep(OPENED_MILLIS)
             val probePid = checkNotNull(pidOf(PROBE))
 
@@ -372,6 +434,7 @@ internal class SessionTest : FrontierHarness() {
             Thread.sleep(GRACE_MILLIS + MARGIN_MILLIS)
 
             assertThat(pidOf(PROBE)).isEqualTo(probePid)
+            assertThat(File(directoryOf(workspace), Workspace.INPUT).list().orEmpty()).isEmpty()
             repeat(2) { assertThat(openOutcome()).isInstanceOf(Outcome.Done::class.java) }
         } finally {
             write.close()
@@ -533,16 +596,16 @@ internal class SessionTest : FrontierHarness() {
     }
 
     /**
-     * Un PDF d'une page qui en annonce deux (`/Count 2`), dont le second enfant de l'arbre des pages n'est pas une page
-     * (un entier) : PDFium croit `/Count`, et ne trouve pas la seconde, sous Android 8 comme 14. Le second enfant
-     * compte : sans lui, le PDFium d'Android 8 rend la première page une seconde fois (mesuré le 2026-12-17).
+     * Un PDF de [pages] pages qui en annonce une de plus (`/Count`), dont le dernier enfant de l'arbre des pages n'est
+     * pas une page (un entier) : PDFium croit `/Count`, et ne trouve pas la dernière, sous Android 8 comme 14. Cet
+     * enfant compte : sans lui, le PDFium d'Android 8 rend la première page une seconde fois (mesuré le 2026-12-17).
      */
-    private fun countingAPageItLacks(): File = File(directoryOf(newWorkspace()), "compte-menteur.pdf").also { file ->
+    private fun countingAPageItLacks(pages: Int): File = File(directoryOf(newWorkspace()), "compte-menteur.pdf").also { file ->
         PDFBoxResourceLoader.init(context)
         PDDocument().use { pdf ->
-            pdf.addPage(PDPage())
+            repeat(pages) { pdf.addPage(PDPage()) }
             pdf.pages.cosObject.getCOSArray(COSName.KIDS).add(COSInteger.get(NOT_A_PAGE))
-            pdf.pages.cosObject.setInt(COSName.COUNT, 2)
+            pdf.pages.cosObject.setInt(COSName.COUNT, pages + 1)
             pdf.save(file)
         }
     }

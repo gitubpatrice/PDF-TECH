@@ -19,8 +19,8 @@ import java.io.IOException
  */
 internal fun interface RasterOpener {
     /**
-     * Ouvre [file]. Ouvert, le document en devient propriétaire, et le ferme avec lui ; refusé, ou s'il lève, [file]
-     * reste à l'appelant.
+     * Ouvre [file]. Ouvert, le document en devient propriétaire, et le ferme avec lui (perdu, à la fin du processus ;
+     * [isSpoiled]) ; refusé, ou s'il lève, [file] reste à l'appelant.
      */
     fun open(file: ParcelFileDescriptor): RasterOpening
 
@@ -34,12 +34,13 @@ internal fun interface RasterOpener {
 
 /** Ce que rend l'ouverture d'un document à rendre. */
 internal sealed interface RasterOpening {
-    class Opened(val document: RasterDocument) : RasterOpening
+    /** Ouvert, et sa première page avec : [firstPage] est sa taille. */
+    class Opened(val document: RasterDocument, val firstPage: PageSize) : RasterOpening
 
     /** Chiffré : PdfRenderer ne reçoit pas de mot de passe avant l'API 35, et ne connaît pas tous les procédés. */
     data object Encrypted : RasterOpening
 
-    /** Pas un PDF que PdfRenderer sache lire, ou un PDF sans page. */
+    /** Pas un PDF que PdfRenderer sache lire, un PDF sans page, ou dont la première ne s'ouvre pas. */
     data object Unreadable : RasterOpening
 
     /** L'ouvreur est perdu pour le processus ([RasterOpener.isSpoiled]) : le fichier n'y est pour rien. */
@@ -86,12 +87,10 @@ internal object PdfRendererOpener : RasterOpener {
     override fun open(file: ParcelFileDescriptor): RasterOpening {
         if (spoiled) return RasterOpening.Lost
         return try {
-            val renderer = PdfRenderer(file)
-            if (renderer.pageCount > 0) {
-                RasterOpening.Opened(PdfRendererDocument(renderer))
-            } else {
+            val document = PdfRendererDocument(PdfRenderer(file))
+            document.firstPage()?.let { firstPage -> RasterOpening.Opened(document, firstPage) } ?: run {
                 // Fermer le document ferme [file] : l'appelant ne le ferme qu'une fois de plus, sans effet.
-                renderer.close()
+                document.close()
                 RasterOpening.Unreadable
             }
         } catch (expected: SecurityException) {
@@ -113,6 +112,21 @@ private class PdfRendererDocument(private val renderer: PdfRenderer) : RasterDoc
     override val pages: Int = renderer.pageCount
 
     override fun pageSize(page: Int): PageSize = renderer.openPage(page).use(::sizeOf)
+
+    /**
+     * La taille de la première page ; nulle s'il n'en a pas, ou si elle ne s'ouvre pas : un arbre des pages qui la
+     * compte sans l'avoir (D-062, B6). L'échec d'une page n'écrit pas l'erreur que garde PDFium : rien n'est perdu.
+     */
+    fun firstPage(): PageSize? = if (pages == 0) {
+        null
+    } else {
+        try {
+            pageSize(0)
+        } catch (expected: IllegalStateException) {
+            // « cannot load page », sous Android 8 comme 14.
+            null
+        }
+    }
 
     override fun render(page: Int, frame: PageFrame): RasterImage? = renderer.openPage(page).use { opened ->
         val size = sizeOf(opened)
