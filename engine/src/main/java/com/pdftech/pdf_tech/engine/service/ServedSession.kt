@@ -4,6 +4,7 @@ import android.os.IBinder
 import android.os.Parcel
 import android.os.ParcelFileDescriptor
 import android.os.RemoteException
+import com.pdftech.pdf_tech.engine.client.Frontier
 import com.pdftech.pdf_tech.engine.client.IInputSource
 import com.pdftech.pdf_tech.engine.client.ISession
 import com.pdftech.pdf_tech.engine.client.ISessionListener
@@ -18,10 +19,12 @@ import com.pdftech.pdf_tech.engine.contract.Failure
 import com.pdftech.pdf_tech.engine.contract.PageFrame
 import com.pdftech.pdf_tech.engine.contract.PageSize
 import com.pdftech.pdf_tech.engine.contract.Refusal
+import com.pdftech.pdf_tech.engine.document.ToolLimits
 import com.pdftech.pdf_tech.engine.job.JobCancelledException
 import com.pdftech.pdf_tech.engine.raster.RasterDocument
 import com.pdftech.pdf_tech.engine.raster.RasterOpener
 import com.pdftech.pdf_tech.engine.raster.RasterOpening
+import com.pdftech.pdf_tech.engine.write.Workspace
 import com.pdftech.pdf_tech.engine.write.Workspaces
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -30,10 +33,18 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.withLock
 
 /**
- * Ce que le service donne à chacune de ses sessions : les espaces de travail de l'appli, l'ouvreur des documents à
- * rendre, et l'attente d'une place quand deux sessions sont ouvertes (D-062, B3).
+ * Les règles des sessions de la visionneuse, que le service reçoit (D-062, B) : l'ouvreur de leurs documents ; les
+ * plafonds d'une entrée que PdfRenderer ne sait pas lire telle quelle, et que la session copie (B5.1), dont seule la
+ * taille compte ici ; l'attente d'une place quand deux sessions sont ouvertes (B3).
  */
-internal class SessionSupport(val workspaces: Workspaces, val raster: RasterOpener, val placeWaitMillis: Long)
+internal class SessionRules(
+    val raster: RasterOpener,
+    val inputLimits: ToolLimits,
+    val placeWaitMillis: Long = Frontier.RENDER_MILLIS,
+)
+
+/** Ce que le service donne à chacune de ses sessions : les espaces de travail de l'appli, et ses règles. */
+internal class SessionSupport(val workspaces: Workspaces, val rules: SessionRules)
 
 /**
  * Une session de la visionneuse dans `:pdf` (D-062, B) : un document ouvert par PdfRenderer, dont l'appli rend les
@@ -128,9 +139,13 @@ internal class ServedSession(
         }
     }
 
-    /** Sous le verrou de rendu : une session fermée pendant que son rendu l'attendait ne rend plus rien (B8). */
+    /**
+     * Sous le verrou de rendu : une session fermée pendant que son rendu l'attendait ne rend plus rien (B8), ni une
+     * session d'un processus dont PdfRenderer est perdu, qui va s'arrêter (B6).
+     */
     private fun renderedNow(page: Int, frame: PageFrame): RenderResult {
-        val open = document?.takeIf { state.get() == State.OPEN } ?: return RenderResult.Ended
+        val open = document?.takeIf { state.get() == State.OPEN && !support.rules.raster.isSpoiled }
+            ?: return RenderResult.Ended
         val image = if (page in 0 until open.pages) open.render(page, frame) else null
         return image?.let { RenderResult.Rendered(it.image, it.page) } ?: RenderResult.PageUnrenderable
     }
@@ -148,44 +163,57 @@ internal class ServedSession(
         if (opening is Ready && !cancelled.get() && state.compareAndSet(State.OPENING, State.OPEN)) {
             if (!sent { listener.opened(binder, opening.pages, opening.firstPage) } || cancelled.get()) close()
         } else {
-            val end = (opening as? NotOpened)?.end ?: JobEnd.Cancelled
-            // Le client arrête `:pdf` à la réception ; s'il ne le fait pas, `:pdf` s'arrête lui-même (§3).
+            val notOpened = opening as? NotOpened ?: NotOpened(JobEnd.Cancelled)
+            val end = notOpened.end
+            // Le client arrête `:pdf` à la réception ; s'il ne le fait pas, `:pdf` s'arrête lui-même (§3, B6).
             if (end.exhaustsEngine && EngineRuntime.exhaust()) stopAfterGrace { true }
-            release { listener.notOpened(JobResult(end)) }
+            if (notOpened.spoilsRenderer) stopAfterGrace { true }
+            release { listener.notOpened(JobResult(end, notOpened.spoilsRenderer)) }
         }
     }
 
     private fun opening(): Opening {
+        // Épuisé, le processus va s'arrêter : rien n'y commence plus. Perdu (B6), de même, mais il se lit sous le verrou.
         if (EngineRuntime.isExhausted) return NotOpened(JobEnd.Failed(Failure.EngineStopped))
         // Résolu une fois (B4) : une seconde résolution viderait le `scratch/` de la session vivante.
-        support.workspaces.resolve(request.workspace)
-        place = EngineRuntime.sessions.take(support.placeWaitMillis, cancelled::get)
+        val workspace = support.workspaces.resolve(request.workspace)
+        place = EngineRuntime.sessions.take(support.rules.placeWaitMillis, cancelled::get)
         return when {
             cancelled.get() -> NotOpened(JobEnd.Cancelled)
             !place -> NotOpened(JobEnd.Refused(listOf(Refusal.TooManySessions)))
-            else -> rendered(inputs.openInput(request.input).also { input = it })
+            else -> rendered(workspace)
         }
     }
 
     /**
-     * PdfRenderer, ouvert sous le verrou de rendu sur une copie du descripteur de l'entrée (B5.3) : il ferme le sien, et
-     * PdfBox lira l'autre (B.4). Tant que la copie réécrite n'existe pas (B.5), un fichier qu'il refuse comme chiffré
-     * demande un mot de passe.
+     * Le document de l'entrée, ouvert par PdfRenderer (B5). L'entrée d'abord, telle qu'il la lit ([SessionInput]) : un
+     * tube copié dans `input/` de [workspace], sous le plafond de taille des sessions (B5.1). La session tient ce
+     * qu'elle lit ([input]) jusqu'à sa libération. Puis PdfRenderer, sous le verrou de rendu, sur une copie de son
+     * descripteur (B5.3) : il ferme le sien, et PdfBox lira l'autre (B.4). Tant que la copie réécrite n'existe pas
+     * (B.5), un fichier qu'il refuse comme chiffré demande un mot de passe.
      */
-    private fun rendered(file: ParcelFileDescriptor): Opening {
+    private fun rendered(workspace: Workspace): Opening {
+        val given = inputs.openInput(request.input).also { input = it }
+        val file = when (val readable = SessionInput.of(given, request.input, workspace, support.rules.inputLimits, cancelled::get)) {
+            is SessionInput.Readable -> readable.descriptor.also { input = it }
+            is SessionInput.Refused -> return NotOpened(JobEnd.Refused(readable.reasons))
+        }
         if (cancelled.get()) throw JobCancelledException()
         val copy = file.dup()
         var kept = false
         try {
             return EngineRuntime.renderLock.withLock {
-                when (val opened = support.raster.open(copy)) {
+                when (val opened = support.rules.raster.open(copy)) {
                     is RasterOpening.Opened -> {
                         document = opened.document
                         kept = true
                         Ready(opened.document.pages, opened.document.pageSize(0))
                     }
-                    RasterOpening.Encrypted -> NotOpened(JobEnd.Refused(listOf(Refusal.PasswordRequired)))
-                    RasterOpening.Unreadable -> NotOpened(JobEnd.Refused(listOf(Refusal.Unreadable)))
+                    RasterOpening.Encrypted ->
+                        NotOpened(JobEnd.Refused(listOf(Refusal.PasswordRequired)), support.rules.raster.isSpoiled)
+                    RasterOpening.Unreadable ->
+                        NotOpened(JobEnd.Refused(listOf(Refusal.Unreadable)), support.rules.raster.isSpoiled)
+                    RasterOpening.Lost -> NotOpened(JobEnd.Failed(Failure.EngineStopped))
                 }
             }
         } finally {
@@ -219,7 +247,8 @@ internal class ServedSession(
 
     private class Ready(val pages: Int, val firstPage: PageSize) : Opening
 
-    private class NotOpened(val end: JobEnd) : Opening
+    /** [end], et si le refus a perdu PdfRenderer pour le processus ([spoilsRenderer], B6). */
+    private class NotOpened(val end: JobEnd, val spoilsRenderer: Boolean = false) : Opening
 }
 
 /**

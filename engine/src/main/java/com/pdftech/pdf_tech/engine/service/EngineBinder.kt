@@ -12,8 +12,6 @@ import com.pdftech.pdf_tech.engine.client.JobRequest
 import com.pdftech.pdf_tech.engine.client.SessionRequest
 import com.pdftech.pdf_tech.engine.client.callerIsThisApp
 import com.pdftech.pdf_tech.engine.contract.Failure
-import com.pdftech.pdf_tech.engine.raster.PdfRendererOpener
-import com.pdftech.pdf_tech.engine.raster.RasterOpener
 import com.pdftech.pdf_tech.engine.write.Workspaces
 
 /**
@@ -30,21 +28,19 @@ import com.pdftech.pdf_tech.engine.write.Workspaces
  *
  * Les espaces de travail des demandes sont dans [workspaces] (R-17).
  *
- * Il ouvre aussi les sessions de la visionneuse (D-062, B) : leurs documents, par [raster] ; une ouverture qui ne
- * trouve pas de place attend au plus [placeWaitMillis] qu'une session fermée la rende (B3). Ses tâches et ses ouvertures
- * de session partagent la table des annulations : un identifiant vient du client, qui les tire d'une seule suite.
+ * Il ouvre aussi les sessions de la visionneuse (D-062, B), selon [sessionRules]. Ses tâches et ses ouvertures de
+ * session partagent la table des annulations : un identifiant vient du client, qui les tire d'une seule suite.
  */
 internal class EngineBinder(
     dispatcher: ToolDispatcher,
     private val workspaces: Workspaces,
+    sessionRules: SessionRules,
     private val graceMillis: Long = Frontier.GRACE_MILLIS,
     private val time: ServiceTime = SystemServiceTime,
-    raster: RasterOpener = PdfRendererOpener,
-    placeWaitMillis: Long = Frontier.RENDER_MILLIS,
 ) : IEngineService.Stub() {
     private val table = JobTable()
     private val lane = ToolLane(dispatcher, onExhausted = { stopAfterGrace { true } })
-    private val sessions = SessionSupport(workspaces, raster, placeWaitMillis)
+    private val sessions = SessionSupport(workspaces, sessionRules)
 
     override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean =
         callerIsThisApp() && super.onTransact(code, data, reply, flags)

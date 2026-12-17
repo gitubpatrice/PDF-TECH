@@ -83,7 +83,9 @@ dit rien : son sabotage est NON JOUÉ, son témoin ROUGE.
 
 Un sabotage qui ne se voit que jusqu'à une version d'Android (une garde contre un défaut que les suivantes
 corrigent, ou contre un défaut qu'elles introduisent, supposé partout) porte la plus haute API qui le montre
-(`max_api`) : sur un émulateur plus récent, le banc le nomme sans le jouer ; il se joue sur l'API 26.
+(`max_api`) : sur un émulateur plus récent, le banc le nomme sans le jouer ; il se joue sur l'API 26. Un sabotage
+qui ne change rien sous les versions anciennes (une garde qui les distingue, retirée) porte la plus basse API qui le
+montre (`min_api`), et se joue sur l'API 34.
 
 À relancer quand le code d'une suite ou ses tests changent, avant la PR. Il compile une fois par sabotage : une
 demi-heure environ pour la frontière.
@@ -209,11 +211,12 @@ class Sabotage(NamedTuple):
     test: str  # « Classe#méthode » qui doit échouer ; une méthode seule est de la classe de la suite
     sources: str = SOURCES  # le code du moteur, ou celui de ses tests instrumentés (TEST_SOURCES)
     max_api: int = 0  # un défaut d'Android que les versions suivantes corrigent : la plus haute API qui le montre
+    min_api: int = 0  # un sabotage sans effet sous les versions anciennes : la plus basse API qui le montre
 
 
 def shown_on(sabotage: Sabotage, api: int) -> bool:
     """Le défaut que garde [sabotage] existe sous l'API [api] : sinon, son test passe sans rien prouver."""
-    return sabotage.max_api == 0 or api <= sabotage.max_api
+    return (sabotage.max_api == 0 or api <= sabotage.max_api) and api >= sabotage.min_api
 
 
 FRONTIER = [Sabotage(*entry) for entry in [
@@ -2616,8 +2619,8 @@ SESSIONS = [Sabotage(*entry) for entry in [
      "        run {" + NL + "            document?.close()",
      "aSessionClosedDuringASlowRenderWaitsForItThenGivesItsPlace"),
     ("rendu reçu d'une session fermée", "service/ServedSession.kt",
-     "        val open = document?.takeIf { state.get() == State.OPEN } ?: return RenderResult.Ended",
-     "        val open = document ?: return RenderResult.Ended",
+     "document?.takeIf { state.get() == State.OPEN && !support",
+     "document?.takeIf { !support",
      "aRenderWaitingItsTurnWhenItsSessionClosesEndsWithoutAnImage"),
     # La seconde fermeture, reçue pendant que la libération attend le rendu en cours : elle la referait.
     ("fermeture reçue deux fois, libérée deux fois", "service/ServedSession.kt",
@@ -2650,6 +2653,65 @@ SESSIONS = [Sabotage(*entry) for entry in [
      "        val watch = link.whenStopped { end(SessionLoss.EngineStopped) }",
      "        val watch = link.whenStopped { }",
      "aStoppedEngineEndsItsSessions"),
+    # B.2, B5.1 : un tube copié dans l'espace de la session, sous son plafond, en lisant l'annulation.
+    ("tube donné tel quel à PdfRenderer", "service/SessionInput.kt",
+     "if (InputCopy.isRegularFile(given)) Readable(given)",
+     "if (given.fileDescriptor.valid()) Readable(given)",
+     "aPipeRendersAsItsFile"),
+    ("tube copié sans le plafond des sessions", "service/SessionInput.kt",
+     "workspace, limits, NO_METER",
+     "workspace, com.pdftech.pdf_tech.engine.document.Limits.ROTATE, NO_METER",
+     "aPipeLongerThanTheCeilingIsRefused"),
+    ("copie d'un tube sourde à l'annulation", "service/SessionInput.kt",
+     "NO_METER, checkpoint)",
+     "NO_METER) {}",
+     "anOpeningCancelledWhileCopyingAPipeEndsAtOnce"),
+    # B.2, B6 : les refus de PdfRenderer, nommés ; la page qu'il compte sans l'avoir.
+    ("chiffré pris pour illisible", "raster/PageRaster.kt",
+     "refused(RasterOpening.Encrypted)",
+     "refused(RasterOpening.Unreadable)",
+     "anEncryptedFileAsksForItsPasswordAndTheOpenSessionsRenderOn"),
+    ("illisible pris pour chiffré", "service/ServedSession.kt",
+     "NotOpened(JobEnd.Refused(listOf(Refusal.Unreadable)), support",
+     "NotOpened(JobEnd.Refused(listOf(Refusal.PasswordRequired)), support",
+     "aFileThatIsNotAPdfIsUnreadableAndTheOpenSessionsRenderOn"),
+    ("page irrendable qui lève chez l'appli", "service/ServedSession.kt",
+     "    } catch (expected: Exception) {" + NL + "        RenderResult.PageUnrenderable" + NL,
+     "",
+     "aPageTheDocumentCountsWithoutHavingItIsUnrenderable"),
+    # B.2, B6 : sous Android 8, un refus perd PdfRenderer pour `:pdf`, que le client arrête ; sinon, `:pdf` lui-même.
+    ("PdfRenderer d'Android 8 gardé après un refus", "raster/PageRaster.kt",
+     "        if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.O_MR1) spoiled = true" + NL,
+     "",
+     "aFileThatIsNotAPdfIsUnreadableAndTheOpenSessionsRenderOn", SOURCES, 27),
+    ("PdfRenderer perdu sous toutes les versions", "raster/PageRaster.kt",
+     "        if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.O_MR1) spoiled = true",
+     "        spoiled = true",
+     "anEncryptedFileAsksForItsPasswordAndTheOpenSessionsRenderOn", SOURCES, 0, 28),
+    ("processus perdu que le client n'arrête pas", "client/SessionListener.kt",
+     "        if (result.spoilsRenderer) link.stop(StopCause.RendererSpoiled)" + NL,
+     "",
+     "aFileThatIsNotAPdfIsUnreadableAndTheOpenSessionsRenderOn", SOURCES, 27),
+    ("processus perdu qui ne s'arrête pas de lui-même", "service/ServedSession.kt",
+     "            if (notOpened.spoilsRenderer) stopAfterGrace { true }" + NL,
+     "",
+     "aSpoiledEngineStopsItselfIfTheClientDoesNot", SOURCES, 27),
+    ("rendu par un PdfRenderer perdu", "service/ServedSession.kt",
+     " && !support.rules.raster.isSpoiled }",
+     " }",
+     "aSpoiledEngineServesNothingMoreAndClosesWithoutFalling", SOURCES, 27),
+    ("PdfRenderer perdu fermé", "raster/PageRaster.kt",
+     "        if (!PdfRendererOpener.isSpoiled) renderer.close()",
+     "        renderer.close()",
+     "aSpoiledEngineServesNothingMoreAndClosesWithoutFalling", SOURCES, 27),
+    ("ouverture dans un processus perdu", "raster/PageRaster.kt",
+     "        if (spoiled) return RasterOpening.Lost" + NL,
+     "",
+     "aSpoiledEngineServesNothingMoreAndClosesWithoutFalling", SOURCES, 27),
+    ("ouvreur perdu pris pour un fichier illisible", "service/ServedSession.kt",
+     "RasterOpening.Lost -> NotOpened(JobEnd.Failed(Failure.EngineStopped))",
+     "RasterOpening.Lost -> NotOpened(JobEnd.Refused(listOf(Refusal.Unreadable)))",
+     "aSpoiledEngineServesNothingMoreAndClosesWithoutFalling", SOURCES, 27),
     # B7 : la page comme PdfRenderer la dessine.
     ("fond transparent", "raster/PageRaster.kt",
      "            image.eraseColor(Color.WHITE)" + NL,
@@ -2839,8 +2901,9 @@ def main() -> int:
             path = copy / sabotage.sources / sabotage.file
             pristine = path.read_bytes().decode("utf-8")
             if not shown_on(sabotage, bench.api):
+                bound = f"{sabotage.max_api} au plus" if sabotage.max_api else f"{sabotage.min_api} au moins"
                 print(f"{sabotage.name:42} {sabotage.test:62} invisible sous l'API {bench.api} "
-                      f"(à jouer sous l'API {sabotage.max_api} au plus)", flush=True)
+                      f"(à jouer sous l'API {bound})", flush=True)
                 continue
             path.write_bytes(pristine.replace(sabotage.old, sabotage.new).encode("utf-8"))
             try:

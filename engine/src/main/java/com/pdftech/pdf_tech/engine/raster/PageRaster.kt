@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.pdf.PdfRenderer
+import android.os.Build
 import android.os.ParcelFileDescriptor
 import com.pdftech.pdf_tech.engine.contract.PageFit
 import com.pdftech.pdf_tech.engine.contract.PageFrame
@@ -22,6 +23,13 @@ internal fun interface RasterOpener {
      * reste à l'appelant.
      */
     fun open(file: ParcelFileDescriptor): RasterOpening
+
+    /**
+     * L'ouvreur est perdu pour le reste du processus (D-062, B6) : rien ne s'y ouvre plus ([RasterOpening.Lost]) ni ne
+     * s'y rend, ses documents se ferment sans lui, et seul un processus neuf le rend. L'appelant le lit sous le verrou de
+     * rendu.
+     */
+    val isSpoiled: Boolean get() = false
 }
 
 /** Ce que rend l'ouverture d'un document à rendre. */
@@ -33,6 +41,9 @@ internal sealed interface RasterOpening {
 
     /** Pas un PDF que PdfRenderer sache lire, ou un PDF sans page. */
     data object Unreadable : RasterOpening
+
+    /** L'ouvreur est perdu pour le processus ([RasterOpener.isSpoiled]) : le fichier n'y est pour rien. */
+    data object Lost : RasterOpening
 }
 
 /** Un document ouvert pour en rendre les pages ; ses appels se font sous le verrou de rendu ([RasterOpener]). */
@@ -58,22 +69,43 @@ internal class RasterImage(val image: Bitmap, val page: PageSize)
 /**
  * PdfRenderer, repris de `PdfSession` de Read Files Tech (3f474a8, `PdfService.kt:239-271`) par recopie relue (D-062,
  * B7). Il dessine sur une image TRANSPARENTE : le blanc d'une page ne s'y dessine pas, d'où le fond blanc d'abord.
+ *
+ * Sous Android 8.0 et 8.1 (API 26 et 27), un refus le perd pour le processus ([isSpoiled] ; D-062, B6), lu dans AOSP
+ * (`PdfUtils.cpp` 8.0 et 8.1, `fpdfview.cpp` de leur PDFium) et vu sous l'API 26 : PDFium garde sa dernière erreur dans
+ * une variable globale, qu'il n'écrit qu'en cas d'échec et ne remet jamais à zéro, et `PdfUtils` la relit après chaque
+ * appel. Après un refus, aucun document ne s'ouvre plus (`nativeGetPageCount` lève l'erreur gardée), et un document
+ * ouvert lève en se fermant, avant d'avoir baissé le compte d'initialisation de PDFium. Android 9 a retiré ces
+ * relectures.
  */
 internal object PdfRendererOpener : RasterOpener {
-    override fun open(file: ParcelFileDescriptor): RasterOpening = try {
-        val renderer = PdfRenderer(file)
-        if (renderer.pageCount > 0) {
-            RasterOpening.Opened(PdfRendererDocument(renderer))
-        } else {
-            // Fermer le document ferme [file] : l'appelant ne le ferme qu'une fois de plus, sans effet.
-            renderer.close()
-            RasterOpening.Unreadable
+    @Volatile
+    private var spoiled = false
+
+    override val isSpoiled: Boolean get() = spoiled
+
+    override fun open(file: ParcelFileDescriptor): RasterOpening {
+        if (spoiled) return RasterOpening.Lost
+        return try {
+            val renderer = PdfRenderer(file)
+            if (renderer.pageCount > 0) {
+                RasterOpening.Opened(PdfRendererDocument(renderer))
+            } else {
+                // Fermer le document ferme [file] : l'appelant ne le ferme qu'une fois de plus, sans effet.
+                renderer.close()
+                RasterOpening.Unreadable
+            }
+        } catch (expected: SecurityException) {
+            // Le mot de PdfRenderer pour « chiffré » : un mot de passe, ou un procédé que PDFium ne connaît pas (PubSec).
+            refused(RasterOpening.Encrypted)
+        } catch (expected: IOException) {
+            refused(RasterOpening.Unreadable)
         }
-    } catch (expected: SecurityException) {
-        // Le mot de PdfRenderer pour « chiffré » : un mot de passe, ou un procédé que PDFium ne connaît pas (PubSec).
-        RasterOpening.Encrypted
-    } catch (expected: IOException) {
-        RasterOpening.Unreadable
+    }
+
+    /** [refusal], le refus de PDFium, qui perd PdfRenderer pour le processus sous Android 8. */
+    private fun refused(refusal: RasterOpening): RasterOpening {
+        if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.O_MR1) spoiled = true
+        return refusal
     }
 }
 
@@ -87,7 +119,10 @@ private class PdfRendererDocument(private val renderer: PdfRenderer) : RasterDoc
         PageFit.render(size, frame)?.let { plan -> RasterImage(drawn(opened, plan), size) }
     }
 
-    override fun close() = renderer.close()
+    /** Perdu, PdfRenderer lèverait en se fermant l'erreur qu'il garde : il reste ouvert jusqu'à l'arrêt du processus. */
+    override fun close() {
+        if (!PdfRendererOpener.isSpoiled) renderer.close()
+    }
 
     /** [page] dessinée selon [plan], sur fond blanc. */
     private fun drawn(page: PdfRenderer.Page, plan: PageRender): Bitmap {

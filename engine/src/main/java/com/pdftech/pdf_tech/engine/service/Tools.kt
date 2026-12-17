@@ -5,6 +5,7 @@ import com.pdftech.pdf_tech.engine.contract.ToolRequest
 import com.pdftech.pdf_tech.engine.document.Limits
 import com.pdftech.pdf_tech.engine.document.Modification
 import com.pdftech.pdf_tech.engine.document.ModificationKind
+import com.pdftech.pdf_tech.engine.document.ToolLimits
 import com.pdftech.pdf_tech.engine.job.DocumentWork
 import com.pdftech.pdf_tech.engine.pages.Rotate
 
@@ -14,6 +15,12 @@ import com.pdftech.pdf_tech.engine.pages.Rotate
  */
 internal class Tools(heapBytes: Long) : ToolDispatcher {
     private val rotate = Limits.ROTATE.forHeap(heapBytes)
+
+    /**
+     * Les plafonds d'une session de la visionneuse au même tas, dont seule compte la taille d'une entrée copiée (D-062,
+     * B5.1) : ceux de Pivoter, jusqu'à ce que la partie C fixe les siens.
+     */
+    val sessionLimits: ToolLimits get() = rotate
 
     override fun route(request: ToolRequest<*>): DocumentWork = when (request) {
         is RotatePages -> DocumentWork(

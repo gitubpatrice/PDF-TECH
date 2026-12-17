@@ -11,4 +11,10 @@ internal sealed interface StopCause {
 
     /** Le tas de `:pdf` est épuisé : son état n'est plus sûr (§3 ; D-060, point 2). */
     data object Exhausted : StopCause
+
+    /**
+     * Sous Android 8, un refus a perdu PdfRenderer pour `:pdf` (D-062, B6) : seul un processus neuf rend des pages. Ni
+     * un plantage, ni la faute d'un document ouvert.
+     */
+    data object RendererSpoiled : StopCause
 }

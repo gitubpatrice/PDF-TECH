@@ -561,7 +561,8 @@ private fun descend(): Int = descend() + 1
  * demande, ce que les tests regardent, sans un document de plus de 32 Mio.
  *
  * Ses sessions rendent par [ProbeRaster], et une ouverture y attend une place au plus [PLACE_WAIT_MILLIS] : assez pour
- * qu'une session fermée pendant un rendu lent la rende, assez peu pour qu'un test voie vite un refus.
+ * qu'une session fermée pendant un rendu lent la rende, assez peu pour qu'un test voie vite un refus. Un tube y est
+ * copié jusqu'à [SESSION_INPUT_BYTES] : un document court du corpus passe, un long est refusé.
  */
 open class ProbeService(private val graceMillis: Long = GRACE_MILLIS) : Service() {
     private val binder by lazy {
@@ -571,9 +572,8 @@ open class ProbeService(private val graceMillis: Long = GRACE_MILLIS) : Service(
         EngineBinder(
             ProbeTools(root),
             Workspaces(root, space, mainMemoryBytes = 0),
+            SessionRules(ProbeRaster, SESSION_LIMITS, PLACE_WAIT_MILLIS),
             graceMillis,
-            raster = ProbeRaster,
-            placeWaitMillis = PLACE_WAIT_MILLIS,
         )
     }
 
@@ -588,7 +588,11 @@ open class ProbeService(private val graceMillis: Long = GRACE_MILLIS) : Service(
     internal companion object {
         const val GRACE_MILLIS = 1_000L
         const val PLACE_WAIT_MILLIS = 5_000L
+        const val SESSION_INPUT_BYTES = 64L * 1024
         val binders = AtomicInteger()
+
+        /** Les plafonds des sessions de la sonde : ceux de Pivoter, la taille d'une entrée resserrée. */
+        private val SESSION_LIMITS = tightened(inputBytes = SESSION_INPUT_BYTES, encryptedInputBytes = SESSION_INPUT_BYTES)
     }
 }
 

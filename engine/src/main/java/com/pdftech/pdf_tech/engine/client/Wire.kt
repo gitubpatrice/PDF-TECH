@@ -37,9 +37,12 @@ internal sealed interface JobStage : Parcelable {
     data class Run(val seen: PlanTerms, val fingerprint: InputFingerprint, val consented: Set<Consequence>) : JobStage
 }
 
-/** L'enveloppe de la fin d'une tâche (voir [JobRequest]). */
+/**
+ * L'enveloppe de la fin d'une tâche ou d'une ouverture de session (voir [JobRequest]). [spoilsRenderer] : cette fin a
+ * perdu PdfRenderer pour `:pdf` (D-062, B6), que le client arrête dès qu'il la reçoit, comme un tas épuisé.
+ */
 @Parcelize
-internal class JobResult(val end: JobEnd) : Parcelable
+internal class JobResult(val end: JobEnd, val spoilsRenderer: Boolean = false) : Parcelable
 
 /** La fin d'une tâche, telle que le service la dit ; le client en fait une [Outcome] typée ([toOutcome]). */
 internal sealed interface JobEnd : Parcelable {

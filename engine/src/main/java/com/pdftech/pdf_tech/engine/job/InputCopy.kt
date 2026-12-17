@@ -153,6 +153,27 @@ internal object InputCopy {
         }
     }
 
+    /**
+     * Vrai si [source] est un fichier ordinaire ; faux pour un tube ou une socket, qui ne se lisent qu'en séquence.
+     *
+     * @throws InputReadException [source] ne se lit pas.
+     */
+    fun isRegularFile(source: ParcelFileDescriptor): Boolean = try {
+        OsConstants.S_ISREG(Os.fstat(source.fileDescriptor).st_mode)
+    } catch (failed: ErrnoException) {
+        throw InputReadException(IOException(failed))
+    }
+
+    /**
+     * La copie de `input/` de [workspace], ouverte en lecture seule : celle d'une session de la visionneuse, que
+     * PdfRenderer lit (D-062, B5.1). Une session ne prend pas d'empreinte, et l'espace n'est qu'à l'appli : elle la
+     * rouvre par son chemin, ce qu'une étape ne fait jamais (D-057).
+     *
+     * @throws IOException la copie ne s'ouvre pas.
+     */
+    fun openForReading(workspace: Workspace): ParcelFileDescriptor =
+        ParcelFileDescriptor.open(File(workspace.inputDirectory(), NAME), ParcelFileDescriptor.MODE_READ_ONLY)
+
     /** [copy] ouvert en lecture s'il est un fichier ordinaire, pas un lien ; nul sinon, ou s'il vient de disparaître. */
     private fun openRegular(copy: File): RandomAccessFile? {
         if (!Files.isRegularFile(copy.toPath(), LinkOption.NOFOLLOW_LINKS)) return null
