@@ -13,6 +13,7 @@ import com.google.common.truth.Truth.assertThat
 import com.pdftech.pdf_tech.engine.client.ClientSession
 import com.pdftech.pdf_tech.engine.client.EngineConnection
 import com.pdftech.pdf_tech.engine.client.EngineProcess
+import com.pdftech.pdf_tech.engine.client.Frontier
 import com.pdftech.pdf_tech.engine.client.IEngineService
 import com.pdftech.pdf_tech.engine.client.ISession
 import com.pdftech.pdf_tech.engine.client.ISessionListener
@@ -21,6 +22,7 @@ import com.pdftech.pdf_tech.engine.client.InputOpening
 import com.pdftech.pdf_tech.engine.client.InputSource
 import com.pdftech.pdf_tech.engine.client.JobEnd
 import com.pdftech.pdf_tech.engine.client.JobResult
+import com.pdftech.pdf_tech.engine.client.RenderCalls
 import com.pdftech.pdf_tech.engine.client.RenderMark
 import com.pdftech.pdf_tech.engine.client.RenderReply
 import com.pdftech.pdf_tech.engine.client.RenderResult
@@ -205,28 +207,52 @@ internal class SessionTest : SessionHarness() {
      * dit la page impossible à rendre, sans lever chez l'appli.
      */
     @Test
-    fun anEmptyReplyIsAnUnrenderablePage() {
-        val empty = object : ISession.Stub() {
-            override fun render(page: Int, frame: PageFrame): RenderReply? = null
+    fun anEmptyReplyIsAnUnrenderablePage() = withLink { link ->
+        val session = clientSession(link, SessionListener(link)) {}
 
-            override fun close() = Unit
-        }
+        assertThat(render(session, 0, FRAME)).isEqualTo(Rendering.PageUnrenderable)
+    }
+
+    /**
+     * Une session cesse d'être un usager de `:pdf` avant que son état ne dise sa fin : qui voit la fin, puis lie un lien
+     * neuf, trouve l'ancien délié s'il en était le dernier usager. Sous Android 8 à 10, le lien neuf attendrait sinon
+     * jusqu'à `Frontier.START_MILLIS` (vu en CI, sous l'API 29, d'un test à l'autre).
+     */
+    @Test
+    fun aSessionLeavesTheEngineBeforeItsEndIsSeen() = withLink { link ->
+        val listener = SessionListener(link)
+        val seenAtRelease = mutableListOf<SessionState>()
+        lateinit var session: ClientSession
+        session = clientSession(link, listener) { seenAtRelease += session.state.value }
+
+        listener.released()
+
+        assertThat(session.state.value).isEqualTo(SessionState.Ended(null))
+        assertThat(seenAtRelease).containsExactly(SessionState.Analysing)
+    }
+
+    /** [test] sur un lien du service de la sonde, délié à la fin. */
+    private fun withLink(test: (EngineConnection) -> Unit) {
         val link = EngineConnection(context, service)
         try {
-            val session = ClientSession(
-                SessionOpening.Opened(empty, 1, PageSize(1f, 1f)),
-                link,
-                SessionListener(link),
-                RenderMark(directoryOf(newWorkspace())),
-                Dispatchers.IO,
-                use = {},
-            )
-
-            assertThat(render(session, 0, FRAME)).isEqualTo(Rendering.PageUnrenderable)
+            test(link)
         } finally {
             link.close()
         }
     }
+
+    /**
+     * Une session de l'appli servie par un binder qui ne rend rien (une réponse vide) ; [use] est l'usage de `:pdf`
+     * qu'elle rend à sa fin.
+     */
+    private fun clientSession(link: EngineConnection, listener: SessionListener, use: AutoCloseable) = ClientSession(
+        SessionOpening.Opened(EMPTY, 1, PageSize(1f, 1f)),
+        link,
+        listener,
+        RenderMark(directoryOf(newWorkspace())),
+        RenderCalls(Dispatchers.IO, scope, Frontier.RENDER_MILLIS),
+        use,
+    )
 
     /**
      * Un seul rendu en vol par session (B7) : un second, pendant le premier, est refusé sans attendre, et le premier
@@ -679,6 +705,16 @@ internal class SessionTest : SessionHarness() {
     }
 
     private companion object {
+        /**
+         * Le binder d'une session dont chaque rendu donne une réponse vide (l'image qui n'a pas pu s'écrire dans la
+         * réponse), et qui se ferme sans rien faire.
+         */
+        val EMPTY = object : ISession.Stub() {
+            override fun render(page: Int, frame: PageFrame): RenderReply? = null
+
+            override fun close() = Unit
+        }
+
         /**
          * Le milieu du haut d'une page A4 posée dans une colonne de 1 000 pixels : le texte du document y est (lignes 130
          * à 263, colonnes 107 à 856 ; relu par PDFium), et le haut de la page, sans décalage, serait une autre image.

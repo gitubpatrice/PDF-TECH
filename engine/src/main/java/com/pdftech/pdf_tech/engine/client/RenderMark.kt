@@ -39,10 +39,13 @@ internal class RenderMark(directory: File) {
 
     /**
      * La page que la mort de `:pdf`, arrêté pour [cause], impute à cette session : celle de sa marque, si personne n'a
-     * demandé l'arrêt ([cause] nulle) ; nulle sinon, ou sans marque entière. Un arrêt demandé a sa propre raison, que
-     * la marque d'un passage en cours ne change pas.
+     * demandé l'arrêt ([cause] nulle) ou si un rendu a passé son échéance ; nulle sinon, ou sans marque entière. Les
+     * autres arrêts ont leur raison ailleurs, que la marque d'un passage en cours ne change pas.
      */
-    fun blamedFor(cause: StopCause?): Int? = if (cause == null) read() else null
+    fun blamedFor(cause: StopCause?): Int? = when (cause) {
+        null, StopCause.RenderDeadline -> read()
+        StopCause.Watchdog, StopCause.Exhausted, StopCause.RendererSpoiled -> null
+    }
 
     private fun read(): Int? = try {
         file.readText().takeIf { it.endsWith(END) }?.removeSuffix(END)?.toIntOrNull()

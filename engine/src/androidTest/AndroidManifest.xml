@@ -32,6 +32,11 @@
             android:name="com.pdftech.pdf_tech.engine.service.SlowOpeningProbeService"
             android:exported="false"
             android:process=":probe" />
+        <!-- La sonde dont l'ouverture d'un document de plusieurs pages ne rend pas la main : un rendu l'attend. -->
+        <service
+            android:name="com.pdftech.pdf_tech.engine.service.StuckOpeningProbeService"
+            android:exported="false"
+            android:process=":probe" />
         <service
             android:name="com.pdftech.pdf_tech.engine.service.OrphanService"
             android:exported="false"

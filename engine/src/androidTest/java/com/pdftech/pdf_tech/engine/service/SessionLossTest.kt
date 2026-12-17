@@ -4,8 +4,10 @@ import android.app.ActivityManager.RunningAppProcessInfo
 import android.app.Service
 import android.content.ComponentName
 import android.os.Process
+import android.os.SystemClock
 import com.google.common.truth.Truth.assertThat
 import com.pdftech.pdf_tech.engine.client.EngineProcess
+import com.pdftech.pdf_tech.engine.client.RenderCalls
 import com.pdftech.pdf_tech.engine.client.RenderMark
 import com.pdftech.pdf_tech.engine.client.StopCause
 import com.pdftech.pdf_tech.engine.contract.Failure
@@ -19,15 +21,18 @@ import com.pdftech.pdf_tech.engine.contract.SessionLoss
 import com.pdftech.pdf_tech.engine.contract.SessionState
 import com.pdftech.pdf_tech.engine.contract.WorkspaceRef
 import com.pdftech.pdf_tech.engine.document.Corpus
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertThrows
 import org.junit.Test
 
 /**
  * Les morts de `:probe` pendant que des sessions sont ouvertes, et ce que chacune en perd (D-062, B.3). Une mort que
- * personne n'a demandée, pendant que PdfRenderer rendait une page, est imputée à la session de cette page, que sa
- * marque nomme (A3) : `PageStopped`. Toute autre mort ne coûte rien à une session : `EngineStopped`. Une ouverture
- * pendant laquelle PdfRenderer tue `:probe` est celle d'un document illisible.
+ * personne n'a demandée, ou l'échéance d'un rendu (B7), pendant que PdfRenderer rendait une page, est imputée à la
+ * session de cette page, que sa marque nomme (A3) : `PageStopped`. Toute autre mort ne coûte rien à une session :
+ * `EngineStopped`. Une ouverture pendant laquelle PdfRenderer tue ou bloque `:probe` est celle d'un document illisible.
  */
 internal class SessionLossTest : SessionHarness() {
     /** Un document de plusieurs pages : la marque d'une page autre que la première ne se confond pas avec l'ouverture. */
@@ -153,6 +158,116 @@ internal class SessionLossTest : SessionHarness() {
     }
 
     /**
+     * Un rendu qui ne rend pas la main (une page qui bloque PdfRenderer) : à son échéance, ni avant ni bien après, le
+     * client arrête `:probe` (B7). La mort est imputée à la session de cette page, que sa marque nomme, et pas à l'autre
+     * session ; une session neuve rend dans un `:probe` neuf.
+     */
+    @Test
+    fun aRenderThatDoesNotReturnIsStoppedAtItsDeadline() {
+        val stuck = open(pages, client = sessionsOf(process, DEADLINE_MILLIS))
+        val other = open()
+        val probePid = checkNotNull(pidOf(PROBE))
+
+        assertEndsAtTheDeadline { assertThat(render(stuck, PAGE, STUCK)).isEqualTo(Rendering.Ended) }
+
+        assertThat(ended(stuck)).isEqualTo(SessionState.Ended(SessionLoss.PageStopped(PAGE)))
+        assertThat(ended(other)).isEqualTo(SessionState.Ended(SessionLoss.EngineStopped))
+        assertRendersAsPdfRenderer(open())
+        assertThat(pidOf(PROBE)).isNotEqualTo(probePid)
+    }
+
+    /** Un rendu qui rend la main à temps lève son échéance : `:probe` vit, et la session rend encore, bien après. */
+    @Test
+    fun aRenderThatReturnsInTimeLeavesTheEngine() {
+        val session = open(client = sessionsOf(process, DEADLINE_MILLIS))
+        val probePid = checkNotNull(pidOf(PROBE))
+
+        assertRendersAsPdfRenderer(session)
+        Thread.sleep(DEADLINE_MILLIS + MARGIN_MILLIS)
+
+        assertThat(session.state.value).isNotInstanceOf(SessionState.Ended::class.java)
+        assertThat(pidOf(PROBE)).isEqualTo(probePid)
+        assertRendersAsPdfRenderer(session)
+    }
+
+    /**
+     * L'échéance d'un rendu survit à son appelant annulé (la page quittée) : l'appel ne s'interrompt pas, et sans elle
+     * un rendu bloqué figerait `:probe`. La session finit sur sa page.
+     */
+    @Test
+    fun aDeadlineOutlivesItsCancelledCaller() {
+        val workspace = newWorkspace()
+        val session = open(pages, workspace, sessionsOf(process, DEADLINE_MILLIS))
+
+        assertEndsAtTheDeadline {
+            val caller = scope.launch { session.render(PAGE, STUCK) }
+            assertMarked(markIn(workspace), PAGE)
+            caller.cancel()
+            assertThat(ended(session)).isEqualTo(SessionState.Ended(SessionLoss.PageStopped(PAGE)))
+        }
+    }
+
+    /**
+     * Un appel qui lève (ici, une erreur du client) lève aussi son échéance : `:probe` n'est pas arrêté pour un appel
+     * fini, quelle qu'en soit l'issue.
+     */
+    @Test
+    fun aCallThatThrowsLiftsItsDeadline() {
+        process.acquire().use {
+            val link = process.link()
+            checkNotNull(runBlocking { link.ready() })
+            val probePid = checkNotNull(pidOf(PROBE))
+            val calls = RenderCalls(Dispatchers.IO, scope, DEADLINE_MILLIS)
+
+            assertThrows(IllegalStateException::class.java) {
+                runBlocking { calls.call<Unit>(link, {}) { error("appel qui lève") } }
+            }
+            Thread.sleep(DEADLINE_MILLIS + MARGIN_MILLIS)
+
+            assertThat(link.stopped).isFalse()
+            assertThat(pidOf(PROBE)).isEqualTo(probePid)
+        }
+    }
+
+    /**
+     * L'échéance d'un rendu qui attend le verrou, derrière le passage bloqué d'une autre session, impute la mort à ce
+     * passage, que sa marque nomme (D-062, révision de B.3) : la session dont l'échéance expire la première n'est pas
+     * celle qui bloque.
+     */
+    @Test
+    fun aDeadlineWhileWaitingForTheLockBlamesThePassInPdfRenderer() {
+        val workspace = newWorkspace()
+        val stuck = open(pages, workspace, sessionsOf(process, PATIENT_MILLIS))
+        val waiting = open(client = sessionsOf(process, DEADLINE_MILLIS))
+        scope.launch { stuck.render(PAGE, STUCK) }
+        assertMarked(markIn(workspace), PAGE)
+
+        assertEndsAtTheDeadline { assertThat(render(waiting, 0, FRAME)).isEqualTo(Rendering.Ended) }
+
+        assertThat(ended(stuck)).isEqualTo(SessionState.Ended(SessionLoss.PageStopped(PAGE)))
+        assertThat(ended(waiting)).isEqualTo(SessionState.Ended(SessionLoss.EngineStopped))
+    }
+
+    /**
+     * L'échéance d'un rendu qui attend le verrou, derrière une ouverture bloquée dans PdfRenderer, impute la mort à
+     * l'ouverture, que sa marque nomme : le document est illisible, et l'appli ne le rouvre pas en boucle. La session
+     * dont l'échéance expire finit sans que la mort lui soit imputée.
+     */
+    @Test
+    fun aDeadlineWhileAnOpeningIsStuckMakesTheDocumentUnreadable() {
+        val stuckProcess = probeProcess(StuckOpeningProbeService::class.java)
+        val waiting = open(Corpus.file(ONE_PAGE), client = sessionsOf(stuckProcess, DEADLINE_MILLIS))
+        val workspace = newWorkspace()
+        val opening = scope.async { sessionsOf(stuckProcess).open(InputRef(0), null, workspace, opener(pages)) }
+        assertMarked(markIn(workspace), RenderMark.OPENING)
+
+        assertEndsAtTheDeadline { assertThat(render(waiting, 0, FRAME)).isEqualTo(Rendering.Ended) }
+
+        assertThat(awaited(opening)).isEqualTo(Outcome.Refused(listOf(Refusal.Unreadable)))
+        assertThat(ended(waiting)).isEqualTo(SessionState.Ended(SessionLoss.EngineStopped))
+    }
+
+    /**
      * Une session est un usager de `:probe` (D-062, A ; B.3) : une tâche lancée puis finie par le même client du
      * processus, qui se retire en partant, ne délie pas `:probe`. Il reste lié, hors du cache où le système l'arrête
      * quand il veut, et la session y rend toujours.
@@ -171,6 +286,18 @@ internal class SessionLossTest : SessionHarness() {
         assertThat(probe.pid).isEqualTo(probePid)
         assertThat(probe.importance).isLessThan(RunningAppProcessInfo.IMPORTANCE_CACHED)
         assertRendersAsPdfRenderer(session)
+    }
+
+    /**
+     * [block] dure au moins l'échéance courte des tests, et finit avant celle d'une session patiente : c'est l'échéance
+     * courte qui a arrêté `:probe`, ni plus tôt, ni une autre.
+     */
+    private fun assertEndsAtTheDeadline(block: () -> Unit) {
+        val start = SystemClock.elapsedRealtime()
+        block()
+        val elapsed = SystemClock.elapsedRealtime() - start
+        assertThat(elapsed).isAtLeast(DEADLINE_MILLIS)
+        assertThat(elapsed).isLessThan(PATIENT_MILLIS)
     }
 
     /** La marque des passages de la session de [workspace], que le client lit. */
@@ -206,5 +333,17 @@ internal class SessionLossTest : SessionHarness() {
 
         /** Le cadre que [ProbeRaster] rend en levant. */
         val FAILING = PageFrame(ProbeRaster.FAILING_WIDTH, maxPixels = ProbeRaster.FAILING_WIDTH * 1_000L)
+
+        /** Le cadre que [ProbeRaster] rend sans rendre la main. */
+        val STUCK = PageFrame(ProbeRaster.STUCK_WIDTH, maxPixels = ProbeRaster.STUCK_WIDTH * 1_000L)
+
+        /** L'échéance courte des tests : un rendu ordinaire de la sonde rend la main bien avant. */
+        const val DEADLINE_MILLIS = 2_000L
+
+        /** Une échéance qui n'expire pas pendant le test, quand celle d'une autre session expire. */
+        const val PATIENT_MILLIS = 3 * DEADLINE_MILLIS
+
+        /** Un document d'une page, que [StuckOpener] ouvre sans bloquer. */
+        const val ONE_PAGE = "limites/droits-usage-ur.pdf"
     }
 }

@@ -625,6 +625,15 @@ class SlowOpeningProbeService : ProbeService() {
 }
 
 /**
+ * La sonde dont l'ouverture d'un document de plusieurs pages ne rend pas la main, sous sa marque ([StuckOpener]) : le
+ * rendu d'une session d'une page y attend le verrou, jusqu'à son échéance (D-062, B.3). Même processus que
+ * [ProbeService].
+ */
+class StuckOpeningProbeService : ProbeService() {
+    override val raster: RasterOpener get() = StuckOpener
+}
+
+/**
  * Un second client, dans le processus `:orphan`, sur l'espace ([WORKSPACE]) et le document ([INPUT]) que le test a
  * préparés : lié, il fait le plan de la tâche que nomme son intention ([PROBE]), l'exécute, et laisse une marque dès
  * qu'elle tourne ; sans tâche nommée, il ouvre une session et laisse la marque une fois ouverte (D-062, B8). Le test le

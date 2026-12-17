@@ -8,7 +8,8 @@ import java.io.File
 
 /**
  * La marque des passages dans PdfRenderer (D-062, A3 ; B.3), sur la JVM : ce qu'elle dit pendant un passage, après, et
- * à une mort que le client a demandée ou non. Les tests de `SessionLossTest` l'éprouvent d'un processus à l'autre.
+ * à une mort que le client a demandée ou non, dont l'échéance d'un rendu. Les tests de `SessionLossTest` l'éprouvent
+ * d'un processus à l'autre.
  */
 class RenderMarkTest {
     @TempDir
@@ -33,9 +34,17 @@ class RenderMarkTest {
 
     @Test
     fun `a stop the client asked for blames no page`() {
-        val during = mark.around(PAGE) { mark.blamedFor(StopCause.Watchdog) }
+        val during = mark.around(PAGE) { ASKED.map(mark::blamedFor) }
 
-        assertThat(during).isNull()
+        assertThat(during).containsExactly(null, null, null)
+    }
+
+    @Test
+    fun `a render past its deadline blames the page of the mark`() {
+        val during = mark.around(PAGE) { mark.blamedFor(StopCause.RenderDeadline) }
+
+        assertThat(during).isEqualTo(PAGE)
+        assertThat(mark.blamedFor(StopCause.RenderDeadline)).isNull()
     }
 
     @Test
@@ -61,5 +70,8 @@ class RenderMarkTest {
     private companion object {
         const val PAGE = 7
         const val LONG_PAGE = 1234
+
+        /** Les arrêts demandés pour une raison qui n'est pas le passage en cours. */
+        val ASKED = listOf(StopCause.Watchdog, StopCause.Exhausted, StopCause.RendererSpoiled)
     }
 }

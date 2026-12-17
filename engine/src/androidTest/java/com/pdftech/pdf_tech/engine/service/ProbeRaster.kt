@@ -16,7 +16,9 @@ import com.pdftech.pdf_tech.engine.raster.RasterOpening
  * - [SLOW_WIDTH] pixels : il dort [SLOW_MILLIS], comme une page lourde ;
  * - [COLLECTING_WIDTH] : il fait passer le ramasse-miettes de `:probe`, puis attend les finalisations qu'il a laissées ;
  * - [DYING_WIDTH] : il arrête `:probe`, comme une page qui fait planter PdfRenderer ;
- * - [FAILING_WIDTH] : il lève, comme une page que PdfRenderer refuse.
+ * - [FAILING_WIDTH] : il lève, comme une page que PdfRenderer refuse ;
+ * - [STUCK_WIDTH] : il ne rend pas la main avant [STUCK_MILLIS], bien au-delà de toute échéance des tests, comme une
+ *   page qui bloque PdfRenderer.
  * Un test choisit ainsi ce que fait un rendu, comme la sonde des outils lit ce qu'elle fait dans l'espace de travail.
  */
 internal object ProbeRaster : RasterOpener {
@@ -25,6 +27,8 @@ internal object ProbeRaster : RasterOpener {
     const val COLLECTING_WIDTH = 322
     const val DYING_WIDTH = 323
     const val FAILING_WIDTH = 324
+    const val STUCK_WIDTH = 325
+    const val STUCK_MILLIS = 60_000L
 
     override val isSpoiled: Boolean get() = PdfRendererOpener.isSpoiled
 
@@ -40,6 +44,7 @@ internal object ProbeRaster : RasterOpener {
                 COLLECTING_WIDTH -> collect()
                 DYING_WIDTH -> die()
                 FAILING_WIDTH -> error("page refusée par la sonde")
+                STUCK_WIDTH -> Thread.sleep(STUCK_MILLIS)
             }
             return document.render(page, frame)
         }
@@ -72,6 +77,17 @@ internal object SlowOpener : RasterOpener by ProbeRaster {
     override fun open(file: ParcelFileDescriptor): RasterOpening {
         Thread.sleep(ProbeRaster.SLOW_MILLIS)
         return ProbeRaster.open(file)
+    }
+}
+
+/**
+ * L'ouvreur de [StuckOpeningProbeService] : celui de la sonde, qui, pour un document de plusieurs pages, ne rend pas la
+ * main avant [ProbeRaster.STUCK_MILLIS], sous la marque de l'ouverture, comme un PDF qui bloque PdfRenderer. Un
+ * document d'une page s'ouvre, et ses rendus attendent alors le verrou que l'ouverture bloquée tient.
+ */
+internal object StuckOpener : RasterOpener by ProbeRaster {
+    override fun open(file: ParcelFileDescriptor): RasterOpening = ProbeRaster.open(file).also { opening ->
+        if (opening is RasterOpening.Opened && opening.document.pages > 1) Thread.sleep(ProbeRaster.STUCK_MILLIS)
     }
 }
 

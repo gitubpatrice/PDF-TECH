@@ -13,8 +13,9 @@ import kotlinx.coroutines.withContext
 /**
  * Les sessions de la visionneuse, côté appli (D-062, B) : [open] ouvre un document dans `:pdf`, pour en rendre les
  * pages jusqu'à sa fermeture. L'ouverture est une tâche de `:pdf` : elle s'annule comme une tâche, sous le même chien
- * de garde ([abandon]) ; chaque session ouverte est ensuite un usager de [process] jusqu'à sa fin. Les espaces de travail
- * sont ceux de l'appli [context] : une mort de `:pdf` s'y lit (B.3).
+ * de garde ([abandon]) ; chaque session ouverte est ensuite un usager de [process] jusqu'à sa fin, et ses rendus ont
+ * [renderMillis] pour rendre la main ([RenderCalls]). Les espaces de travail sont ceux de l'appli [context] : une mort
+ * de `:pdf` s'y lit (B.3).
  */
 internal class EngineSessions(
     context: Context,
@@ -22,8 +23,10 @@ internal class EngineSessions(
     private val io: CoroutineDispatcher,
     private val scope: CoroutineScope,
     private val graceMillis: Long = Frontier.GRACE_MILLIS,
+    renderMillis: Long = Frontier.RENDER_MILLIS,
 ) {
     private val app = context.applicationContext
+    private val calls = RenderCalls(io, scope, renderMillis)
 
     /**
      * Ouvre [input], avec [password], dans [workspace], l'espace de travail que l'appli a créé pour cette seule session
@@ -56,7 +59,7 @@ internal class EngineSessions(
             }
             if (!started) listener.engineStopped { false }
             outcome = when (val opening = listener.opening.await()) {
-                is SessionOpening.Opened -> Outcome.Done(ClientSession(opening, link, listener, mark, io, use))
+                is SessionOpening.Opened -> Outcome.Done(ClientSession(opening, link, listener, mark, calls, use))
                 is SessionOpening.NotOpened -> opening.toOutcome()
             }
             return outcome

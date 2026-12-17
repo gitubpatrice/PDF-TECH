@@ -17,4 +17,11 @@ internal sealed interface StopCause {
      * un plantage, ni la faute d'un document ouvert.
      */
     data object RendererSpoiled : StopCause
+
+    /**
+     * Un rendu n'a pas rendu la main à son échéance (B7, [RenderCalls]) : un passage dans PdfRenderer qui ne finit pas,
+     * ou que le rendu attendait. Sous le verrou de rendu, un seul passage à la fois : sa marque le nomme ([RenderMark]),
+     * pas la session dont l'échéance expire (D-062, révision de B.3).
+     */
+    data object RenderDeadline : StopCause
 }
