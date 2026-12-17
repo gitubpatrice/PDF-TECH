@@ -29,7 +29,15 @@ import java.security.Security
  */
 class DocumentOpenerTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
-    private val scratch = File(context.cacheDir, "document-scratch")
+
+    /**
+     * Les fichiers que les tests changent ou remplissent, hors du cache : Android le vide quand le disque se remplit, ce
+     * que font les tests de la place ([Ballast]).
+     */
+    private val owned = File(context.noBackupFilesDir, "document-opener")
+
+    /** Les fichiers de travail de PdfBox, hors du cache comme les espaces de travail de l'appli. */
+    private val scratch = File(owned, "scratch")
 
     /** Tout en fichiers de travail : leur ménage se voit. */
     private val onDisk = PdfMemory(scratch, UNBOUNDED, TestLimits.NO_WORKING_CEILING, mainMemoryBytes = 0)
@@ -37,16 +45,11 @@ class DocumentOpenerTest {
     /** Des fichiers de travail existent à cet instant : une vérification de leur ménage n'est pas vide. */
     private val scratchInUse: Boolean get() = scratch.list()!!.isNotEmpty()
 
-    /** Les fichiers que les tests changent ou remplissent, hors du cache. */
-    private val owned = File(context.noBackupFilesDir, "document-opener")
-
     @Before
     fun setUp() {
         PDFBoxResourceLoader.init(context)
-        scratch.deleteRecursively()
-        scratch.mkdirs()
         owned.deleteRecursively()
-        owned.mkdirs()
+        scratch.mkdirs()
     }
 
     /** Le disque rendu, quoi qu'il soit arrivé au test. */
@@ -232,7 +235,7 @@ class DocumentOpenerTest {
     fun aFileShortenedBeforeItsFactsAreReadIsRefusedAsUnreadable() {
         // PdfBox 2.0 analyse tout le document d'un coup ; le contrôle de structure relit ensuite le fichier. Le
         // fichier est raccourci à la première lecture de ce contrôle : celle-ci échoue, et avec elle les faits.
-        val file = File(context.cacheDir, "raccourci.pdf").apply { writeBytes(Corpus.file("texte-latin.pdf").readBytes()) }
+        val file = File(owned, "raccourci.pdf").apply { writeBytes(Corpus.file("texte-latin.pdf").readBytes()) }
         val channel = RandomAccessFile(file, "r").channel
         var shortened = false
         var sawScratch = false
@@ -299,23 +302,32 @@ class DocumentOpenerTest {
      * Le disque se remplit pendant l'analyse, PdfBox débordant dans ses fichiers de travail : un disque plein
      * ([DiskFullException]), qui porte l'`errno` de l'écriture refusée, jamais un refus du document ; tout est fermé.
      * Sous un plafond du document qui borne avant la place aussi (D-060, décision 4) : le disque plein passe d'abord.
+     *
+     * Le document porte un flux de [LARGE_STREAM_BYTES], que PdfBox recopie dans ses fichiers de travail après le
+     * remplissage, une page de 4 Kio à chaque page lue ; et le lest reprend à chaque point de contrôle la place
+     * qu'Android rend ([Ballast.keepFull]). Un document qui n'y écrit qu'une page ou deux, comme ceux du corpus
+     * (`long-250p.pdf` : deux), finit son analyse dès qu'Android rend 4 Kio avant elles (vu sur l'API 34, D-061, E5).
      */
     @Test
     fun aDiskThatFillsDuringTheAnalysisIsAFullDiskNeverARefusal() {
         assumeTrue("disque rempli sur un émulateur seulement", onEmulator())
+        val document = largePdf(LARGE_STREAM_BYTES).write(File(owned, "gros-flux.pdf"))
         val underItsCeiling = PdfMemory(scratch, UNBOUNDED, Limit(LimitKind.WORKING_BYTES, GIB), mainMemoryBytes = 0)
         assertThat(underItsCeiling.ceilingBinds).isTrue()
 
         for (memory in listOf(onDisk, underItsCeiling)) {
-            val channel = channel("long-250p.pdf")
+            val channel = RandomAccessFile(document, "r").channel
             var filled = false
 
             val thrown = Ballast(context).use { ballast ->
                 assertThrows(DiskFullException::class.java) {
                     DocumentOpener.open(channel, null, memory) {
-                        if (!filled && scratchInUse) {
-                            ballast.fill()
-                            filled = true
+                        when {
+                            filled -> ballast.keepFull()
+                            scratchInUse -> {
+                                ballast.fill()
+                                filled = true
+                            }
                         }
                     }
                 }
@@ -496,6 +508,12 @@ class DocumentOpenerTest {
 
         /** Un plafond du document qui borne avant la place, et que l'analyse n'atteint pas : seul le disque l'arrête. */
         const val GIB = 1L shl 30
+
+        /**
+         * Le flux que PdfBox recopie après le remplissage : 256 pages de ses fichiers de travail, autant d'écritures qui
+         * rencontrent le disque plein.
+         */
+        const val LARGE_STREAM_BYTES = 1 shl 20
 
         /** Ce que la bombe déroule : quatre fois son plafond, huit fois moins que la mémoire principale. */
         const val BOMB_BYTES = 4 * 1024 * 1024

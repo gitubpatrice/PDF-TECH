@@ -22,8 +22,9 @@ Suites :
   - `place` : la place sur le téléphone (R-20, D-057 partie B, D-059 ; `NotEnoughSpace` avant la copie et avant la
     sortie, la borne de la sortie (`WrittenSize`) et sa limite à l'écriture, le débordement de PdfBox plafonné et
     surveillé, `StorageFull` reconnu à l'`errno` ou constaté par le moteur ; `SpaceTest`, `DiskFullTest`,
-    `WrittenSizeTest`, `WatchedScratchTest`, `InputCopyTest`, `AndroidDiskSpaceTest`). Ses tests instrumentés
-    lestent ou remplissent le disque : l'émulateur seulement, comme tout le banc ;
+    `WrittenSizeTest`, `WatchedScratchTest`, `InputCopyTest`, `AndroidDiskSpaceTest`, et le lest de ces tests,
+    `BallastTest`). Ses tests instrumentés lestent ou remplissent le disque : l'émulateur seulement, comme tout le
+    banc ;
   - `pivoter` : la partie D de l'étape 2.4 (D-060) : ce que PdfBox perd à l'ouverture, refusé (`UnreadObjects`,
     une référence à une autre génération comprise, le contrôle de `checkPages` ; `PdfBoxLossTest`,
     `UnreadObjectsTest`), le parcours des pages de PdfRenderer (`PageTree`, la racine qui est sa propre page, les
@@ -161,6 +162,7 @@ TESTS = {
     "WatchedScratchTest": ("document.WatchedScratchTest", JVM),
     "InputCopyTest": ("job.InputCopyTest", INSTRUMENTED),
     "AndroidDiskSpaceTest": ("write.AndroidDiskSpaceTest", INSTRUMENTED),
+    "BallastTest": ("write.BallastTest", INSTRUMENTED),
     "PdfBoxLossTest": ("document.PdfBoxLossTest", INSTRUMENTED),
     "UnreadObjectsTest": ("document.UnreadObjectsTest", JVM),
     "PageTreeTest": ("document.PageTreeTest", JVM),
@@ -1351,6 +1353,15 @@ PLACE = [Sabotage(*entry) for entry in [
      "    return generateSequence(this) { it.cause }.takeWhile(seen::add)",
      "    return generateSequence(this) { it.cause }.takeWhile { seen.add(it) || true }",
      "DiskFullTest#aChainOfCausesThatLoopsIsReadOnce"),
+]]
+
+# Le lest des tests de la place (D-061, E5) : un disque rempli à un instant ne le reste pas, Android rend de la place
+# en plein test (vu sur l'API 34 : PdfBox achevait son analyse, un témoin de `place` rouge) ; le lest la reprend.
+PLACE += [Sabotage(*entry, sources=TEST_SOURCES) for entry in [
+    ("disque gardé plein sans reprendre la place rendue", "write/Disk.kt",
+     "            fillDisk(ownPart)" + NL,
+     "",
+     "BallastTest#aDiskKeptFullTakesBackTheRoomGivenBack"),
 ]]
 
 PIVOTER = [Sabotage(*entry) for entry in [

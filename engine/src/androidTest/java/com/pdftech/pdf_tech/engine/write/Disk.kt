@@ -62,6 +62,12 @@ internal class Ballast(context: Context) : AutoCloseable {
     private val ownPart = File(disk, "lest")
     private var parts = 0
 
+    /**
+     * La place libre que [fill] a laissée : moins de 4 Kio pour l'appli, ou davantage là où son quota l'arrête avant
+     * (Android 8.0) ; nul tant que le disque n'est pas plein.
+     */
+    private var leftWhenFull: Long? = null
+
     init {
         check(onEmulator()) { "le disque d'un téléphone ne se leste pas" }
         // Un lest qu'un test arrêté en route aurait laissé.
@@ -94,9 +100,25 @@ internal class Ballast(context: Context) : AutoCloseable {
             if (chunk > freeBytes() || !took(chunk)) chunk /= 2
         }
         fillDisk(ownPart)
+        leftWhenFull = freeBytes()
+    }
+
+    /**
+     * Garde plein le disque de [fill] : la place qu'Android rend depuis (un fichier effacé, la préallocation d'ext4
+     * qu'un fichier fermé libère, des caches vidés), l'appli la reprend aussitôt ([fillDisk]). Un disque rempli à un
+     * instant ne le reste pas, et une écriture qui suit peut passer : à appeler à chaque point de contrôle de ce qui doit
+     * le rencontrer. Un `statvfs` seulement, si rien n'a été rendu.
+     */
+    fun keepFull() {
+        val left = checkNotNull(leftWhenFull) { "le disque n'a pas été rempli" }
+        if (freeBytes() > left) {
+            fillDisk(ownPart)
+            leftWhenFull = freeBytes()
+        }
     }
 
     override fun close() {
+        leftWhenFull = null
         ownPart.delete()
         shell("rm -rf $DIRECTORY")
     }
@@ -138,6 +160,9 @@ private val EMULATOR_HARDWARE = setOf("ranchu", "goldfish")
 
 /** Le dossier du lest, à l'utilisateur shell. */
 private const val DIRECTORY = "/data/local/tmp/pdf-tech-lest"
+
+/** Plus de place que tout disque n'en a. */
+internal const val MORE_THAN_ANY_DISK = 1L shl 50
 
 private const val LARGEST_CHUNK_BYTES = 1L shl 30
 private const val SMALLEST_CHUNK_BYTES = 4L * 1024

@@ -12,6 +12,7 @@ import com.pdftech.pdf_tech.engine.document.HandWrittenPdf
 import com.pdftech.pdf_tech.engine.document.Limits
 import com.pdftech.pdf_tech.engine.document.TestLimits
 import com.pdftech.pdf_tech.engine.document.ToolLimits
+import com.pdftech.pdf_tech.engine.document.largePdf
 import com.pdftech.pdf_tech.engine.write.Ballast
 import com.pdftech.pdf_tech.engine.write.DiskSpace
 import com.pdftech.pdf_tech.engine.write.Workspace
@@ -146,7 +147,7 @@ class InputCopyTest {
     @Test
     fun aDocumentThatDoesNotFitIsRefusedForItsStructureRatherThanForRoom() {
         assumeTrue("lest sur un émulateur seulement", onEmulator())
-        largePdf(document)
+        largePdf(LARGE_BYTES).write(document, HandWrittenPdf.Table.CLASSIC)
         val workspace = workspace()
 
         Ballast(context).use { ballast ->
@@ -224,19 +225,5 @@ class InputCopyTest {
         const val PIPE_BYTES = 64 * 1024
         const val JOIN_MILLIS = 5_000L
         const val SEED = 20_261_210
-
-        /**
-         * Un PDF sain de [LARGE_BYTES] octets environ, à table classique : le catalogue, ses pages, une page, et un
-         * flux sans filtre qui fait le poids. Quatre objets.
-         */
-        fun largePdf(file: File) {
-            val filler = "0".repeat(LARGE_BYTES)
-            HandWrittenPdf()
-                .put(1, "<< /Type /Catalog /Pages 2 0 R /Lest 4 0 R >>")
-                .put(2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>")
-                .put(3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>")
-                .put(4, "<< /Length ${filler.length} >>\nstream\n$filler\nendstream")
-                .write(file, HandWrittenPdf.Table.CLASSIC)
-        }
     }
 }

@@ -85,7 +85,6 @@ class AndroidDiskSpaceTest {
     }
 
     private companion object {
-        const val MORE_THAN_ANY_DISK = 1L shl 50
         const val BYTES = 1L shl 20
 
         /** L'unité de `st_blocks` (POSIX). */

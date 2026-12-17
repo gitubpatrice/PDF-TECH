@@ -35,6 +35,7 @@ import com.pdftech.pdf_tech.engine.job.ModifyScope
 import com.pdftech.pdf_tech.engine.job.Phase
 import com.pdftech.pdf_tech.engine.job.StepProgress
 import com.pdftech.pdf_tech.engine.write.DiskSpace
+import com.pdftech.pdf_tech.engine.write.MORE_THAN_ANY_DISK
 import com.pdftech.pdf_tech.engine.write.Revision
 import com.pdftech.pdf_tech.engine.write.Workspace
 import com.pdftech.pdf_tech.engine.write.Workspaces
@@ -210,7 +211,7 @@ internal enum class Probe {
 
     /** Annonce une révision plus grande que tout disque : `check` dit la place qui manque. La sonde ne tourne jamais. */
     HUGE_REVISION {
-        override val addedBytes = 1L shl 50
+        override val addedBytes = MORE_THAN_ANY_DISK
 
         override fun act(scope: ModifyScope, workspace: File): Unit = error("une sortie qui ne tient pas ne fait pas tourner l'outil")
     },
@@ -249,7 +250,7 @@ internal enum class Probe {
     /** Une révision d'un octet au plus, et qui en annonce plus que tout disque n'en tient : le plafond vient avant la place. */
     TOO_LARGE_A_REVISION {
         override val limits = tightened(revisionBytes = 1)
-        override val addedBytes = 1L shl 50
+        override val addedBytes = MORE_THAN_ANY_DISK
 
         override fun act(scope: ModifyScope, workspace: File): Unit = error("une révision trop grande ne fait pas tourner l'outil")
     },
