@@ -62,7 +62,7 @@ internal class ServedSession(
     private val cancelled = AtomicBoolean(false)
     private val rendering = AtomicBoolean(false)
     private val thread: ExecutorService = Executors.newSingleThreadExecutor { Thread(it, "pdf-session") }
-    private val binder = SessionBinder()
+    private val binder = SessionBinder(this)
     private val clientDeath = IBinder.DeathRecipient {
         cancel()
         close()
@@ -195,8 +195,8 @@ internal class ServedSession(
 
     /**
      * La seule transition vers `RELEASED` (B2, B8), sur le fil de la session : sous le verrou de rendu, que le rendu en
-     * cours rend en finissant, le document se ferme ; puis l'entrée, la place et la surveillance du client ; puis [say]
-     * le dit au client. Plus rien ne passe ensuite sur ce fil.
+     * cours rend en finissant, le document se ferme ; puis l'entrée, la place et la surveillance du client ; son binder
+     * la lâche ; puis [say] le dit au client. Plus rien ne passe ensuite sur ce fil.
      */
     private fun release(say: () -> Unit) {
         EngineRuntime.renderLock.withLock {
@@ -209,6 +209,7 @@ internal class ServedSession(
         place = false
         listener.asBinder().unlinkToDeath(clientDeath, 0)
         state.set(State.RELEASED)
+        binder.letGo()
         thread.shutdown()
         sent(say)
     }
@@ -219,33 +220,47 @@ internal class ServedSession(
     private class Ready(val pages: Int, val firstPage: PageSize) : Opening
 
     private class NotOpened(val end: JobEnd) : Opening
+}
+
+/**
+ * Le binder d'une session, que reçoit le client (`opened`). Il ne sert que les processus de cette appli, et ses appels
+ * ne lèvent pas (R-22).
+ *
+ * Il ne tient sa session que jusqu'à sa libération ([letGo]). L'appli garde le proxy de ce binder autant qu'elle veut,
+ * ce qui le garde vivant dans `:pdf` ; la session tient l'écouteur de l'appli, ce qui le garde vivant chez elle. Sans
+ * cette rupture, chaque session libérée resterait dans les deux processus : un cycle d'un processus à l'autre, qu'aucun
+ * des deux ramasse-miettes ne voit.
+ */
+private class SessionBinder(session: ServedSession) : ISession.Stub() {
+    @Volatile
+    private var session: ServedSession? = session
+
+    /** La session est libérée : ce binder ne la sert plus, et ne la retient plus. */
+    fun letGo() {
+        session = null
+    }
+
+    override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean =
+        callerIsThisApp() && super.onTransact(code, data, reply, flags)
+
+    override fun render(page: Int, frame: PageFrame): RenderReply =
+        RenderReply(answer { session?.render(page, frame) ?: RenderResult.Ended })
+
+    override fun close() {
+        session?.close()
+    }
 
     /**
-     * Le binder de la session, que reçoit le client (`opened`). Il ne sert que les processus de cette appli, et ses
-     * appels ne lèvent pas (R-22).
+     * Ce que PdfRenderer lève sur une page hostile la dit impossible à rendre ; la session continue (B6). Une image qui
+     * ne s'alloue pas aussi, pour l'heure : la partie C distinguera la page trop grande et le tas épuisé (C1, C4).
      */
-    private inner class SessionBinder : ISession.Stub() {
-        override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean =
-            callerIsThisApp() && super.onTransact(code, data, reply, flags)
-
-        override fun render(page: Int, frame: PageFrame): RenderReply =
-            RenderReply(answer { this@ServedSession.render(page, frame) })
-
-        override fun close() = this@ServedSession.close()
-
-        /**
-         * Ce que PdfRenderer lève sur une page hostile la dit impossible à rendre ; la session continue (B6). Une image
-         * qui ne s'alloue pas aussi, pour l'heure : la partie C distinguera la page trop grande et le tas épuisé (C1,
-         * C4).
-         */
-        // TooGenericExceptionCaught : ce que lèvent PdfRenderer et l'allocation d'une image, une issue (R-22).
-        @Suppress("TooGenericExceptionCaught")
-        private inline fun answer(render: () -> RenderResult): RenderResult = try {
-            render()
-        } catch (expected: Exception) {
-            RenderResult.PageUnrenderable
-        } catch (expected: OutOfMemoryError) {
-            RenderResult.PageUnrenderable
-        }
+    // TooGenericExceptionCaught : ce que lèvent PdfRenderer et l'allocation d'une image, une issue (R-22).
+    @Suppress("TooGenericExceptionCaught")
+    private inline fun answer(render: () -> RenderResult): RenderResult = try {
+        render()
+    } catch (expected: Exception) {
+        RenderResult.PageUnrenderable
+    } catch (expected: OutOfMemoryError) {
+        RenderResult.PageUnrenderable
     }
 }

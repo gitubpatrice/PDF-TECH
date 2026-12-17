@@ -9,13 +9,17 @@ import android.os.ParcelFileDescriptor
 import android.os.Process
 import android.os.SystemClock
 import com.google.common.truth.Truth.assertThat
+import com.pdftech.pdf_tech.engine.client.ClientSession
 import com.pdftech.pdf_tech.engine.client.EngineConnection
 import com.pdftech.pdf_tech.engine.client.EngineProcess
 import com.pdftech.pdf_tech.engine.client.EngineSessions
 import com.pdftech.pdf_tech.engine.client.ISession
+import com.pdftech.pdf_tech.engine.client.ISessionListener
 import com.pdftech.pdf_tech.engine.client.InputOpener
 import com.pdftech.pdf_tech.engine.client.InputOpening
 import com.pdftech.pdf_tech.engine.client.InputSource
+import com.pdftech.pdf_tech.engine.client.JobResult
+import com.pdftech.pdf_tech.engine.client.RenderReply
 import com.pdftech.pdf_tech.engine.client.RenderResult
 import com.pdftech.pdf_tech.engine.client.SessionListener
 import com.pdftech.pdf_tech.engine.client.SessionOpening
@@ -34,6 +38,11 @@ import com.pdftech.pdf_tech.engine.contract.Session
 import com.pdftech.pdf_tech.engine.contract.SessionLoss
 import com.pdftech.pdf_tech.engine.contract.SessionState
 import com.pdftech.pdf_tech.engine.document.Corpus
+import com.pdftech.pdf_tech.engine.raster.PdfRendererOpener
+import com.pdftech.pdf_tech.engine.write.DiskSpace
+import com.pdftech.pdf_tech.engine.write.Workspaces
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.async
@@ -45,9 +54,11 @@ import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Test
 import java.io.File
+import java.lang.ref.WeakReference
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Les sessions de la visionneuse d'un processus à l'autre (D-062, B.1) : le processus du test tient la place de
@@ -134,30 +145,88 @@ internal class SessionTest : FrontierHarness() {
         val third = openOutcome()
 
         assertThat(third).isInstanceOf(Outcome.Done::class.java)
-        val rendered = runBlocking { withTimeout(TIMEOUT_MILLIS) { slow.await() } } as Rendering.Rendered
+        val rendered = awaited(slow) as Rendering.Rendered
         assertThat(rendered.image.sameAs(reference(document, 0, SLOW))).isTrue()
         assertThat(ended(first)).isEqualTo(SessionState.Ended(null))
     }
 
     /**
      * La fermeture est une barrière (B8) : un rendu déjà reçu, qui attend son tour derrière celui d'une autre session
-     * quand la sienne se ferme, finit sans image ; l'autre finit le sien.
+     * quand la sienne se ferme, finit sans image ; l'autre finit le sien. Rendu et fermeture passent par le binder : la
+     * réponse vient de `:probe`, jamais de l'état que le client des sessions tient de son côté.
      */
     @Test
     fun aRenderWaitingItsTurnWhenItsSessionClosesEndsWithoutAnImage() {
         val other = open()
-        val closing = open()
-        val slow = scope.async { other.render(0, SLOW) }
-        Thread.sleep(IN_FLIGHT_MILLIS)
-        val waiting = scope.async { closing.render(0, FRAME) }
+        rawSession { closing ->
+            val slow = scope.async { other.render(0, SLOW) }
+            Thread.sleep(IN_FLIGHT_MILLIS)
+            val waiting = scope.async(Dispatchers.IO) { closing.render(0, FRAME).result }
+            Thread.sleep(IN_FLIGHT_MILLIS)
+
+            closing.close()
+
+            assertThat(awaited(waiting)).isEqualTo(RenderResult.Ended)
+            assertThat(awaited(slow)).isInstanceOf(Rendering.Rendered::class.java)
+        }
+    }
+
+    /**
+     * Fermée deux fois par son binder pendant un rendu, que sa libération attend, une session se libère une fois (B2,
+     * B8) : le rendu finit entier, et [rawSession] voit un seul accusé, `:probe` vivant.
+     */
+    @Test
+    fun closingTwiceDuringARenderReleasesTheSessionOnce() = rawSession { remote ->
+        val slow = scope.async(Dispatchers.IO) { remote.render(0, SLOW).result }
         Thread.sleep(IN_FLIGHT_MILLIS)
 
-        closing.close()
+        remote.close()
+        remote.close()
 
-        assertThat(runBlocking { withTimeout(TIMEOUT_MILLIS) { waiting.await() } }).isEqualTo(Rendering.Ended)
-        assertThat(runBlocking { withTimeout(TIMEOUT_MILLIS) { slow.await() } })
-            .isInstanceOf(Rendering.Rendered::class.java)
-        assertThat(ended(closing)).isEqualTo(SessionState.Ended(null))
+        assertThat(awaited(slow)).isInstanceOf(RenderResult.Rendered::class.java)
+    }
+
+    /**
+     * Libérée, une session est lâchée par son binder (B2), que l'appli tient autant qu'elle veut : sinon, la session
+     * tenant l'écouteur de l'appli, chaque session libérée resterait dans les deux processus, un cycle qu'aucun des deux
+     * ramasse-miettes ne voit. Dans ce processus, hors du service, où le ramasse-miettes se commande.
+     */
+    @Test
+    fun aReleasedSessionIsLetGoByItsBinder() {
+        val listener = HeldListener()
+
+        val session = releasedInThisProcess(listener)
+
+        assertThat(waitUntil(TIMEOUT_MILLIS) { collected(session) }).isTrue()
+        // Le binder, gardé jusqu'ici (sans quoi le ramasse-miettes l'emporterait avec la session), ne la sert plus.
+        assertThat(awaited(listener.opened).render(0, FRAME).result).isEqualTo(RenderResult.Ended)
+    }
+
+    /**
+     * Une réponse vide de `:pdf` (l'image qui n'a pas pu s'écrire dans la réponse, dont l'exception ne traverse pas)
+     * dit la page impossible à rendre, sans lever chez l'appli.
+     */
+    @Test
+    fun anEmptyReplyIsAnUnrenderablePage() {
+        val empty = object : ISession.Stub() {
+            override fun render(page: Int, frame: PageFrame): RenderReply? = null
+
+            override fun close() = Unit
+        }
+        val link = EngineConnection(context, service)
+        try {
+            val session = ClientSession(
+                SessionOpening.Opened(empty, 1, PageSize(1f, 1f)),
+                link,
+                SessionListener(link),
+                Dispatchers.IO,
+                use = {},
+            )
+
+            assertThat(render(session, 0, FRAME)).isEqualTo(Rendering.PageUnrenderable)
+        } finally {
+            link.close()
+        }
     }
 
     /**
@@ -281,29 +350,82 @@ internal class SessionTest : FrontierHarness() {
     private fun ended(session: Session): SessionState =
         runBlocking { withTimeout(TIMEOUT_MILLIS) { session.state.first { it is SessionState.Ended } } }
 
+    private fun <T> awaited(deferred: Deferred<T>): T = runBlocking { withTimeout(TIMEOUT_MILLIS) { deferred.await() } }
+
     /**
      * Une session de [document] ouverte par le binder du service, sans le client des sessions : [use] reçoit son
-     * binder. Puis elle est fermée deux fois, la seconde sans effet, et sa libération attendue.
+     * binder. Puis elle est fermée deux fois, la seconde sans effet : un seul accusé de sa libération, et `:probe` vit.
      */
     private fun rawSession(use: (ISession) -> Unit) {
         val link = EngineConnection(context, service)
-        val listener = SessionListener(link)
+        val listener = HeldListener()
         val source = InputSource(listOf(InputRef(0)), readsDocument)
         try {
             val engine = runBlocking { withTimeout(TIMEOUT_MILLIS) { checkNotNull(link.ready()) } }
+            val probePid = checkNotNull(pidOf(PROBE))
             engine.openSession(SessionRequest(RAW_SESSION_ID, InputRef(0), null, newWorkspace()), source, listener)
-            val opening = runBlocking { withTimeout(TIMEOUT_MILLIS) { listener.opening.await() } }
-            val remote = (opening as SessionOpening.Opened).remote
+            val remote = awaited(listener.opened)
             try {
                 use(remote)
             } finally {
                 remote.close()
                 remote.close()
-                runBlocking { withTimeout(TIMEOUT_MILLIS) { listener.released.await() } }
+                awaited(listener.released)
             }
+            Thread.sleep(MARGIN_MILLIS)
+            assertThat(listener.releases.get()).isEqualTo(1)
+            assertThat(pidOf(PROBE)).isEqualTo(probePid)
         } finally {
             source.close()
             link.close()
+        }
+    }
+
+    /**
+     * Une session de [document] ouverte dans ce processus, hors du service, puis fermée par son binder, que [listener]
+     * garde, comme l'appli ; sa libération attendue. Rend la session, sans la retenir.
+     */
+    private fun releasedInThisProcess(listener: HeldListener): WeakReference<ServedSession> {
+        val session = ServedSession(
+            SessionRequest(RAW_SESSION_ID, InputRef(0), null, newWorkspace()),
+            InputSource(listOf(InputRef(0)), readsDocument),
+            listener,
+            SessionSupport(Workspaces(Workspaces.rootIn(context), DiskSpace.of(context)), PdfRendererOpener, 0),
+            forget = {},
+            stopAfterGrace = {},
+        )
+        check(session.start()) { "session non démarrée" }
+        awaited(listener.opened).close()
+        awaited(listener.released)
+        return WeakReference(session)
+    }
+
+    /** [session] ramassée, après un passage du ramasse-miettes de ce processus. */
+    // ExplicitGarbageCollectionCall : ce que le test regarde est ce que le ramasse-miettes peut emporter.
+    @Suppress("ExplicitGarbageCollectionCall")
+    private fun collected(session: WeakReference<ServedSession>): Boolean {
+        Runtime.getRuntime().gc()
+        System.runFinalization()
+        return session.get() == null
+    }
+
+    /** L'écouteur d'une session ouverte par son binder : il garde le binder de la session, et compte ses accusés. */
+    private class HeldListener : ISessionListener.Stub() {
+        val opened = CompletableDeferred<ISession>()
+        val released = CompletableDeferred<Unit>()
+        val releases = AtomicInteger()
+
+        override fun opened(session: ISession, pages: Int, firstPage: PageSize) {
+            opened.complete(session)
+        }
+
+        override fun notOpened(result: JobResult) {
+            opened.completeExceptionally(IllegalStateException("session non ouverte : ${result.end}"))
+        }
+
+        override fun released() {
+            releases.incrementAndGet()
+            released.complete(Unit)
         }
     }
 

@@ -68,9 +68,12 @@ internal class ClientSession(
 
     /** Le rendu par `:pdf`, un appel Binder qui attend l'image. */
     private fun rendered(page: Int, frame: PageFrame): Rendering = try {
-        when (val result = remote.render(page, frame).result) {
+        when (val result = remote.render(page, frame)?.result) {
             is RenderResult.Rendered -> Rendering.Rendered(result.image, result.page)
-            RenderResult.PageUnrenderable -> Rendering.PageUnrenderable
+            // Une réponse vide : l'image n'a pas pu s'écrire dans la réponse (`Bitmap.writeToParcel` lève quand la
+            // mémoire partagée manque ; son exception ne traverse pas, et le Binder rend une réponse vide). Comme un
+            // manque de mémoire au rendu, jusqu'à la partie C (C1, C4).
+            null, RenderResult.PageUnrenderable -> Rendering.PageUnrenderable
             // Fermée pendant que le rendu attendait son tour : son état le dira.
             RenderResult.Ended -> Rendering.Ended
             // Les rendus d'une session passent l'un après l'autre ([renders]) : un second en vol est une erreur du moteur.

@@ -33,17 +33,20 @@ internal class RenderReply(val result: RenderResult) : Parcelable
 internal sealed interface RenderResult : Parcelable {
     /**
      * L'image de la page, et la taille de la page. Ses pixels voyagent hors du tampon de la transaction
-     * (`Bitmap.writeToParcel`, comme Read Files Tech) ; écrite en réponse, elle est recyclée aussitôt : `:pdf` n'en
-     * garde rien.
+     * (`Bitmap.writeToParcel`, comme Read Files Tech) ; écrite en réponse, elle est recyclée aussitôt, même si son
+     * écriture a échoué : `:pdf` n'en garde rien.
      */
     @Parcelize
     class Rendered(val image: Bitmap, val page: PageSize) : RenderResult {
         companion object : Parceler<Rendered> {
             override fun Rendered.write(parcel: Parcel, flags: Int) {
-                image.writeToParcel(parcel, flags)
-                parcel.writeFloat(page.width)
-                parcel.writeFloat(page.height)
-                if (flags and Parcelable.PARCELABLE_WRITE_RETURN_VALUE != 0) image.recycle()
+                try {
+                    image.writeToParcel(parcel, flags)
+                    parcel.writeFloat(page.width)
+                    parcel.writeFloat(page.height)
+                } finally {
+                    if (flags and Parcelable.PARCELABLE_WRITE_RETURN_VALUE != 0) image.recycle()
+                }
             }
 
             override fun create(parcel: Parcel): Rendered =
