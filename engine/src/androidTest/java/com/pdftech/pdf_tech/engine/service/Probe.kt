@@ -12,6 +12,7 @@ import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
 import com.pdftech.pdf_tech.engine.client.EngineJobs
+import com.pdftech.pdf_tech.engine.client.EngineProcess
 import com.pdftech.pdf_tech.engine.client.InputOpener
 import com.pdftech.pdf_tech.engine.client.InputOpening
 import com.pdftech.pdf_tech.engine.contract.InputRef
@@ -603,7 +604,8 @@ class OrphanService : Service() {
         val probe = Probe.valueOf(checkNotNull(intent.getStringExtra(PROBE)))
         val request = probe.request(WorkspaceRef(checkNotNull(intent.getStringExtra(WORKSPACE))))
         val document = File(checkNotNull(intent.getStringExtra(INPUT)))
-        val jobs = EngineJobs(this, ComponentName(this, ProbeService::class.java), Dispatchers.IO, scope)
+        val process = EngineProcess(this, ComponentName(this, ProbeService::class.java))
+        val jobs = EngineJobs(process, Dispatchers.IO, scope)
         val inputs = InputOpener { _, _ ->
             InputOpening.Opened(ParcelFileDescriptor.open(document, ParcelFileDescriptor.MODE_READ_ONLY))
         }

@@ -81,6 +81,10 @@ Une garde contre une course que l'émulateur ne montre pas (le système y traite
 voie) porte où elle a été vue échouer : le banc la nomme sans la jouer, son témoin passe ici comme les autres, et
 sa preuve est au journal des relectures (§17).
 
+Une garde contre un défaut d'Android que les versions suivantes corrigent porte la plus haute API qui le montre
+(`max_api`) : sur un émulateur plus récent, le banc la nomme sans la jouer ; elle se joue sur un émulateur assez
+ancien (l'API 26).
+
 À relancer quand le code d'une suite ou ses tests changent, avant la PR. Il compile une fois par sabotage : une
 demi-heure environ pour la frontière.
 
@@ -133,6 +137,7 @@ MEASURED = "mesuré"
 # Chaque classe de test que nomme un sabotage, sous PACKAGE, et où elle tourne.
 TESTS = {
     "FrontierTest": ("service.FrontierTest", INSTRUMENTED),
+    "EngineProcessTest": ("service.EngineProcessTest", INSTRUMENTED),
     "DocumentStageTest": ("service.DocumentStageTest", INSTRUMENTED),
     "InputsTest": ("service.InputsTest", INSTRUMENTED),
     "DocumentOpenerTest": ("document.DocumentOpenerTest", INSTRUMENTED),
@@ -202,6 +207,12 @@ class Sabotage(NamedTuple):
     test: str  # « Classe#méthode » qui doit échouer ; une méthode seule est de la classe de la suite
     seen_elsewhere: str = ""  # une course que l'émulateur ne montre pas : où elle a été vue échouer
     sources: str = SOURCES  # le code du moteur, ou celui de ses tests instrumentés (TEST_SOURCES)
+    max_api: int = 0  # un défaut d'Android que les versions suivantes corrigent : la plus haute API qui le montre
+
+
+def shown_on(sabotage: Sabotage, api: int) -> bool:
+    """Le défaut que garde [sabotage] existe sous l'API [api] : sinon, son test passe sans rien prouver."""
+    return sabotage.max_api == 0 or api <= sabotage.max_api
 
 
 FRONTIER = [Sabotage(*entry) for entry in [
@@ -211,11 +222,11 @@ FRONTIER = [Sabotage(*entry) for entry in [
      "",
      "aLackOfMemoryInTheFormAndroidGivesItSaysSoAndTheNextJobRunsInAFreshOne"),
     ("chien de garde muet", "client/EngineJobs.kt",
-     "            withTimeoutOrNull(graceMillis) { end.await() } ?: link.kill()",
+     "            withTimeoutOrNull(graceMillis) { end.await() } ?: link.stop(StopCause.Watchdog)",
      "            withTimeoutOrNull(graceMillis) { end.await() }",
      "aCancelledJobThatNeverYieldsGetsTheEngineStopped"),
     ("tas épuisé d'une tâche annulée ignoré", "client/EngineJobs.kt",
-     "                if (result.exhaustsEngine) link.kill()",
+     "                if (result.exhaustsEngine) link.stop(StopCause.Exhausted)",
      "                result.hashCode()",
      "aCancelledJobThatRunsOutOfMemoryGetsTheEngineStopped"),
     ("tas épuisé effacé par l'annulation", "service/ToolLane.kt",
@@ -223,15 +234,40 @@ FRONTIER = [Sabotage(*entry) for entry in [
      "        if (job.isCancelled) JobEnd.Cancelled else end",
      "aCancelledJobThatRunsOutOfMemoryGetsTheEngineStopped"),
     ("tas épuisé laissé vivant", "client/EngineJobs.kt",
-     "                if (result.exhaustsEngine) link.kill()",
+     "                if (result.exhaustsEngine) link.stop(StopCause.Exhausted)",
      "                result.hashCode()",
      "anEngineOutOfMemorySaysSoAndTheNextJobRunsInAFreshOne"),
     ("lien neuf avant que le système oublie", "client/EngineConnection.kt",
      "            while (systemKnows(pid)) delay(POLL_MILLIS)",
      "            delay(0)",
      "aLinkWhoseEngineIsStoppedWaitsUntilTheSystemForgetsIt"),
-    ("lien neuf sans attente, après un arrêt", "client/EngineJobs.kt",
-     "        current()?.awaitGone()" + NL,
+    # D-062, A : le processus et ses usagers. Le premier défaut est d'Android 8 à 10 (`removeConnectionLocked`).
+    ("ancien lien délié après la liaison du neuf", "client/EngineProcess.kt",
+     "                    seen?.close()" + NL,
+     "",
+     "EngineProcessTest#aLinkAskedFromTheDeathNoticeStartsAFreshEngineEachTime", "", SOURCES, 29),
+    ("lien neuf sans attente, dès l'avis de mort", "client/EngineProcess.kt",
+     "            seen?.awaitGone()" + NL,
+     "",
+     "EngineProcessTest#aLinkAskedFromTheDeathNoticeStartsAFreshEngineEachTime"),
+    ("cause d'un arrêt perdue", "client/EngineConnection.kt",
+     "        stopListeners.forEach { it(cause.get()) }",
+     "        stopListeners.forEach { it(null) }",
+     "EngineProcessTest#theFirstCauseOfAStopIsTheOneEveryUserHears"),
+    ("cause perdue pour l'usager prévenu après la mort", "client/EngineConnection.kt",
+     "        if (stopped) action(cause.get())",
+     "        if (stopped) action(null)",
+     "EngineProcessTest#theFirstCauseOfAStopIsTheOneEveryUserHears"),
+    ("seconde cause qui écrase la première", "client/EngineConnection.kt",
+     "        if (target == 0 || stopped || !this.cause.compareAndSet(null, cause)) return",
+     "        this.cause.set(cause)" + NL + "        if (target == 0 || stopped) return",
+     "EngineProcessTest#theFirstCauseOfAStopIsTheOneEveryUserHears"),
+    ("dernier usager parti sans délier", "client/EngineProcess.kt",
+     "        last?.close()" + NL,
+     "",
+     "aBinderBornOfARebindingSharesTheOneToolLane"),
+    ("lien neuf sans attente, après un arrêt", "client/EngineProcess.kt",
+     "            seen?.awaitGone()" + NL,
      "",
      "anEngineOutOfMemorySaysSoAndTheNextJobRunsInAFreshOne",
      "Galaxy S9, 2026-12-08, au premier essai"),
@@ -250,8 +286,8 @@ FRONTIER = [Sabotage(*entry) for entry in [
      "        state.get()",
      "aJobCancelledWhileItWaitsEndsAtOnceAndSparesTheOneRunning"),
     ("une voie par binder", "service/ToolLane.kt",
-     "    fun submit(job: RunningJob) = thread.execute {",
-     '    private val lane = Executors.newSingleThreadExecutor { Thread(it, "pdf-tool") }' + NL + NL
+     "    fun submit(job: RunningJob) = EngineRuntime.toolThread.execute {",
+     '    private val lane = java.util.concurrent.Executors.newSingleThreadExecutor { Thread(it, "pdf-tool") }' + NL + NL
      + "    fun submit(job: RunningJob) = lane.execute {",
      "aBinderBornOfARebindingSharesTheOneToolLane"),
     ("orphelin jamais arrêté", "service/EngineBinder.kt",
@@ -268,7 +304,7 @@ FRONTIER = [Sabotage(*entry) for entry in [
      "anEngineLeftWithACooperativeJobByADeadAppLivesOn"),
     # D-061, E4, T1 : un `:pdf` épuisé ne commence plus rien, et s'arrête seul si le client ne le fait pas.
     ("voie épuisée qui commence la tâche suivante", "service/ToolLane.kt",
-     "                exhausted -> job.finish(JobEnd.Failed(Failure.EngineStopped))" + NL,
+     "                EngineRuntime.isExhausted -> job.finish(JobEnd.Failed(Failure.EngineStopped))" + NL,
      "",
      "anExhaustedEngineStartsNothingMoreAndStopsItself"),
     ("moteur épuisé qui attend le client", "service/EngineBinder.kt",
@@ -332,7 +368,7 @@ FRONTIER = [Sabotage(*entry) for entry in [
      ".buffer(1, BufferOverflow.DROP_OLDEST)",
      "aSlowCollectorStillSeesTheLastProgressThenTheOutcome"),
     ("tâche lancée après la fermeture", "client/EngineJobs.kt",
-     '        check(!closed) { "tâche lancée après la fermeture du client" }' + NL,
+     '        synchronized(this) { check(!closed) { "tâche lancée après la fermeture du client" } }' + NL,
      "",
      "aJobLaunchedAfterCloseIsAProgrammingError"),
     ("attrape-tout retiré", "service/ToolLane.kt",
@@ -353,12 +389,12 @@ FRONTIER = [Sabotage(*entry) for entry in [
      + "    is JobEnd.Refused -> Outcome.Failed(Failure.Internal)",
      "DocumentStageTest#aDocumentTheGuardRefusesGetsNoPlan"),
     ("lien gardé après la mort de :pdf", "client/EngineConnection.kt",
-     "        stopListeners.forEach { it() }" + NL + "        close()",
-     "        stopListeners.forEach { it() }",
+     "        stopListeners.forEach { it(cause.get()) }" + NL + "        close()",
+     "        stopListeners.forEach { it(cause.get()) }",
      "anEngineThatDiesFailsTheJobAndTheNextOneStartsAfresh"),
-    ("lien mort réutilisé", "client/EngineJobs.kt",
-     "            current()?.takeUnless { it.stopped } ?: EngineConnection(context, service).also { connection = it }",
-     "            current() ?: EngineConnection(context, service).also { connection = it }",
+    ("lien mort réutilisé", "client/EngineProcess.kt",
+     "            if (seen != null && seen.usable) return seen",
+     "            if (seen != null) return seen",
      "anEngineThatDiesFailsTheJobAndTheNextOneStartsAfresh"),
     # Le plan, puis l'exécution qui le refait (R-12, D-056) : la tâche sur un document, l'étape à la frontière.
     ("étape de plan exécutée comme une exécution", "service/ToolLane.kt",
@@ -2248,7 +2284,7 @@ SERVICE = [Sabotage(*entry) for entry in [
      "        JobEnd.Failed(Failure.Internal)",
      HEAP_BOMB),
     ("tas épuisé laissé vivant, par PdfBox", "client/EngineJobs.kt",
-     "                if (result.exhaustsEngine) link.kill()",
+     "                if (result.exhaustsEngine) link.stop(StopCause.Exhausted)",
      "                result.hashCode()",
      HEAP_BOMB),
 ]]
@@ -2573,6 +2609,7 @@ class Bench:
         self.copy = copy
         self.adb = str(Path(os.environ["ANDROID_HOME"]) / "platform-tools" / "adb")
         self.gradlew = str(copy / ("gradlew.bat" if os.name == "nt" else "gradlew"))
+        self.api = int(run([self.adb, "-s", serial, "shell", "getprop", "ro.build.version.sdk"]).stdout.strip())
 
     def judge(self, test: Test, install: bool = True) -> bool | None:
         """Vrai si [test] passe sur la copie, faux s'il échoue, None si rien ne se lit : une copie qui ne compile pas
@@ -2693,6 +2730,10 @@ def main() -> int:
             pristine = path.read_bytes().decode("utf-8")
             if sabotage.seen_elsewhere:
                 print(f"{sabotage.name:42} {sabotage.test:62} hors émulateur ({sabotage.seen_elsewhere})", flush=True)
+                continue
+            if not shown_on(sabotage, bench.api):
+                print(f"{sabotage.name:42} {sabotage.test:62} invisible sous l'API {bench.api} "
+                      f"(à jouer sous l'API {sabotage.max_api} au plus)", flush=True)
                 continue
             path.write_bytes(pristine.replace(sabotage.old, sabotage.new).encode("utf-8"))
             try:

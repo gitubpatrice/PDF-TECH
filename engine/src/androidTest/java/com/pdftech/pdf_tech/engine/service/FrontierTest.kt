@@ -10,6 +10,7 @@ import android.os.Process
 import com.google.common.truth.Truth.assertThat
 import com.pdftech.pdf_tech.engine.client.EngineConnection
 import com.pdftech.pdf_tech.engine.client.EngineJobs
+import com.pdftech.pdf_tech.engine.client.EngineProcess
 import com.pdftech.pdf_tech.engine.client.IJobListener
 import com.pdftech.pdf_tech.engine.client.InputSource
 import com.pdftech.pdf_tech.engine.client.JobEnd
@@ -17,6 +18,7 @@ import com.pdftech.pdf_tech.engine.client.JobListener
 import com.pdftech.pdf_tech.engine.client.JobRequest
 import com.pdftech.pdf_tech.engine.client.JobResult
 import com.pdftech.pdf_tech.engine.client.JobStage
+import com.pdftech.pdf_tech.engine.client.StopCause
 import com.pdftech.pdf_tech.engine.contract.Failure
 import com.pdftech.pdf_tech.engine.contract.JobEvent
 import com.pdftech.pdf_tech.engine.contract.Outcome
@@ -270,7 +272,7 @@ internal class FrontierTest : FrontierHarness() {
      */
     @Test
     fun aCancelledJobThatRunsOutOfMemoryGetsTheEngineStopped() {
-        engineJobs(NEVER_MILLIS, ComponentName(context, PatientProbeService::class.java)).use { patient ->
+        engineJobs(NEVER_MILLIS, EngineProcess(context, ComponentName(context, PatientProbeService::class.java))).use { patient ->
             outcome(Probe.DONE, on = patient)
             val pid = checkNotNull(pidOf(PROBE))
 
@@ -312,7 +314,7 @@ internal class FrontierTest : FrontierHarness() {
             runBlocking { withTimeout(TIMEOUT_MILLIS) { checkNotNull(link.ready()) } }
             val pid = checkNotNull(pidOf(PROBE))
 
-            link.kill()
+            link.stop(StopCause.Watchdog)
             runBlocking { link.awaitGone() }
 
             assertThat(pidOf(PROBE)).isNotEqualTo(pid)
@@ -466,11 +468,15 @@ internal class FrontierTest : FrontierHarness() {
         }
     }
 
+    /** Même quand un autre usager tient encore `:pdf` (la visionneuse) : le lien vit, le client fermé n'y lance rien. */
     @Test
     fun aJobLaunchedAfterCloseIsAProgrammingError() {
-        jobs.close()
+        val process = EngineProcess(context, service)
+        process.acquire().use {
+            val closed = engineJobs(GRACE_MILLIS, process).apply { close() }
 
-        assertThrows(IllegalStateException::class.java) { outcome(Probe.DONE) }
+            assertThrows(IllegalStateException::class.java) { outcome(Probe.DONE, on = closed) }
+        }
     }
 
     /**

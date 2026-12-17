@@ -11,6 +11,7 @@ import android.system.ErrnoException
 import android.system.Os
 import androidx.test.platform.app.InstrumentationRegistry
 import com.pdftech.pdf_tech.engine.client.EngineJobs
+import com.pdftech.pdf_tech.engine.client.EngineProcess
 import com.pdftech.pdf_tech.engine.client.Frontier
 import com.pdftech.pdf_tech.engine.client.IJobListener
 import com.pdftech.pdf_tech.engine.client.InputOpener
@@ -87,9 +88,12 @@ internal abstract class FrontierHarness(serviceClass: Class<out Service> = Probe
         workspaces.forEach { directoryOf(it).deleteRecursively() }
     }
 
-    /** Un client de [service], par défaut celui de la classe, qui laisse [graceMillis] à une tâche annulée. */
-    protected fun engineJobs(graceMillis: Long, service: ComponentName = this.service) =
-        EngineJobs(context, service, Dispatchers.IO, scope, graceMillis)
+    /**
+     * Un client de [process], par défaut un processus à lui du service de la classe, qui laisse [graceMillis] à une
+     * tâche annulée.
+     */
+    protected fun engineJobs(graceMillis: Long, process: EngineProcess = EngineProcess(context, service)) =
+        EngineJobs(process, Dispatchers.IO, scope, graceMillis)
 
     /** Un espace de travail neuf pour [probe], que [tearDown] supprime. */
     protected fun workspaceOf(probe: Probe): WorkspaceRef = probe.workspaceIn(context).also(::removedAtTheEnd)
