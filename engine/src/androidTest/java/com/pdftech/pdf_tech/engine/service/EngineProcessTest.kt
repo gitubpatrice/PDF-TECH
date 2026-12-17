@@ -6,6 +6,7 @@ import android.util.Log
 import com.google.common.truth.Truth.assertThat
 import com.pdftech.pdf_tech.engine.client.EngineConnection
 import com.pdftech.pdf_tech.engine.client.EngineProcess
+import com.pdftech.pdf_tech.engine.client.IEngineService
 import com.pdftech.pdf_tech.engine.client.StopCause
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
@@ -74,9 +75,30 @@ internal class EngineProcessTest : FrontierHarness() {
         Log.i(TAG, "relances après une mort, en ms : $relaunches")
     }
 
-    private fun readyLink(): EngineConnection = runBlocking {
-        withTimeout(TIMEOUT_MILLIS) { process.link().also { checkNotNull(it.ready()) { ":probe n'a pas démarré" } } }
+    /**
+     * Le lien suivant, demandé aussitôt que le client a arrêté `:pdf` (chien de garde, tas épuisé), part dans un `:pdf`
+     * neuf, trois fois de suite. Le processus arrêté vit peut-être encore, et le système donnerait au lien neuf son
+     * binder déjà publié ([EngineConnection.awaitGone]) : son pid serait celui du processus arrêté, ou ne viendrait pas.
+     */
+    @Test
+    fun aLinkAskedRightAfterAStopStartsAFreshEngineEachTime() {
+        var link = readyLink()
+        repeat(DEATHS) {
+            val stopped = engineOf(link).pid()
+
+            link.stop(StopCause.Watchdog)
+            link = runBlocking { withTimeout(TIMEOUT_MILLIS) { process.link() } }
+
+            assertThat(engineOf(link).pid()).isNotEqualTo(stopped)
+        }
     }
+
+    private fun readyLink(): EngineConnection = runBlocking {
+        withTimeout(TIMEOUT_MILLIS) { process.link().also { engineOf(it) } }
+    }
+
+    private fun engineOf(link: EngineConnection): IEngineService =
+        checkNotNull(runBlocking { link.ready() }) { ":probe n'a pas démarré" }
 
     private companion object {
         const val TAG = "EngineProcessTest"
