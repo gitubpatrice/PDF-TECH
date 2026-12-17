@@ -1,6 +1,7 @@
 package com.pdftech.pdf_tech.engine.document
 
 import com.google.common.truth.Truth.assertThat
+import com.google.common.truth.Truth.assertWithMessage
 import com.tom_roush.pdfbox.cos.COSArray
 import com.tom_roush.pdfbox.cos.COSBase
 import com.tom_roush.pdfbox.cos.COSDictionary
@@ -142,7 +143,57 @@ class PageTreeTest {
         assertThrows<IllegalStateException> { PageTree.of(catalog(root)) { error("annulé") } }
     }
 
+    /** Un arbre régulier (D-062, conception de B.4, point 8) : la visionneuse en relie les rangs à ceux de PdfRenderer. */
+    @Test
+    fun `a tree whose nodes count their pages and reach each once is regular`() {
+        val root = counted(THREE, page(), reference(counted(2, reference(page()), page())))
+
+        val tree = PageTree.of(catalog(root)) {}
+
+        assertThat(tree.slots).hasSize(THREE)
+        assertThat(tree.regular).isTrue()
+    }
+
+    /** Chaque anomalie que les versions de PdfRenderer lisent autrement que ce parcours, ou entre elles. */
+    @Test
+    fun `every anomaly of the tree makes it irregular`() {
+        val shared = page()
+        val sharedNode = counted(1, page())
+        val kidsNotAnArray = page().apply { setItem(COSName.KIDS, COSInteger.ONE) }
+        val anomalies = mapOf(
+            "un enfant entier" to counted(2, page(), COSInteger.ONE, page()),
+            "un enfant nul" to counted(2, page(), COSNull.NULL, page()),
+            "une référence vers rien" to counted(2, page(), COSObject(null), page()),
+            "une page dont /Kids n'est pas un tableau" to counted(2, page(), kidsNotAnArray),
+            "une page atteinte deux fois" to counted(2, reference(shared), reference(shared)),
+            "un nœud atteint deux fois" to counted(1, reference(sharedNode), reference(sharedNode)),
+            "un /Count de la racine faux" to counted(THREE, page(), page()),
+            "un /Count d'un nœud faux" to counted(2, page(), counted(2, page())),
+            "un /Count absent" to node(page()),
+            "un /Count qui n'est pas un entier" to node(page()).apply { setItem(COSName.COUNT, COSName.PAGE) },
+            "une racine qui est sa propre page" to page(),
+        )
+
+        anomalies.forEach { (anomaly, root) ->
+            assertWithMessage(anomaly).that(PageTree.of(catalog(root)) {}.regular).isFalse()
+        }
+        assertWithMessage("sans arbre").that(PageTree.of(COSDictionary()) {}.regular).isFalse()
+    }
+
+    /** Des pages en ligne, que la borne des objets ne compte pas : au `kPageMaxNum` de PDFium, le compte n'y vaut plus. */
+    @Test
+    fun `a tree that reaches the page limit of PDFium is irregular`() {
+        val root = counted(PDFIUM_PAGE_LIMIT - 1, *Array(PDFIUM_PAGE_LIMIT - 1) { COSDictionary() })
+        assertThat(PageTree.of(catalog(root)) {}.regular).isTrue()
+
+        (root.getDictionaryObject(COSName.KIDS) as COSArray).add(COSDictionary())
+        root.setInt(COSName.COUNT, PDFIUM_PAGE_LIMIT)
+        assertThat(PageTree.of(catalog(root)) {}.regular).isFalse()
+    }
+
     private fun page() = COSDictionary().apply { setItem(COSName.TYPE, COSName.PAGE) }
+
+    private fun counted(count: Int, vararg kids: COSBase) = node(*kids).apply { setInt(COSName.COUNT, count) }
 
     private fun node(vararg kids: COSBase) = COSDictionary().apply {
         setItem(COSName.TYPE, COSName.PAGES)
@@ -154,6 +205,7 @@ class PageTreeTest {
     private fun catalog(root: COSDictionary) = COSDictionary().apply { setItem(COSName.PAGES, reference(root)) }
 
     private companion object {
+        const val THREE = 3
         const val FOUR = 4
         const val DEPTH = 100_000
         const val BOUND = 100
