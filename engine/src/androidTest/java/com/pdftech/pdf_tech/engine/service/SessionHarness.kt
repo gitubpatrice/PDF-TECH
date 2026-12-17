@@ -40,7 +40,7 @@ import java.util.concurrent.CopyOnWriteArrayList
  */
 internal abstract class SessionHarness : FrontierHarness() {
     protected val process = EngineProcess(context, service)
-    protected val sessions = EngineSessions(context, process, Dispatchers.IO, scope, GRACE_MILLIS)
+    protected val sessions = sessionsOf(process)
     private val opened = CopyOnWriteArrayList<Session>()
 
     @After
@@ -48,6 +48,9 @@ internal abstract class SessionHarness : FrontierHarness() {
         opened.forEach(Session::close)
         opened.forEach(::ended)
     }
+
+    /** Un client des sessions de [process], qui laisse la grâce courte de la sonde à une ouverture abandonnée. */
+    protected fun sessionsOf(process: EngineProcess) = EngineSessions(context, process, Dispatchers.IO, scope, GRACE_MILLIS)
 
     /** L'ouverture de [file] dans [workspace] ; une session ouverte sera fermée à la fin du test. */
     protected fun openOutcome(file: File = document, workspace: WorkspaceRef = newWorkspace()): Outcome<Session> =

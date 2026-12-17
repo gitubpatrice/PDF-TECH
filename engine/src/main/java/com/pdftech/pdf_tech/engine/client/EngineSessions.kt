@@ -46,7 +46,7 @@ internal class EngineSessions(
         val listener = SessionListener(link)
         val source = InputSource(listOf(input), inputs)
         val mark = RenderMark(workspace.directoryIn(app))
-        val engineStopped = link.whenStopped { cause -> listener.engineStopped(blamed = mark.blamedFor(cause) != null) }
+        val engineStopped = link.whenStopped { cause -> listener.engineStopped { mark.blamedFor(cause) != null } }
         var started = false
         var outcome: Outcome<Session>? = null
         try {
@@ -54,7 +54,7 @@ internal class EngineSessions(
             withContext(io) {
                 started = link.submit { it.openSession(SessionRequest(id, input, password, workspace), source, listener) }
             }
-            if (!started) listener.engineStopped(blamed = false)
+            if (!started) listener.engineStopped { false }
             outcome = when (val opening = listener.opening.await()) {
                 is SessionOpening.Opened -> Outcome.Done(ClientSession(opening, link, listener, mark, io, use))
                 is SessionOpening.NotOpened -> opening.toOutcome()

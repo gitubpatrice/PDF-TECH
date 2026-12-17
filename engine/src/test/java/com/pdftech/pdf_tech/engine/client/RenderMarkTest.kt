@@ -1,0 +1,65 @@
+package com.pdftech.pdf_tech.engine.client
+
+import com.google.common.truth.Truth.assertThat
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
+import org.junit.jupiter.api.io.TempDir
+import java.io.File
+
+/**
+ * La marque des passages dans PdfRenderer (D-062, A3 ; B.3), sur la JVM : ce qu'elle dit pendant un passage, après, et
+ * à une mort que le client a demandée ou non. Les tests de `SessionLossTest` l'éprouvent d'un processus à l'autre.
+ */
+class RenderMarkTest {
+    @TempDir
+    lateinit var workspace: File
+
+    private val mark by lazy { RenderMark(workspace) }
+
+    @Test
+    fun `a pass is marked with its page until it returns`() {
+        val during = mark.around(PAGE) { mark.blamedFor(cause = null) }
+
+        assertThat(during).isEqualTo(PAGE)
+        assertThat(mark.blamedFor(cause = null)).isNull()
+    }
+
+    @Test
+    fun `a pass that throws is unmarked too`() {
+        assertThrows<IllegalStateException> { mark.around(PAGE) { error("page refusée") } }
+
+        assertThat(mark.blamedFor(cause = null)).isNull()
+    }
+
+    @Test
+    fun `a stop the client asked for blames no page`() {
+        val during = mark.around(PAGE) { mark.blamedFor(StopCause.Watchdog) }
+
+        assertThat(during).isNull()
+    }
+
+    @Test
+    fun `a mark written in part blames no page`() {
+        val during = mark.around(LONG_PAGE) {
+            val file = workspace.listFiles().orEmpty().single()
+            // Ce qu'une écriture interrompue laisserait : le début du numéro, sans sa fin.
+            file.writeText(file.readText().dropLast(2))
+            mark.blamedFor(cause = null)
+        }
+
+        assertThat(during).isNull()
+    }
+
+    @Test
+    fun `a pass whose mark cannot be written still happens`() {
+        val gone = RenderMark(File(workspace, "absent"))
+
+        assertThat(gone.around(PAGE) { PAGE }).isEqualTo(PAGE)
+        assertThat(gone.blamedFor(cause = null)).isNull()
+    }
+
+    private companion object {
+        const val PAGE = 7
+        const val LONG_PAGE = 1234
+    }
+}

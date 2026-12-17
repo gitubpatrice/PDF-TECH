@@ -82,7 +82,6 @@ internal class EngineBinder(
         stopAfterGrace { !job.finished }
     }
 
-    /** Arrête `:pdf` après [graceMillis], si [still] le veut encore. */
-    private fun stopAfterGrace(still: () -> Boolean) =
-        time.later(graceMillis) { if (still()) Process.killProcess(Process.myPid()) }
+    /** Arrête `:pdf` après [graceMillis], si [still] le veut encore ([EngineRuntime.stop]). */
+    private fun stopAfterGrace(still: () -> Boolean) = time.later(graceMillis) { if (still()) EngineRuntime.stop() }
 }

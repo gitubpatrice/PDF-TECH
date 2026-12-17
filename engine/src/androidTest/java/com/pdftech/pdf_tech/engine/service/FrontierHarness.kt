@@ -283,6 +283,18 @@ internal abstract class FrontierHarness(serviceClass: Class<out Service> = Probe
             ?.firstOrNull { it.processName == context.packageName + suffix }
 
     /**
+     * Un second client, dans `:orphan`, lance [probe] dans `:probe` ; une fois la tâche en cours, il est tué, et
+     * [afterItsDeath] reçoit le pid de `:probe`.
+     */
+    protected fun orphanOf(probe: Probe, afterItsDeath: (probePid: Int) -> Unit) = orphanBy(
+        Intent(context, OrphanService::class.java)
+            .putExtra(OrphanService.PROBE, probe.name)
+            .putExtra(OrphanService.WORKSPACE, workspaceOf(probe).name)
+            .putExtra(OrphanService.INPUT, document.absolutePath),
+        afterItsDeath,
+    )
+
+    /**
      * Un second client, dans `:orphan` ([OrphanService]), lancé par [orphan] : une fois qu'il tient `:probe` (sa marque),
      * il est tué, et [afterItsDeath] reçoit le pid de `:probe`.
      */

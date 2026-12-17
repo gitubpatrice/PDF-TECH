@@ -617,6 +617,14 @@ class FatalOpeningProbeService : ProbeService() {
 }
 
 /**
+ * La sonde dont l'ouverture d'un document dure [ProbeRaster.SLOW_MILLIS] de plus, sous sa marque ([SlowOpener]) : un
+ * test y arrête `:probe` pendant que PdfRenderer ouvre (D-062, B.3). Même processus que [ProbeService].
+ */
+class SlowOpeningProbeService : ProbeService() {
+    override val raster: RasterOpener get() = SlowOpener
+}
+
+/**
  * Un second client, dans le processus `:orphan`, sur l'espace ([WORKSPACE]) et le document ([INPUT]) que le test a
  * préparés : lié, il fait le plan de la tâche que nomme son intention ([PROBE]), l'exécute, et laisse une marque dès
  * qu'elle tourne ; sans tâche nommée, il ouvre une session et laisse la marque une fois ouverte (D-062, B8). Le test le

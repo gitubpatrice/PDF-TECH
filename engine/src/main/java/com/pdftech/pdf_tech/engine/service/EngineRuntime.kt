@@ -1,8 +1,10 @@
 package com.pdftech.pdf_tech.engine.service
 
+import android.os.Process
 import com.pdftech.pdf_tech.engine.client.Frontier
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.locks.ReentrantLock
 
@@ -39,4 +41,16 @@ internal object EngineRuntime {
 
     /** Dit le processus épuisé ; vrai la première fois seulement. */
     fun exhaust(): Boolean = exhausted.compareAndSet(false, true)
+
+    /**
+     * Arrête ce processus de lui-même (§3), après le passage dans PdfRenderer en cours s'il y en a un : le verrou de
+     * rendu l'attend au plus [Frontier.RENDER_MILLIS]. Le client ne connaît pas la cause d'un tel arrêt, et la marque
+     * d'une session lui imputerait sa mort (D-062, A3) : elle ne nomme ainsi qu'une page qui ne rend pas la main, ce
+     * que l'échéance d'un rendu conclut aussi (B.3).
+     */
+    fun stop() {
+        // Pris ou non au bout de l'attente : le processus s'arrête, et ne le rend jamais.
+        renderLock.tryLock(Frontier.RENDER_MILLIS, TimeUnit.MILLISECONDS)
+        Process.killProcess(Process.myPid())
+    }
 }

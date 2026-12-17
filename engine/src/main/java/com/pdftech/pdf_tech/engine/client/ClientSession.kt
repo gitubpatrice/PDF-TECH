@@ -50,8 +50,8 @@ internal class ClientSession(
     override val state: StateFlow<SessionState> = current.asStateFlow()
 
     init {
-        listener.released.invokeOnCompletion { end(loss = null) }
-        val watch = link.whenStopped { cause -> end(lossAt(cause)) }
+        listener.released.invokeOnCompletion { end { null } }
+        val watch = link.whenStopped { cause -> end { lossAt(cause) } }
         engineWatch = watch
         // `:pdf` arrêté avant que la surveillance soit gardée : [end] n'a pas pu la retirer.
         if (current.value is SessionState.Ended) watch.dispose()
@@ -90,9 +90,12 @@ internal class ClientSession(
     private fun lossAt(cause: StopCause?): SessionLoss =
         mark.blamedFor(cause)?.let(SessionLoss::PageStopped) ?: SessionLoss.EngineStopped
 
-    /** La session a fini, par sa libération ([loss] nulle) ou par une perte : elle n'est plus un usager de `:pdf`. */
-    private fun end(loss: SessionLoss?) {
-        if (!moveTo(SessionState.Ended(loss)) { it !is SessionState.Ended }) return
+    /**
+     * La session a fini, par sa libération (une perte nulle) ou par une perte : elle n'est plus un usager de `:pdf`.
+     * [loss] ne se lit que si elle n'avait pas déjà fini : une perte peut lire sa marque.
+     */
+    private fun end(loss: () -> SessionLoss?) {
+        if (current.value is SessionState.Ended || !moveTo(SessionState.Ended(loss())) { it !is SessionState.Ended }) return
         engineWatch?.dispose()
         use.close()
     }

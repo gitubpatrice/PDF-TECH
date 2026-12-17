@@ -9,18 +9,24 @@ import java.io.IOException
  * l'efface au retour ([around]). Sous le verrou de rendu, un seul passage a lieu à la fois : une marque restée à la mort
  * de `:pdf` nomme la page sur laquelle il est mort, et la session qui la rendait ([blamedFor]).
  *
- * Pas de `fsync` (A3) : la marque doit survivre à `:pdf`, pas au système, et le noyau la garde dans son cache.
+ * Ce que la marque ne distingue pas : un arrêt par le système (le manque de mémoire de l'appareil) pendant un passage,
+ * imputé à sa page, le prix accepté par A3. `:pdf` qui s'arrête de lui-même attend la fin du passage en cours.
+ *
+ * Pas de `fsync` (A3) : la marque doit survivre à `:pdf`, pas au système, et le noyau la garde dans son cache. La lire
+ * est l'ouverture d'un fichier de quelques octets, que le client fait sur le fil qui apprend la mort de `:pdf`, parfois
+ * le fil principal.
  */
 internal class RenderMark(directory: File) {
     private val file = File(directory, NAME)
 
     /**
      * [block], un passage dans le natif pour la page [page], sous sa marque. Une marque qui ne s'écrit pas (le disque
-     * plein) ne l'empêche pas : la mort qui suivrait ne serait imputée à personne.
+     * plein) ne l'empêche pas : la mort qui suivrait ne serait imputée à personne. Une marque écrite en partie ne se
+     * lit pas : elle finit par [END], écrit en dernier.
      */
     fun <T> around(page: Int, block: () -> T): T {
         try {
-            file.writeText(page.toString())
+            file.writeText("$page$END")
         } catch (expected: IOException) {
             // Voir plus haut : sans marque, le passage a lieu quand même.
         }
@@ -33,13 +39,13 @@ internal class RenderMark(directory: File) {
 
     /**
      * La page que la mort de `:pdf`, arrêté pour [cause], impute à cette session : celle de sa marque, si personne n'a
-     * demandé l'arrêt ([cause] nulle) ; nulle sinon, ou sans marque. Un arrêt demandé a sa propre raison, que la
-     * marque d'un passage en cours ne change pas.
+     * demandé l'arrêt ([cause] nulle) ; nulle sinon, ou sans marque entière. Un arrêt demandé a sa propre raison, que
+     * la marque d'un passage en cours ne change pas.
      */
     fun blamedFor(cause: StopCause?): Int? = if (cause == null) read() else null
 
     private fun read(): Int? = try {
-        file.readText().toIntOrNull()
+        file.readText().takeIf { it.endsWith(END) }?.removeSuffix(END)?.toIntOrNull()
     } catch (expected: IOException) {
         null
     }
@@ -49,5 +55,6 @@ internal class RenderMark(directory: File) {
         const val OPENING = 0
 
         private const val NAME = "rendering"
+        private const val END = "\n"
     }
 }

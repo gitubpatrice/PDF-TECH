@@ -1,11 +1,11 @@
 package com.pdftech.pdf_tech.engine.service
 
 import android.app.ActivityManager.RunningAppProcessInfo
+import android.app.Service
 import android.content.ComponentName
 import android.os.Process
 import com.google.common.truth.Truth.assertThat
 import com.pdftech.pdf_tech.engine.client.EngineProcess
-import com.pdftech.pdf_tech.engine.client.EngineSessions
 import com.pdftech.pdf_tech.engine.client.RenderMark
 import com.pdftech.pdf_tech.engine.client.StopCause
 import com.pdftech.pdf_tech.engine.contract.Failure
@@ -14,11 +14,13 @@ import com.pdftech.pdf_tech.engine.contract.Outcome
 import com.pdftech.pdf_tech.engine.contract.PageFrame
 import com.pdftech.pdf_tech.engine.contract.Refusal
 import com.pdftech.pdf_tech.engine.contract.Rendering
+import com.pdftech.pdf_tech.engine.contract.Session
 import com.pdftech.pdf_tech.engine.contract.SessionLoss
 import com.pdftech.pdf_tech.engine.contract.SessionState
+import com.pdftech.pdf_tech.engine.contract.WorkspaceRef
 import com.pdftech.pdf_tech.engine.document.Corpus
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import org.junit.Test
 
 /**
@@ -39,12 +41,11 @@ internal class SessionLossTest : SessionHarness() {
     fun eachPassInPdfRendererIsMarkedUntilItReturns() {
         val workspace = newWorkspace()
         val session = open(pages, workspace)
-        val mark = RenderMark(directoryOf(workspace))
+        val mark = markIn(workspace)
         assertThat(mark.blamedFor(null)).isNull()
 
         val slow = scope.async { session.render(PAGE, SLOW) }
-        Thread.sleep(IN_FLIGHT_MILLIS)
-        assertThat(mark.blamedFor(null)).isEqualTo(PAGE)
+        assertMarked(mark, PAGE)
         assertThat(awaited(slow)).isInstanceOf(Rendering.Rendered::class.java)
         assertThat(mark.blamedFor(null)).isNull()
 
@@ -79,13 +80,28 @@ internal class SessionLossTest : SessionHarness() {
         val workspace = newWorkspace()
         val session = open(pages, workspace)
         val slow = scope.async { session.render(PAGE, SLOW) }
-        Thread.sleep(IN_FLIGHT_MILLIS)
+        assertMarked(markIn(workspace), PAGE)
 
         process.link().stop(StopCause.Watchdog)
 
         assertThat(awaited(slow)).isEqualTo(Rendering.Ended)
         assertThat(ended(session)).isEqualTo(SessionState.Ended(SessionLoss.EngineStopped))
-        assertThat(RenderMark(directoryOf(workspace)).blamedFor(null)).isEqualTo(PAGE)
+        assertThat(markIn(workspace).blamedFor(null)).isEqualTo(PAGE)
+    }
+
+    /**
+     * `:probe` qui s'arrête de lui-même (ici, orphelin d'une tâche qui ne rend pas la main, après sa grâce) attend la
+     * fin du passage dans PdfRenderer en cours. Le client ne connaît pas la cause d'un tel arrêt : deux sessions qui
+     * rendent sans cesse, et tiennent le verrou de rendu à tour de rôle, finissent sans que la mort leur soit imputée.
+     */
+    @Test
+    fun anEngineThatStopsItselfLetsThePassInPdfRendererEnd() {
+        val rendering = List(2) { open(pages) }
+        rendering.forEach(::renderUntilItEnds)
+
+        orphanOf(Probe.STUCK) {
+            rendering.forEach { assertThat(ended(it)).isEqualTo(SessionState.Ended(SessionLoss.EngineStopped)) }
+        }
     }
 
     /**
@@ -112,16 +128,28 @@ internal class SessionLossTest : SessionHarness() {
     @Test
     fun anOpeningThatKillsTheEngineIsUnreadable() {
         val other = open()
-        val fatal = EngineSessions(
-            context,
-            EngineProcess(context, ComponentName(context, FatalOpeningProbeService::class.java)),
-            Dispatchers.IO,
-            scope,
-            GRACE_MILLIS,
-        )
+        val fatal = sessionsOf(probeProcess(FatalOpeningProbeService::class.java))
 
         assertThat(openOutcome(readsDocument, client = fatal)).isEqualTo(Outcome.Refused(listOf(Refusal.Unreadable)))
         assertThat(ended(other)).isEqualTo(SessionState.Ended(SessionLoss.EngineStopped))
+    }
+
+    /**
+     * Un arrêt que le client demande pendant que PdfRenderer ouvre un document (ici, pour le chien de garde d'une
+     * tâche) ne le dit pas illisible, bien que la marque de l'ouverture soit restée : l'ouverture finit
+     * `Failed(EngineStopped)`, que l'appli peut rejouer.
+     */
+    @Test
+    fun aStopAskedDuringAnOpeningIsNotImputedToTheDocument() {
+        val slowProcess = probeProcess(SlowOpeningProbeService::class.java)
+        val workspace = newWorkspace()
+        val opening = scope.async { sessionsOf(slowProcess).open(InputRef(0), null, workspace, readsDocument) }
+        assertMarked(markIn(workspace), RenderMark.OPENING)
+
+        slowProcess.acquire().use { slowProcess.link().stop(StopCause.Watchdog) }
+
+        assertThat(awaited(opening)).isEqualTo(Outcome.Failed(Failure.EngineStopped))
+        assertThat(markIn(workspace).blamedFor(null)).isEqualTo(RenderMark.OPENING)
     }
 
     /**
@@ -144,6 +172,30 @@ internal class SessionLossTest : SessionHarness() {
         assertThat(probe.importance).isLessThan(RunningAppProcessInfo.IMPORTANCE_CACHED)
         assertRendersAsPdfRenderer(session)
     }
+
+    /** La marque des passages de la session de [workspace], que le client lit. */
+    private fun markIn(workspace: WorkspaceRef) = RenderMark(directoryOf(workspace))
+
+    /** [mark] nomme [page] avant le délai : le passage a commencé, et dure. */
+    private fun assertMarked(mark: RenderMark, page: Int) {
+        assertThat(waitUntil(TIMEOUT_MILLIS) { mark.blamedFor(null) == page }).isTrue()
+    }
+
+    /** [session] rend sa page lentement, encore et encore, jusqu'à sa fin. */
+    private fun renderUntilItEnds(session: Session) {
+        scope.launch {
+            while (true) {
+                when (val rendering = session.render(PAGE, SLOW)) {
+                    is Rendering.Rendered -> rendering.image.recycle()
+                    Rendering.PageUnrenderable -> Unit
+                    Rendering.Ended -> break
+                }
+            }
+        }
+    }
+
+    /** Un processus client du service [serviceClass] de `:probe`, à lui. */
+    private fun probeProcess(serviceClass: Class<out Service>) = EngineProcess(context, ComponentName(context, serviceClass))
 
     private companion object {
         /** La page que les tests rendent, la deuxième du document. */

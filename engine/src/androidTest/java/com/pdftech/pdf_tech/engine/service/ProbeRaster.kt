@@ -11,7 +11,8 @@ import com.pdftech.pdf_tech.engine.raster.RasterOpening
 
 /**
  * L'ouvreur des documents à rendre de la sonde : le vrai ([PdfRendererOpener]), perdu quand il l'est, dont un rendu
- * fait, avant de dessiner, sous le verrou de rendu et sous sa marque, ce que dit la largeur de son cadre :
+ * fait, avant de dessiner, sous le verrou de rendu et sous la marque que la session a posée, ce que dit la largeur de
+ * son cadre :
  * - [SLOW_WIDTH] pixels : il dort [SLOW_MILLIS], comme une page lourde ;
  * - [COLLECTING_WIDTH] : il fait passer le ramasse-miettes de `:probe`, puis attend les finalisations qu'il a laissées ;
  * - [DYING_WIDTH] : il arrête `:probe`, comme une page qui fait planter PdfRenderer ;
@@ -61,6 +62,17 @@ internal object ProbeRaster : RasterOpener {
  */
 internal object FatalOpener : RasterOpener {
     override fun open(file: ParcelFileDescriptor): RasterOpening = die()
+}
+
+/**
+ * L'ouvreur de [SlowOpeningProbeService] : celui de la sonde, qui dort [ProbeRaster.SLOW_MILLIS] avant d'ouvrir, sous la
+ * marque de l'ouverture, comme un document long à ouvrir.
+ */
+internal object SlowOpener : RasterOpener by ProbeRaster {
+    override fun open(file: ParcelFileDescriptor): RasterOpening {
+        Thread.sleep(ProbeRaster.SLOW_MILLIS)
+        return ProbeRaster.open(file)
+    }
 }
 
 /** Arrête `:probe` d'un signal qu'il ne peut ni attraper ni ignorer, comme le plantage du natif de PdfRenderer. */

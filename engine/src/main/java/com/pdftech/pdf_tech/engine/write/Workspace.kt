@@ -17,7 +17,7 @@ import java.nio.file.LinkOption
  * le moteur ne le crée jamais.
  * Il y crée `scratch/`, le dossier d'appoint de PdfBox, qu'il vide au début et à la fin de chaque étape, quelle qu'en
  * soit l'issue, `input/`, où `check` copie l'entrée jugée, et `out/`, où il écrit ses sorties (D-057). Une session de
- * la visionneuse y laisse aussi la marque du passage dans PdfRenderer qui a tué `:pdf`
+ * la visionneuse y laisse aussi la marque du passage dans PdfRenderer en cours quand `:pdf` s'est arrêté
  * ([com.pdftech.pdf_tech.engine.client.RenderMark]).
  *
  * @throws IllegalStateException l'appli n'a pas créé l'espace.

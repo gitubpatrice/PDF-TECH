@@ -62,7 +62,8 @@ public sealed interface SessionLoss {
 
     /**
      * `:pdf` s'est arrêté pendant que PdfRenderer rendait la page [page] de ce document (A3) : rouvrir entame le
-     * budget, et cette page ne se redemande pas.
+     * budget, et cette page ne se redemande pas. Un arrêt par le système à ce moment (le manque de mémoire de
+     * l'appareil) ne se distingue pas d'un plantage sur la page.
      */
     public data class PageStopped(val page: Int) : SessionLoss
 }

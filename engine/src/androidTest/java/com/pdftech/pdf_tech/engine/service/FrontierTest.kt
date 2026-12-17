@@ -1,7 +1,6 @@
 package com.pdftech.pdf_tech.engine.service
 
 import android.content.ComponentName
-import android.content.Intent
 import android.os.Build
 import com.google.common.truth.Truth.assertThat
 import com.pdftech.pdf_tech.engine.client.EngineConnection
@@ -473,18 +472,6 @@ internal class FrontierTest : FrontierHarness() {
         assertThat(outcome(Probe.BINDERS.request(workspace), on = on)).isInstanceOf(Outcome.Done::class.java)
         return seenIn(workspace).single().toInt()
     }
-
-    /**
-     * Un second client, dans `:orphan`, lance [probe] dans `:probe` ; une fois la tâche en cours, il est tué, et
-     * [afterItsDeath] reçoit le pid de `:probe`.
-     */
-    private fun orphanOf(probe: Probe, afterItsDeath: (probePid: Int) -> Unit) = orphanBy(
-        Intent(context, OrphanService::class.java)
-            .putExtra(OrphanService.PROBE, probe.name)
-            .putExtra(OrphanService.WORKSPACE, workspaceOf(probe).name)
-            .putExtra(OrphanService.INPUT, document.absolutePath),
-        afterItsDeath,
-    )
 
     private companion object {
         const val NEVER_MILLIS = 600_000L
