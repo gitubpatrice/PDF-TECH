@@ -117,9 +117,14 @@ internal object Frontier {
     const val MAX_SESSIONS = 2
 
     /**
-     * L'échéance d'un rendu de page (D-062, B7), qui borne aussi l'attente d'une place de session (B3) : la session
-     * fermée qui la tient la rend dès que son rendu en vol a fini. **Provisoire** : B.3 la fixe par sa règle écrite,
-     * mesurée sur le Galaxy S9, et le client l'impose alors à chaque rendu.
+     * L'échéance d'un rendu de page (D-062, B7) : passé ce délai, le client arrête `:pdf` ([RenderCalls]). Quatre fois
+     * le plus long appel entier mesuré sur le Galaxy S9 au plafond de pixels, arrondi à la seconde au-dessus (D-062,
+     * précisions de B.3.2) : 4 × 1,29 s, la page la plus lente des deux corpus rendue pendant qu'elle-même tient le
+     * verrou dans une autre session.
+     *
+     * Elle borne aussi deux attentes du même événement, la fin d'un passage dans PdfRenderer : celle d'une place de
+     * session (B3), que la session fermée rend dès que son rendu en vol a fini, et l'arrêt de `:pdf` par lui-même, qui
+     * attend le verrou de rendu (`EngineRuntime.stop`).
      */
-    const val RENDER_MILLIS = 10_000L
+    const val RENDER_MILLIS = 6_000L
 }
