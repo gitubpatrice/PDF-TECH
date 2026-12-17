@@ -108,11 +108,8 @@ internal class EngineJobs(
         use.close()
     }
 
-    /**
-     * Le lien de `:pdf` ([EngineProcess.link]). Lancer une tâche après [close] est une erreur de programmation ; un
-     * [close] venu pendant l'attente d'un lien neuf la fait lever aussi, par [EngineProcess], qui n'a plus d'usager.
-     */
-    private suspend fun connection(): EngineConnection {
+    /** Le lien de `:pdf` ([EngineProcess.link]). Lancer une tâche après [close] est une erreur de programmation. */
+    private fun connection(): EngineConnection {
         synchronized(this) { check(!closed) { "tâche lancée après la fermeture du client" } }
         return process.link()
     }

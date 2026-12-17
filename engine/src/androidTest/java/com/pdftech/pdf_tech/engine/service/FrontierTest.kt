@@ -18,7 +18,6 @@ import com.pdftech.pdf_tech.engine.client.JobListener
 import com.pdftech.pdf_tech.engine.client.JobRequest
 import com.pdftech.pdf_tech.engine.client.JobResult
 import com.pdftech.pdf_tech.engine.client.JobStage
-import com.pdftech.pdf_tech.engine.client.StopCause
 import com.pdftech.pdf_tech.engine.contract.Failure
 import com.pdftech.pdf_tech.engine.contract.JobEvent
 import com.pdftech.pdf_tech.engine.contract.Outcome
@@ -294,33 +293,12 @@ internal class FrontierTest : FrontierHarness() {
         assertThat(outcome(Probe.DONE)).isInstanceOf(Outcome.Done::class.java)
     }
 
-    /** Lancée aussitôt après un plantage de `:pdf`, la tâche suivante part dans un neuf, quand le système l'a vu mort. */
+    /** Lancée aussitôt après un plantage de `:pdf`, la tâche suivante part dans un neuf ([EngineProcess]). */
     @Test
     fun aJobLaunchedRightAfterACrashRunsInAFreshEngine() {
         repeat(CRASH_ROUNDS) {
             assertThat(outcome(Probe.DIE)).isEqualTo(Outcome.Failed(Failure.EngineStopped))
             assertThat(outcome(Probe.DONE)).isInstanceOf(Outcome.Done::class.java)
-        }
-    }
-
-    /**
-     * Avant un lien neuf, le client attend que le système ait oublié le `:pdf` arrêté, pas seulement que sa mort soit
-     * vue ici : le système donnerait sinon au lien neuf le binder du processus mourant.
-     */
-    @Test
-    fun aLinkWhoseEngineIsStoppedWaitsUntilTheSystemForgetsIt() {
-        val link = EngineConnection(context, service)
-        try {
-            runBlocking { withTimeout(TIMEOUT_MILLIS) { checkNotNull(link.ready()) } }
-            val pid = checkNotNull(pidOf(PROBE))
-
-            link.stop(StopCause.Watchdog)
-            runBlocking { link.awaitGone() }
-
-            assertThat(pidOf(PROBE)).isNotEqualTo(pid)
-            assertThat(link.stopped).isTrue()
-        } finally {
-            link.close()
         }
     }
 

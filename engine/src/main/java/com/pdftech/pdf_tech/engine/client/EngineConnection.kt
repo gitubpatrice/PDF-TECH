@@ -1,6 +1,5 @@
 package com.pdftech.pdf_tech.engine.client
 
-import android.app.ActivityManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -10,7 +9,6 @@ import android.os.Process
 import android.os.RemoteException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.DisposableHandle
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
@@ -106,27 +104,13 @@ internal class EngineConnection(context: Context, component: ComponentName) : Au
     /**
      * Arrête `:pdf` pour [cause] (§3 ; D-062, A2) : la première cause l'emporte, et c'est elle que chaque usager
      * reçoit avec la mort ([whenStopped]) ; une seconde ne fait rien. La mort arrive ensuite par [death], comme toute
-     * autre ; le lien suivant l'attend ([awaitGone]). Rien à faire si ce lien n'a plus de `:pdf` : son pid pourrait
-     * être celui d'un autre.
+     * autre ; le lien suivant n'attend pas qu'elle arrive ([EngineProcess]). Rien à faire si ce lien n'a plus de
+     * `:pdf` : son pid pourrait être celui d'un autre.
      */
     fun stop(cause: StopCause) {
         val target = pid
         if (target == 0 || stopped || !this.cause.compareAndSet(null, cause)) return
         Process.killProcess(target)
-    }
-
-    /**
-     * Si `:pdf` s'est arrêté sous ce lien, ou si le client l'a arrêté : attend que le système ait oublié son processus
-     * (borné), puis tient le lien pour arrêté. Un lien neuf créé avant recevrait du système le binder déjà publié du
-     * processus mourant, et sa tâche finirait sans avoir tourné. La mort se voit ici avant que le système l'ait traitée
-     * (vu sur le Galaxy S9) : la notification de [death] ne suffit pas.
-     */
-    suspend fun awaitGone() {
-        if (usable) return
-        withTimeoutOrNull(Frontier.DEATH_NOTICE_MILLIS) {
-            while (systemKnows(pid)) delay(POLL_MILLIS)
-        }
-        lost()
     }
 
     /**
@@ -159,13 +143,5 @@ internal class EngineConnection(context: Context, component: ComponentName) : Au
         connected.complete(null)
         stopListeners.forEach { it(cause.get()) }
         close()
-    }
-
-    /** Le système compte encore [target] parmi les processus de l'appli (les siens seuls lui sont montrés). */
-    private fun systemKnows(target: Int): Boolean = target != 0 &&
-        app.getSystemService(ActivityManager::class.java).runningAppProcesses.orEmpty().any { it.pid == target }
-
-    private companion object {
-        const val POLL_MILLIS = 20L
     }
 }

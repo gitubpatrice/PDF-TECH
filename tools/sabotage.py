@@ -77,13 +77,9 @@ Un test des mesures (`PartEMeasuresTest`, `RelaunchMeasuresTest`) se joue dans l
 (`-Ppdftech.mesures=true`), avec `-e mesures 1`. Une méthode nommée qui se saute (un corpus absent de l'émulateur) ne
 dit rien : son sabotage est NON JOUÉ, son témoin ROUGE.
 
-Une garde contre une course que l'émulateur ne montre pas (le système y traite une mort avant que le client la
-voie) porte où elle a été vue échouer : le banc la nomme sans la jouer, son témoin passe ici comme les autres, et
-sa preuve est au journal des relectures (§17).
-
-Une garde contre un défaut d'Android que les versions suivantes corrigent porte la plus haute API qui le montre
-(`max_api`) : sur un émulateur plus récent, le banc la nomme sans la jouer ; elle se joue sur un émulateur assez
-ancien (l'API 26).
+Un sabotage qui ne se voit que jusqu'à une version d'Android (une garde contre un défaut que les suivantes
+corrigent, ou contre un défaut qu'elles introduisent, supposé partout) porte la plus haute API qui le montre
+(`max_api`) : sur un émulateur plus récent, le banc le nomme sans le jouer ; il se joue sur l'API 26.
 
 À relancer quand le code d'une suite ou ses tests changent, avant la PR. Il compile une fois par sabotage : une
 demi-heure environ pour la frontière.
@@ -205,7 +201,6 @@ class Sabotage(NamedTuple):
     old: str  # texte d'origine, présent une seule fois
     new: str  # texte saboté
     test: str  # « Classe#méthode » qui doit échouer ; une méthode seule est de la classe de la suite
-    seen_elsewhere: str = ""  # une course que l'émulateur ne montre pas : où elle a été vue échouer
     sources: str = SOURCES  # le code du moteur, ou celui de ses tests instrumentés (TEST_SOURCES)
     max_api: int = 0  # un défaut d'Android que les versions suivantes corrigent : la plus haute API qui le montre
 
@@ -237,19 +232,17 @@ FRONTIER = [Sabotage(*entry) for entry in [
      "                if (result.exhaustsEngine) link.stop(StopCause.Exhausted)",
      "                result.hashCode()",
      "anEngineOutOfMemorySaysSoAndTheNextJobRunsInAFreshOne"),
-    ("lien neuf avant que le système oublie", "client/EngineConnection.kt",
-     "            while (systemKnows(pid)) delay(POLL_MILLIS)",
-     "            delay(0)",
-     "aLinkWhoseEngineIsStoppedWaitsUntilTheSystemForgetsIt"),
-    # D-062, A : le processus et ses usagers. Le premier défaut est d'Android 8 à 10 (`removeConnectionLocked`).
-    ("ancien lien délié après la liaison du neuf", "client/EngineProcess.kt",
-     "                    seen?.close()" + NL,
-     "",
-     "EngineProcessTest#aLinkAskedFromTheDeathNoticeStartsAFreshEngineEachTime", "", SOURCES, 29),
-    ("lien neuf sans attente, après un arrêt", "client/EngineProcess.kt",
-     "            seen?.awaitGone()" + NL,
-     "",
+    # D-062, A : le processus et ses usagers. L'ancien lien délié avant la liaison du neuf garde de deux défauts
+    # d'Android : le binder publié du processus arrêté, donné au lien neuf tant qu'un ancien tient le service (toutes
+    # versions) ; le service retiré des services à démarrer par une déliaison tardive (Android 8 à 10 seulement).
+    ("ancien lien gardé lié, binder de l'arrêté", "client/EngineProcess.kt",
+     "        current?.let { if (it.usable) return it else it.close() }",
+     "        current?.let { if (it.usable) return it }",
      "EngineProcessTest#aLinkAskedRightAfterAStopStartsAFreshEngineEachTime"),
+    ("ancien lien gardé lié, service rayé", "client/EngineProcess.kt",
+     "        current?.let { if (it.usable) return it else it.close() }",
+     "        current?.let { if (it.usable) return it }",
+     "EngineProcessTest#aLinkAskedFromTheDeathNoticeStartsAFreshEngineEachTime", SOURCES, 29),
     ("cause d'un arrêt perdue", "client/EngineConnection.kt",
      "        stopListeners.forEach { it(cause.get()) }",
      "        stopListeners.forEach { it(null) }",
@@ -388,8 +381,8 @@ FRONTIER = [Sabotage(*entry) for entry in [
      "        stopListeners.forEach { it(cause.get()) }",
      "anEngineThatDiesFailsTheJobAndTheNextOneStartsAfresh"),
     ("lien mort réutilisé", "client/EngineProcess.kt",
-     "            if (seen != null && seen.usable) return seen",
-     "            if (seen != null) return seen",
+     "        current?.let { if (it.usable) return it else it.close() }",
+     "        current?.let { return it }",
      "anEngineThatDiesFailsTheJobAndTheNextOneStartsAfresh"),
     # Le plan, puis l'exécution qui le refait (R-12, D-056) : la tâche sur un document, l'étape à la frontière.
     ("étape de plan exécutée comme une exécution", "service/ToolLane.kt",
@@ -1765,8 +1758,8 @@ PIVOTER = [Sabotage(*entry) for entry in [
 ]]
 
 # Le PdfRenderer d'Android 11 à 15 ne voit pas la révision d'une page compressée d'un fichier hybride (D-061, E4) :
-# l'oracle le dit ([HiddenRevisions], code des tests). Ses pages se voient partout ; sa version d'Android, sur l'une
-# ou l'autre famille d'appareils seulement : le banc se joue sur l'API 34, le reste a été vu sur l'API 26 et le S9.
+# l'oracle le dit ([HiddenRevisions], code des tests). Ses pages se voient sur l'API 34. Le défaut supposé partout ne
+# se voit que sur un Android qui ne l'a pas : jusqu'à l'API 29 (vu sur l'API 26 et le S9, le 2026-12-16).
 REVISION_SHOWN = "RotationOracleTest#aRotationAddedByARevisionTurnsOnScreenWhereverPdfRendererReadsTheRevision"
 PIVOTER += [Sabotage(*entry, sources=TEST_SOURCES) for entry in [
     ("page compressée d'un hybride non cachée", "pages/HiddenRevisions.kt",
@@ -1785,11 +1778,11 @@ PIVOTER += [Sabotage(*entry, sources=TEST_SOURCES) for entry in [
      "= Build.VERSION.SDK_INT in FIRST_AFFECTED..LAST_AFFECTED",
      "= false",
      REVISION_SHOWN),
-    ("défaut de PdfRenderer supposé partout", "pages/HiddenRevisions.kt",
-     "= Build.VERSION.SDK_INT in FIRST_AFFECTED..LAST_AFFECTED",
-     "= true",
-     REVISION_SHOWN, "API 26 et S9, le 2026-12-16"),
 ]]
+PIVOTER += [Sabotage("défaut de PdfRenderer supposé partout", "pages/HiddenRevisions.kt",
+                     "= Build.VERSION.SDK_INT in FIRST_AFFECTED..LAST_AFFECTED",
+                     "= true",
+                     REVISION_SHOWN, sources=TEST_SOURCES, max_api=29)]
 
 PLAFONDS = [Sabotage(*entry) for entry in [
     # La taille de l'entrée, avant la copie, seule et avant la place (D-060, décision 3, phase 1).
@@ -2723,9 +2716,6 @@ def main() -> int:
         for sabotage in sabotages:
             path = copy / sabotage.sources / sabotage.file
             pristine = path.read_bytes().decode("utf-8")
-            if sabotage.seen_elsewhere:
-                print(f"{sabotage.name:42} {sabotage.test:62} hors émulateur ({sabotage.seen_elsewhere})", flush=True)
-                continue
             if not shown_on(sabotage, bench.api):
                 print(f"{sabotage.name:42} {sabotage.test:62} invisible sous l'API {bench.api} "
                       f"(à jouer sous l'API {sabotage.max_api} au plus)", flush=True)

@@ -109,10 +109,4 @@ internal object Frontier {
      * arrondi à la seconde au-dessus (D-061, E3.5) : 2 × 2,07 s × 4, l'écriture de la révision au plafond.
      */
     const val GRACE_MILLIS = 17_000L
-
-    /**
-     * Le temps, au plus, qu'un `:pdf` arrêté soit oublié du système avant qu'un lien neuf se crée ; au-delà, le lien
-     * neuf se crée quand même. Quelques dizaines de millisecondes d'ordinaire.
-     */
-    const val DEATH_NOTICE_MILLIS = 2_000L
 }

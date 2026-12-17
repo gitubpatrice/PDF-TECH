@@ -62,7 +62,7 @@ internal class EngineProcessTest : FrontierHarness() {
         repeat(DEATHS) {
             val pid = checkNotNull(pidOf(PROBE))
             val next = CompletableDeferred<EngineConnection>()
-            link.whenStopped { if (!next.isCompleted) next.complete(runBlocking { process.link() }) }
+            link.whenStopped { if (!next.isCompleted) next.complete(process.link()) }
 
             val killed = SystemClock.elapsedRealtime()
             Process.killProcess(pid)
@@ -77,8 +77,9 @@ internal class EngineProcessTest : FrontierHarness() {
 
     /**
      * Le lien suivant, demandé aussitôt que le client a arrêté `:pdf` (chien de garde, tas épuisé), part dans un `:pdf`
-     * neuf, trois fois de suite. Le processus arrêté vit peut-être encore, et le système donnerait au lien neuf son
-     * binder déjà publié ([EngineConnection.awaitGone]) : son pid serait celui du processus arrêté, ou ne viendrait pas.
+     * neuf, trois fois de suite. Le processus arrêté vit peut-être encore : tant que l'ancien lien tient le service, le
+     * système donne au lien neuf son binder déjà publié ([EngineProcess]), dont le pid est celui du processus arrêté,
+     * ou ne vient pas.
      */
     @Test
     fun aLinkAskedRightAfterAStopStartsAFreshEngineEachTime() {
@@ -87,15 +88,13 @@ internal class EngineProcessTest : FrontierHarness() {
             val stopped = engineOf(link).pid()
 
             link.stop(StopCause.Watchdog)
-            link = runBlocking { withTimeout(TIMEOUT_MILLIS) { process.link() } }
+            link = process.link()
 
             assertThat(engineOf(link).pid()).isNotEqualTo(stopped)
         }
     }
 
-    private fun readyLink(): EngineConnection = runBlocking {
-        withTimeout(TIMEOUT_MILLIS) { process.link().also { engineOf(it) } }
-    }
+    private fun readyLink(): EngineConnection = process.link().also { engineOf(it) }
 
     private fun engineOf(link: EngineConnection): IEngineService =
         checkNotNull(runBlocking { link.ready() }) { ":probe n'a pas démarré" }
