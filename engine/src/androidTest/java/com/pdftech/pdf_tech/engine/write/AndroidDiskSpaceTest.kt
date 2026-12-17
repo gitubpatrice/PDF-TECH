@@ -4,6 +4,7 @@ import android.os.storage.StorageManager
 import android.system.Os
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.common.truth.Truth.assertThat
+import com.pdftech.pdf_tech.engine.contract.WorkspaceRef
 import com.pdftech.pdf_tech.engine.document.DiskFullException
 import org.junit.After
 import org.junit.Assert.assertThrows
@@ -52,7 +53,7 @@ class AndroidDiskSpaceTest {
     /** Android vide les caches quand la place manque, et à chaque demande de place, la nôtre comprise (D-058). */
     @Test
     fun theWorkspacesLiveOutsideTheCacheAndroidEmpties() {
-        assertThat(Workspaces.rootIn(context).parentFile).isEqualTo(context.noBackupFilesDir)
+        assertThat(WorkspaceRef.rootIn(context).parentFile).isEqualTo(context.noBackupFilesDir)
     }
 
     /**

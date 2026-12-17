@@ -1,5 +1,6 @@
 package com.pdftech.pdf_tech.engine.client
 
+import android.content.Context
 import com.pdftech.pdf_tech.engine.contract.InputRef
 import com.pdftech.pdf_tech.engine.contract.Outcome
 import com.pdftech.pdf_tech.engine.contract.Password
@@ -12,14 +13,18 @@ import kotlinx.coroutines.withContext
 /**
  * Les sessions de la visionneuse, côté appli (D-062, B) : [open] ouvre un document dans `:pdf`, pour en rendre les
  * pages jusqu'à sa fermeture. L'ouverture est une tâche de `:pdf` : elle s'annule comme une tâche, sous le même chien
- * de garde ([abandon]) ; chaque session ouverte est ensuite un usager de [process] jusqu'à sa fin.
+ * de garde ([abandon]) ; chaque session ouverte est ensuite un usager de [process] jusqu'à sa fin. Les espaces de travail
+ * sont ceux de l'appli [context] : une mort de `:pdf` s'y lit (B.3).
  */
 internal class EngineSessions(
+    context: Context,
     private val process: EngineProcess,
     private val io: CoroutineDispatcher,
     private val scope: CoroutineScope,
     private val graceMillis: Long = Frontier.GRACE_MILLIS,
 ) {
+    private val app = context.applicationContext
+
     /**
      * Ouvre [input], avec [password], dans [workspace], l'espace de travail que l'appli a créé pour cette seule session
      * (B4) : la session, ou ce qui l'a refusée (deux sessions déjà ouvertes, un document illisible…), ou ce qui l'a
@@ -40,7 +45,8 @@ internal class EngineSessions(
         val id = process.newId()
         val listener = SessionListener(link)
         val source = InputSource(listOf(input), inputs)
-        val engineStopped = link.whenStopped { listener.engineStopped() }
+        val mark = RenderMark(workspace.directoryIn(app))
+        val engineStopped = link.whenStopped { cause -> listener.engineStopped(blamed = mark.blamedFor(cause) != null) }
         var started = false
         var outcome: Outcome<Session>? = null
         try {
@@ -48,9 +54,9 @@ internal class EngineSessions(
             withContext(io) {
                 started = link.submit { it.openSession(SessionRequest(id, input, password, workspace), source, listener) }
             }
-            if (!started) listener.engineStopped()
+            if (!started) listener.engineStopped(blamed = false)
             outcome = when (val opening = listener.opening.await()) {
-                is SessionOpening.Opened -> Outcome.Done(ClientSession(opening, link, listener, io, use))
+                is SessionOpening.Opened -> Outcome.Done(ClientSession(opening, link, listener, mark, io, use))
                 is SessionOpening.NotOpened -> opening.toOutcome()
             }
             return outcome

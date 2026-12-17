@@ -49,10 +49,22 @@ public sealed interface SessionState {
     public data class Ended(val loss: SessionLoss?) : SessionState
 }
 
-/** Ce qui a fini une session sans que l'appli l'ait fermée (B1). */
+/**
+ * Ce qui a fini une session sans que l'appli l'ait fermée (B1). La visionneuse rouvre le document dans une session
+ * neuve, et son budget de réouvertures ne compte que les pertes dont il est la cause (A4).
+ */
 public sealed interface SessionLoss {
-    /** `:pdf` s'est arrêté : planté sur un fichier, arrêté faute de mémoire ou par le chien de garde (§3). */
+    /**
+     * `:pdf` s'est arrêté sans que ce document en soit tenu pour la cause : par le chien de garde d'une tâche, faute
+     * de mémoire, ou planté sur un autre document (§3). Rouvrir ne coûte rien au budget.
+     */
     public data object EngineStopped : SessionLoss
+
+    /**
+     * `:pdf` s'est arrêté pendant que PdfRenderer rendait la page [page] de ce document (A3) : rouvrir entame le
+     * budget, et cette page ne se redemande pas.
+     */
+    public data class PageStopped(val page: Int) : SessionLoss
 }
 
 /** L'issue d'un rendu de page. */

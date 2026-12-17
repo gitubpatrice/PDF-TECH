@@ -36,6 +36,7 @@ import com.pdftech.pdf_tech.engine.job.JobCancelledException
 import com.pdftech.pdf_tech.engine.job.ModifyScope
 import com.pdftech.pdf_tech.engine.job.Phase
 import com.pdftech.pdf_tech.engine.job.StepProgress
+import com.pdftech.pdf_tech.engine.raster.RasterOpener
 import com.pdftech.pdf_tech.engine.write.DiskSpace
 import com.pdftech.pdf_tech.engine.write.MORE_THAN_ANY_DISK
 import com.pdftech.pdf_tech.engine.write.Revision
@@ -350,7 +351,7 @@ internal enum class Probe {
      */
     fun workspaceIn(context: Context): WorkspaceRef {
         val workspace = WorkspaceRef("sonde-${UUID.randomUUID()}")
-        val directory = File(Workspaces.rootIn(context), workspace.name)
+        val directory = workspace.directoryIn(context)
         check(directory.mkdirs()) { "espace de travail non créé" }
         File(directory, ProbeTools.BEHAVIOUR).writeText(name)
         return workspace
@@ -560,19 +561,23 @@ private fun descend(): Int = descend() + 1
  * suit une déliaison. PdfBox n'y garde rien en mémoire : chaque document ouvert déborde dans le `scratch/` de sa
  * demande, ce que les tests regardent, sans un document de plus de 32 Mio.
  *
- * Ses sessions rendent par [ProbeRaster], et une ouverture y attend une place au plus [PLACE_WAIT_MILLIS] : assez pour
- * qu'une session fermée pendant un rendu lent la rende, assez peu pour qu'un test voie vite un refus. Un tube y est
- * copié jusqu'à [SESSION_INPUT_BYTES] : un document court du corpus passe, un long est refusé.
+ * Ses sessions rendent par [raster], [ProbeRaster] ici, et une ouverture y attend une place au plus
+ * [PLACE_WAIT_MILLIS] : assez pour qu'une session fermée pendant un rendu lent la rende, assez peu pour qu'un test voie
+ * vite un refus. Un tube y est copié jusqu'à [SESSION_INPUT_BYTES] : un document court du corpus passe, un long est
+ * refusé.
  */
 open class ProbeService(private val graceMillis: Long = GRACE_MILLIS) : Service() {
+    /** L'ouvreur des documents des sessions. */
+    internal open val raster: RasterOpener get() = ProbeRaster
+
     private val binder by lazy {
         binders.incrementAndGet()
-        val root = Workspaces.rootIn(this)
+        val root = WorkspaceRef.rootIn(this)
         val space = DiskSpace.of(this)
         EngineBinder(
             ProbeTools(root),
             Workspaces(root, space, mainMemoryBytes = 0),
-            SessionRules(ProbeRaster, SESSION_LIMITS, PLACE_WAIT_MILLIS),
+            SessionRules(raster, SESSION_LIMITS, PLACE_WAIT_MILLIS),
             graceMillis,
         )
     }
@@ -602,6 +607,14 @@ open class ProbeService(private val graceMillis: Long = GRACE_MILLIS) : Service(
  * [ProbeService] ; une heure de grâce, plus que tout test.
  */
 class PatientProbeService : ProbeService(graceMillis = 3_600_000L)
+
+/**
+ * La sonde dont l'ouverture d'un document arrête `:probe` pendant que PdfRenderer l'ouvre ([FatalOpener]), comme un
+ * PDF qui le ferait planter (D-062, B.3). Même processus que [ProbeService].
+ */
+class FatalOpeningProbeService : ProbeService() {
+    override val raster: RasterOpener get() = FatalOpener
+}
 
 /**
  * Un second client, dans le processus `:orphan`, sur l'espace ([WORKSPACE]) et le document ([INPUT]) que le test a
@@ -642,7 +655,7 @@ class OrphanService : Service() {
 
     /** La session ne se ferme pas : elle dure jusqu'à ce qu'on tue ce processus. */
     private suspend fun holdASession(process: EngineProcess, workspace: WorkspaceRef, inputs: InputOpener) {
-        val opened = EngineSessions(process, Dispatchers.IO, scope).open(InputRef(0), null, workspace, inputs)
+        val opened = EngineSessions(this, process, Dispatchers.IO, scope).open(InputRef(0), null, workspace, inputs)
         if (opened is Outcome.Done) startedMarker(this).createNewFile()
     }
 

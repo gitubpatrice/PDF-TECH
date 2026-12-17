@@ -3,6 +3,7 @@ package com.pdftech.pdf_tech.engine.service
 import android.app.Service
 import android.content.Intent
 import android.os.IBinder
+import com.pdftech.pdf_tech.engine.contract.WorkspaceRef
 import com.pdftech.pdf_tech.engine.raster.PdfRendererOpener
 import com.pdftech.pdf_tech.engine.write.DiskSpace
 import com.pdftech.pdf_tech.engine.write.Workspaces
@@ -18,7 +19,7 @@ import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
  */
 internal class EngineService : Service() {
     private val binder by lazy {
-        val root = Workspaces.rootIn(this)
+        val root = WorkspaceRef.rootIn(this)
         val tools = Tools.ofThisProcess()
         EngineBinder(tools, Workspaces(root, DiskSpace.of(this)), SessionRules(PdfRendererOpener, tools.sessionLimits))
     }

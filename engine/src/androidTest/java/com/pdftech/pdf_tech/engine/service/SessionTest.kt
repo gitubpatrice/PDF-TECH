@@ -4,8 +4,6 @@ import android.content.ComponentName
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
-import android.graphics.Matrix
-import android.graphics.pdf.PdfRenderer
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.os.Process
@@ -15,7 +13,6 @@ import com.google.common.truth.Truth.assertThat
 import com.pdftech.pdf_tech.engine.client.ClientSession
 import com.pdftech.pdf_tech.engine.client.EngineConnection
 import com.pdftech.pdf_tech.engine.client.EngineProcess
-import com.pdftech.pdf_tech.engine.client.EngineSessions
 import com.pdftech.pdf_tech.engine.client.IEngineService
 import com.pdftech.pdf_tech.engine.client.ISession
 import com.pdftech.pdf_tech.engine.client.ISessionListener
@@ -24,6 +21,7 @@ import com.pdftech.pdf_tech.engine.client.InputOpening
 import com.pdftech.pdf_tech.engine.client.InputSource
 import com.pdftech.pdf_tech.engine.client.JobEnd
 import com.pdftech.pdf_tech.engine.client.JobResult
+import com.pdftech.pdf_tech.engine.client.RenderMark
 import com.pdftech.pdf_tech.engine.client.RenderReply
 import com.pdftech.pdf_tech.engine.client.RenderResult
 import com.pdftech.pdf_tech.engine.client.SessionListener
@@ -35,16 +33,14 @@ import com.pdftech.pdf_tech.engine.contract.InputProblem
 import com.pdftech.pdf_tech.engine.contract.InputRef
 import com.pdftech.pdf_tech.engine.contract.LimitKind
 import com.pdftech.pdf_tech.engine.contract.Outcome
-import com.pdftech.pdf_tech.engine.contract.PageFit
 import com.pdftech.pdf_tech.engine.contract.PageFrame
-import com.pdftech.pdf_tech.engine.contract.PageRender
 import com.pdftech.pdf_tech.engine.contract.PageSize
 import com.pdftech.pdf_tech.engine.contract.PixelRect
 import com.pdftech.pdf_tech.engine.contract.Refusal
 import com.pdftech.pdf_tech.engine.contract.Rendering
-import com.pdftech.pdf_tech.engine.contract.Session
 import com.pdftech.pdf_tech.engine.contract.SessionLoss
 import com.pdftech.pdf_tech.engine.contract.SessionState
+import com.pdftech.pdf_tech.engine.contract.WorkspaceRef
 import com.pdftech.pdf_tech.engine.document.Corpus
 import com.pdftech.pdf_tech.engine.document.Limits
 import com.pdftech.pdf_tech.engine.raster.PdfRendererOpener
@@ -57,7 +53,6 @@ import com.tom_roush.pdfbox.cos.COSName
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.PDPage
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.async
@@ -66,33 +61,19 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import org.junit.After
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import java.io.File
 import java.lang.ref.WeakReference
-import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * Les sessions de la visionneuse d'un processus à l'autre (D-062, B.1 et B.2) : le processus du test tient la place de
- * l'appli, `:probe` celle de `:pdf`, avec le vrai binder du service et le vrai PdfRenderer, que [ProbeRaster] ralentit
- * à la demande. Les places des sessions valent pour `:probe` entier : ce qu'un test ouvre, [closeAll] le ferme et en
- * attend la fin, pour que le suivant les trouve libres.
+ * Les sessions de la visionneuse d'un processus à l'autre (D-062, B.1 et B.2) : l'ouverture, le rendu, les refus, la
+ * fermeture ([SessionHarness]).
  */
-internal class SessionTest : FrontierHarness() {
-    private val process = EngineProcess(context, service)
-    private val sessions = EngineSessions(process, Dispatchers.IO, scope, GRACE_MILLIS)
-    private val opened = CopyOnWriteArrayList<Session>()
-
-    @After
-    fun closeAll() {
-        opened.forEach(Session::close)
-        opened.forEach(::ended)
-    }
-
+internal class SessionTest : SessionHarness() {
     /** Chaque page se rend comme PdfRenderer la dessine : sa taille, et chacun de ses pixels (B7). */
     @Test
     fun eachPageRendersAsPdfRendererDrawsIt() {
@@ -236,6 +217,7 @@ internal class SessionTest : FrontierHarness() {
                 SessionOpening.Opened(empty, 1, PageSize(1f, 1f)),
                 link,
                 SessionListener(link),
+                RenderMark(directoryOf(newWorkspace())),
                 Dispatchers.IO,
                 use = {},
             )
@@ -346,7 +328,7 @@ internal class SessionTest : FrontierHarness() {
 
         assertThat(openOutcome(countingAPageItLacks(pages = 0))).isEqualTo(Outcome.Refused(listOf(Refusal.Unreadable)))
 
-        assertRendersItsFirstPage(session, COLLECTING)
+        assertRendersAsPdfRenderer(session, frame = COLLECTING)
         assertThat(pidOf(PROBE)).isEqualTo(probePid)
     }
 
@@ -386,7 +368,7 @@ internal class SessionTest : FrontierHarness() {
         val session = (openOutcome(pipeOf(document.readBytes())) as Outcome.Done).value
 
         assertThat(session.pages).isEqualTo(pageSizesOf(document).size)
-        assertRendersItsFirstPage(session)
+        assertRendersAsPdfRenderer(session)
     }
 
     /** Un tube que son fournisseur ferme en erreur rend l'entrée indisponible (B5.1), comme pour une tâche. */
@@ -553,20 +535,14 @@ internal class SessionTest : FrontierHarness() {
             if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.O_MR1) {
                 assertThat(awaited(stopped)).isEqualTo(StopCause.RendererSpoiled)
                 assertThat(ended(session)).isEqualTo(SessionState.Ended(SessionLoss.EngineStopped))
-                assertRendersItsFirstPage(open())
+                assertRendersAsPdfRenderer(open())
             } else {
-                assertRendersItsFirstPage(session, COLLECTING)
+                assertRendersAsPdfRenderer(session, frame = COLLECTING)
                 assertThat(pidOf(PROBE)).isEqualTo(probePid)
             }
         } finally {
             use.close()
         }
-    }
-
-    /** [session] rend la première page de [document], cadrée par [frame], comme PdfRenderer la dessine. */
-    private fun assertRendersItsFirstPage(session: Session, frame: PageFrame = FRAME) {
-        val rendered = render(session, 0, frame) as Rendering.Rendered
-        assertThat(rendered.image.sameAs(reference(document, 0, frame))).isTrue()
     }
 
     /**
@@ -610,25 +586,6 @@ internal class SessionTest : FrontierHarness() {
         }
     }
 
-    /** L'ouverture de [file] dans un espace neuf ; une session ouverte sera fermée à la fin du test. */
-    private fun openOutcome(file: File = document): Outcome<Session> = openOutcome(opener(file))
-
-    /** L'ouverture de ce que donne [source] dans un espace neuf ; une session ouverte sera fermée à la fin du test. */
-    private fun openOutcome(source: InputOpener): Outcome<Session> = runBlocking {
-        withTimeout(TIMEOUT_MILLIS) { sessions.open(InputRef(0), null, newWorkspace(), source) }
-    }.also { if (it is Outcome.Done) opened += it.value }
-
-    private fun open(file: File = document): Session = (openOutcome(file) as Outcome.Done).value
-
-    private fun render(session: Session, page: Int, frame: PageFrame): Rendering =
-        runBlocking { withTimeout(TIMEOUT_MILLIS) { session.render(page, frame) } }
-
-    /** La fin de [session], qui doit venir. */
-    private fun ended(session: Session): SessionState =
-        runBlocking { withTimeout(TIMEOUT_MILLIS) { session.state.first { it is SessionState.Ended } } }
-
-    private fun <T> awaited(deferred: Deferred<T>): T = runBlocking { withTimeout(TIMEOUT_MILLIS) { deferred.await() } }
-
     /**
      * Une session de [document] ouverte par le binder du service, sans le client des sessions : [use] reçoit son
      * binder. Puis elle est fermée deux fois, la seconde sans effet : un seul accusé de sa libération, et `:probe` vit.
@@ -668,7 +625,7 @@ internal class SessionTest : FrontierHarness() {
             InputSource(listOf(InputRef(0)), readsDocument),
             listener,
             SessionSupport(
-                Workspaces(Workspaces.rootIn(context), DiskSpace.of(context)),
+                Workspaces(WorkspaceRef.rootIn(context), DiskSpace.of(context)),
                 SessionRules(PdfRendererOpener, Limits.ROTATE, placeWaitMillis = 0),
             ),
             forget = {},
@@ -716,36 +673,12 @@ internal class SessionTest : FrontierHarness() {
         List(renderer.pageCount) { page -> renderer.openPage(page).use { PageSize(it.width.toFloat(), it.height.toFloat()) } }
     }
 
-    /**
-     * Ce que PdfRenderer dessine de [page] de [file] dans ce processus, comme la visionneuse le demande : fond blanc,
-     * cadre de [PageFit]. Écrit ici à part, sans le code du moteur : c'est l'oracle de son rendu.
-     */
-    private fun reference(file: File, page: Int, frame: PageFrame): Bitmap = rendererOf(file).use { renderer ->
-        renderer.openPage(page).use { opened ->
-            val plan = checkNotNull(PageFit.render(PageSize(opened.width.toFloat(), opened.height.toFloat()), frame))
-            Bitmap.createBitmap(plan.width, plan.height, Bitmap.Config.ARGB_8888).apply {
-                eraseColor(Color.WHITE)
-                opened.render(this, null, transformOf(plan), PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-            }
-        }
-    }
-
-    private fun transformOf(plan: PageRender) = Matrix().apply {
-        setScale(plan.scale, plan.scale)
-        postTranslate(plan.dx, plan.dy)
-    }
-
-    private fun rendererOf(file: File) = PdfRenderer(ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY))
-
     /** Un pixel sombre au moins : l'image n'est pas une page blanche, qu'un décalage faux rendrait aussi. */
     private fun Bitmap.hasInk(): Boolean = (0 until height).any { y ->
         (0 until width).any { x -> Color.red(getPixel(x, y)) < INK_LEVEL }
     }
 
     private companion object {
-        const val COLUMN = 300
-        val FRAME = PageFrame(COLUMN, maxPixels = COLUMN * COLUMN * PageFit.MAX_ASPECT.toLong())
-
         /**
          * Le milieu du haut d'une page A4 posée dans une colonne de 1 000 pixels : le texte du document y est (lignes 130
          * à 263, colonnes 107 à 856 ; relu par PDFium), et le haut de la page, sans décalage, serait une autre image.
@@ -759,12 +692,6 @@ internal class SessionTest : FrontierHarness() {
             PixelRect(REGION_LEFT, REGION_TOP, REGION_LEFT + REGION_WIDTH, REGION_TOP + REGION_HEIGHT),
             maxPixels = 1_000_000,
         )
-
-        /** Le cadre que [ProbeRaster] rend lentement. */
-        val SLOW = PageFrame(ProbeRaster.SLOW_WIDTH, maxPixels = ProbeRaster.SLOW_WIDTH * 1_000L)
-
-        /** Le cadre que [ProbeRaster] rend après le ramasse-miettes et les finalisations de `:probe`. */
-        val COLLECTING = PageFrame(ProbeRaster.COLLECTING_WIDTH, maxPixels = ProbeRaster.COLLECTING_WIDTH * 1_000L)
 
         /** Pas un PDF : du texte. */
         const val NOT_A_PDF = "pas-un-pdf.pdf"
@@ -780,9 +707,6 @@ internal class SessionTest : FrontierHarness() {
 
         /** Le début d'un document qu'un fournisseur écrit dans un tube, sans jamais le finir. */
         const val PIPE_START_BYTES = 1_024
-
-        /** Le rendu lent a passé le verrou et dort : un quart de son sommeil. */
-        const val IN_FLIGHT_MILLIS = ProbeRaster.SLOW_MILLIS / 4
 
         /** De quoi ouvrir un petit document, bien moins d'une seconde sur les trois appareils. */
         const val OPENED_MILLIS = 3_000L

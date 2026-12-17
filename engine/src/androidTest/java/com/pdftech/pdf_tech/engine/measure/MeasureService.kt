@@ -80,7 +80,7 @@ internal class MeasureService : Service() {
  * remplit (le JSON, le mode de la sortie, la passe de la mémoire de travail) ne pèse pas sur l'essai.
  */
 private class Measurement(private val context: Context, private val request: MeasureRequest) {
-    private val root = Workspaces.rootIn(context)
+    private val root = WorkspaceRef.rootIn(context)
     private val memory = MemoryProbe()
 
     /** Mesure, écrit la fiche, puis efface l'espace de travail, comme l'appli le purge. */

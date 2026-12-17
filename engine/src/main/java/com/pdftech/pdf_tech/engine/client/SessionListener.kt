@@ -5,6 +5,7 @@ import android.os.RemoteException
 import com.pdftech.pdf_tech.engine.contract.Failure
 import com.pdftech.pdf_tech.engine.contract.Outcome
 import com.pdftech.pdf_tech.engine.contract.PageSize
+import com.pdftech.pdf_tech.engine.contract.Refusal
 import kotlinx.coroutines.CompletableDeferred
 
 /**
@@ -41,9 +42,14 @@ internal class SessionListener(private val link: EngineConnection) : ISessionLis
         released.complete(Unit)
     }
 
-    /** `:pdf` s'est arrêté, ou n'a pas reçu la demande : l'ouverture finit en `EngineStopped`, si elle n'a pas fini. */
-    fun engineStopped() {
-        opening.complete(SessionOpening.NotOpened(JobEnd.Failed(Failure.EngineStopped)))
+    /**
+     * `:pdf` s'est arrêté, ou n'a pas reçu la demande : l'ouverture finit, si elle n'a pas fini, en `EngineStopped` ; en
+     * `Unreadable` si la mort lui est imputée ([blamed]) : `:pdf` est mort pendant que PdfRenderer ouvrait le document
+     * (B.3), que l'appli ne doit pas rouvrir en boucle.
+     */
+    fun engineStopped(blamed: Boolean) {
+        val end = if (blamed) JobEnd.Refused(listOf(Refusal.Unreadable)) else JobEnd.Failed(Failure.EngineStopped)
+        opening.complete(SessionOpening.NotOpened(end))
     }
 }
 

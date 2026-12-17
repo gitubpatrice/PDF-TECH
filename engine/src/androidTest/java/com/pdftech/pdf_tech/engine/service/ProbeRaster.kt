@@ -1,6 +1,7 @@
 package com.pdftech.pdf_tech.engine.service
 
 import android.os.ParcelFileDescriptor
+import android.os.Process
 import com.pdftech.pdf_tech.engine.contract.PageFrame
 import com.pdftech.pdf_tech.engine.raster.PdfRendererOpener
 import com.pdftech.pdf_tech.engine.raster.RasterDocument
@@ -9,16 +10,20 @@ import com.pdftech.pdf_tech.engine.raster.RasterOpener
 import com.pdftech.pdf_tech.engine.raster.RasterOpening
 
 /**
- * L'ouvreur des documents à rendre de la sonde : le vrai ([PdfRendererOpener]), perdu quand il l'est, dont un rendu au
- * cadre large de [SLOW_WIDTH] pixels dort [SLOW_MILLIS] avant de dessiner, sous le verrou de rendu, comme une page
- * lourde ; un rendu au cadre large de [COLLECTING_WIDTH] pixels fait d'abord passer le ramasse-miettes de `:probe`,
- * puis attend les finalisations qu'il a laissées. Un test choisit ainsi ce que fait un rendu par sa largeur, comme la
- * sonde des outils lit ce qu'elle fait dans l'espace de travail.
+ * L'ouvreur des documents à rendre de la sonde : le vrai ([PdfRendererOpener]), perdu quand il l'est, dont un rendu
+ * fait, avant de dessiner, sous le verrou de rendu et sous sa marque, ce que dit la largeur de son cadre :
+ * - [SLOW_WIDTH] pixels : il dort [SLOW_MILLIS], comme une page lourde ;
+ * - [COLLECTING_WIDTH] : il fait passer le ramasse-miettes de `:probe`, puis attend les finalisations qu'il a laissées ;
+ * - [DYING_WIDTH] : il arrête `:probe`, comme une page qui fait planter PdfRenderer ;
+ * - [FAILING_WIDTH] : il lève, comme une page que PdfRenderer refuse.
+ * Un test choisit ainsi ce que fait un rendu, comme la sonde des outils lit ce qu'elle fait dans l'espace de travail.
  */
 internal object ProbeRaster : RasterOpener {
     const val SLOW_WIDTH = 321
     const val SLOW_MILLIS = 1_500L
     const val COLLECTING_WIDTH = 322
+    const val DYING_WIDTH = 323
+    const val FAILING_WIDTH = 324
 
     override val isSpoiled: Boolean get() = PdfRendererOpener.isSpoiled
 
@@ -32,6 +37,8 @@ internal object ProbeRaster : RasterOpener {
             when (frame.width) {
                 SLOW_WIDTH -> Thread.sleep(SLOW_MILLIS)
                 COLLECTING_WIDTH -> collect()
+                DYING_WIDTH -> die()
+                FAILING_WIDTH -> error("page refusée par la sonde")
             }
             return document.render(page, frame)
         }
@@ -46,4 +53,18 @@ internal object ProbeRaster : RasterOpener {
             }
         }
     }
+}
+
+/**
+ * L'ouvreur de [FatalOpeningProbeService] : il arrête `:probe` pendant qu'il ouvre, comme un PDF qui fait planter
+ * PdfRenderer.
+ */
+internal object FatalOpener : RasterOpener {
+    override fun open(file: ParcelFileDescriptor): RasterOpening = die()
+}
+
+/** Arrête `:probe` d'un signal qu'il ne peut ni attraper ni ignorer, comme le plantage du natif de PdfRenderer. */
+private fun die(): Nothing {
+    Process.killProcess(Process.myPid())
+    error(":probe survit à son arrêt")
 }

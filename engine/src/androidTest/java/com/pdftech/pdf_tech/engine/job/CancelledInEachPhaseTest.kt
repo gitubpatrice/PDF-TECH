@@ -59,7 +59,7 @@ class CancelledInEachPhaseTest {
      * celui qu'une tâche annulée ne fermerait pas s'y voit, encore ouvert. En mémoire, il ne se verrait pas.
      */
     private val workspaces = Workspaces(
-        Workspaces.rootIn(context),
+        WorkspaceRef.rootIn(context),
         DiskSpace.of(context),
         mainMemoryBytes = 0,
     )
@@ -225,7 +225,7 @@ class CancelledInEachPhaseTest {
         created += directory
     }
 
-    private fun directoryOf(ref: WorkspaceRef) = File(Workspaces.rootIn(context), ref.name)
+    private fun directoryOf(ref: WorkspaceRef) = ref.directoryIn(context)
 
     /** Un cas : son nom, son entrée, s'il s'enregistre par un ajout, et sa demande dans un espace. */
     private class Subject(

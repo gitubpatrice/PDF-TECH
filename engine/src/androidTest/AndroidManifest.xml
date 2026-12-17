@@ -22,6 +22,11 @@
             android:name="com.pdftech.pdf_tech.engine.service.PatientProbeService"
             android:exported="false"
             android:process=":probe" />
+        <!-- La sonde dont l'ouverture d'un document arrête `:probe`, comme un PDF qui ferait planter PdfRenderer. -->
+        <service
+            android:name="com.pdftech.pdf_tech.engine.service.FatalOpeningProbeService"
+            android:exported="false"
+            android:process=":probe" />
         <service
             android:name="com.pdftech.pdf_tech.engine.service.OrphanService"
             android:exported="false"

@@ -10,6 +10,7 @@ import com.pdftech.pdf_tech.engine.client.ISession
 import com.pdftech.pdf_tech.engine.client.ISessionListener
 import com.pdftech.pdf_tech.engine.client.JobEnd
 import com.pdftech.pdf_tech.engine.client.JobResult
+import com.pdftech.pdf_tech.engine.client.RenderMark
 import com.pdftech.pdf_tech.engine.client.RenderReply
 import com.pdftech.pdf_tech.engine.client.RenderResult
 import com.pdftech.pdf_tech.engine.client.SessionRequest
@@ -84,7 +85,9 @@ internal class ServedSession(
     private var place = false
     private var input: ParcelFileDescriptor? = null
 
-    // Lu aussi par les rendus, sous le verrou de rendu.
+    // Lus aussi par les rendus, sous le verrou de rendu ; la marque est posée avant que le document existe.
+    private lateinit var mark: RenderMark
+
     @Volatile
     private var document: RasterDocument? = null
 
@@ -141,12 +144,12 @@ internal class ServedSession(
 
     /**
      * Sous le verrou de rendu : une session fermée pendant que son rendu l'attendait ne rend plus rien (B8), ni une
-     * session d'un processus dont PdfRenderer est perdu, qui va s'arrêter (B6).
+     * session d'un processus dont PdfRenderer est perdu, qui va s'arrêter (B6). Le rendu passe sous sa marque (A3).
      */
     private fun renderedNow(page: Int, frame: PageFrame): RenderResult {
         val open = document?.takeIf { state.get() == State.OPEN && !support.rules.raster.isSpoiled }
             ?: return RenderResult.Ended
-        val image = if (page in 0 until open.pages) open.render(page, frame) else null
+        val image = if (page in 0 until open.pages) mark.around(page) { open.render(page, frame) } else null
         return image?.let { RenderResult.Rendered(it.image, it.page) } ?: RenderResult.PageUnrenderable
     }
 
@@ -188,9 +191,9 @@ internal class ServedSession(
     /**
      * Le document de l'entrée, ouvert par PdfRenderer (B5). L'entrée d'abord, telle qu'il la lit ([SessionInput]) : un
      * tube copié dans `input/` de [workspace], sous le plafond de taille des sessions (B5.1). La session tient ce
-     * qu'elle lit ([input]) jusqu'à sa libération. Puis PdfRenderer, sous le verrou de rendu, sur une copie de son
-     * descripteur (B5.3) : il ferme le sien, et PdfBox lira l'autre (B.4). Tant que la copie réécrite n'existe pas
-     * (B.5), un fichier qu'il refuse comme chiffré demande un mot de passe.
+     * qu'elle lit ([input]) jusqu'à sa libération. Puis PdfRenderer, sous le verrou de rendu et sous la marque de
+     * l'ouverture (A3), sur une copie de son descripteur (B5.3) : il ferme le sien, et PdfBox lira l'autre (B.4). Tant
+     * que la copie réécrite n'existe pas (B.5), un fichier qu'il refuse comme chiffré demande un mot de passe.
      */
     private fun rendered(workspace: Workspace): Opening {
         val given = inputs.openInput(request.input).also { input = it }
@@ -203,7 +206,8 @@ internal class ServedSession(
         var kept = false
         try {
             return EngineRuntime.renderLock.withLock {
-                when (val opened = support.rules.raster.open(copy)) {
+                mark = RenderMark(workspace.directory)
+                when (val opened = mark.around(RenderMark.OPENING) { support.rules.raster.open(copy) }) {
                     is RasterOpening.Opened -> {
                         document = opened.document
                         kept = true

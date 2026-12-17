@@ -69,9 +69,10 @@ import kotlin.concurrent.thread
  * tâche fait son plan (`check`) puis l'exécute (`run`) sur un PDF du corpus, que la vraie tâche sur un document copie,
  * ouvre, juge et enregistre (D-057) ; la sonde ([ProbeTools]) tient la place de l'outil.
  *
- * Trois classes s'en servent : [FrontierTest] (le contrat d'un processus à l'autre, l'annulation, les morts),
- * [DocumentStageTest] (les étapes d'une tâche sur un document) et [InputsTest] (les entrées de l'appli et leur copie).
- * [EngineServiceTest] le fait sur le vrai service ([serviceClass]), dans `:pdf`, avec ses vrais outils.
+ * Les tests de la frontière s'en servent, dont [FrontierTest] (le contrat d'un processus à l'autre, l'annulation, les
+ * morts), [DocumentStageTest] (les étapes d'une tâche sur un document), [InputsTest] (les entrées de l'appli et leur
+ * copie) et [SessionHarness], la base des tests des sessions de la visionneuse. [EngineServiceTest] le fait sur le
+ * vrai service ([serviceClass]), dans `:pdf`, avec ses vrais outils.
  */
 internal abstract class FrontierHarness(serviceClass: Class<out Service> = ProbeService::class.java) {
     protected val context: Context = InstrumentationRegistry.getInstrumentation().targetContext
@@ -116,7 +117,7 @@ internal abstract class FrontierHarness(serviceClass: Class<out Service> = Probe
         JobRequest(id = 1, Probe.DONE.request(workspaceOf(Probe.DONE)), JobStage.Check),
         InputSource(listOf(InputRef(0)), readsDocument),
         listener,
-        Workspaces(Workspaces.rootIn(context), DiskSpace.of(context)),
+        Workspaces(WorkspaceRef.rootIn(context), DiskSpace.of(context)),
         time,
         forget = {},
     )
@@ -246,7 +247,7 @@ internal abstract class FrontierHarness(serviceClass: Class<out Service> = Probe
     protected fun fingerprintOf(bytes: ByteArray) =
         InputFingerprint(bytes.size.toLong(), MessageDigest.getInstance("SHA-256").digest(bytes).toHexString())
 
-    protected fun directoryOf(workspace: WorkspaceRef) = File(Workspaces.rootIn(context), workspace.name)
+    protected fun directoryOf(workspace: WorkspaceRef) = workspace.directoryIn(context)
 
     protected fun contentsOf(workspace: WorkspaceRef): List<String> = directoryOf(workspace).list().orEmpty().toList()
 
@@ -273,10 +274,13 @@ internal abstract class FrontierHarness(serviceClass: Class<out Service> = Probe
     protected fun seenIn(workspace: WorkspaceRef): List<String> =
         File(directoryOf(workspace), ProbeTools.SEEN).readText().lines().filter(String::isNotEmpty)
 
-    protected fun pidOf(suffix: String): Int? = context.getSystemService(ActivityManager::class.java)
-        .runningAppProcesses
-        ?.firstOrNull { it.processName == context.packageName + suffix }
-        ?.pid
+    protected fun pidOf(suffix: String): Int? = processOf(suffix)?.pid
+
+    /** Le processus [suffix] de l'appli, s'il vit, tel que le système le voit : son pid, son importance. */
+    protected fun processOf(suffix: String): ActivityManager.RunningAppProcessInfo? =
+        context.getSystemService(ActivityManager::class.java)
+            .runningAppProcesses
+            ?.firstOrNull { it.processName == context.packageName + suffix }
 
     /**
      * Un second client, dans `:orphan` ([OrphanService]), lancé par [orphan] : une fois qu'il tient `:probe` (sa marque),

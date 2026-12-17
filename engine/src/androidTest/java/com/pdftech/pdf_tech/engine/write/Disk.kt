@@ -8,6 +8,7 @@ import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
 import androidx.test.platform.app.InstrumentationRegistry
+import com.pdftech.pdf_tech.engine.contract.WorkspaceRef
 import java.io.File
 import java.io.FileDescriptor
 import java.io.RandomAccessFile
@@ -51,7 +52,7 @@ private fun allocated(file: FileDescriptor, offset: Long, bytes: Long): Boolean 
  * autres applis d'un vrai téléphone. Android 8.0 arrête chaque uid vers 90 % du disque, le shell compris, avant la
  * réserve de stockage bas (D-057) : ce que le shell ne peut plus prendre, l'appli le prend sur sa propre part, petite.
  * Ni l'un ni l'autre n'est un cache qu'Android effacerait. La part du shell vit dans `/data/local/tmp`, sur le disque
- * des espaces de travail ([Workspaces.rootIn], dans `noBackupFilesDir`) sur un émulateur : [leave] le vérifie à son
+ * des espaces de travail ([WorkspaceRef.rootIn], dans `noBackupFilesDir`) sur un émulateur : [leave] le vérifie à son
  * effet. Le test le pose depuis son propre processus, où l'instrumentation joint le shell. Émulateurs seulement ;
  * [close] le retire.
  */

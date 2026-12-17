@@ -25,12 +25,14 @@ import kotlin.coroutines.CoroutineContext
  * l'autre (B7). Elle est un usager de `:pdf` ([use]) jusqu'à sa fin.
  *
  * Sa fin vient de `:pdf` : l'accusé de sa libération qui suit [close] ([SessionListener.released]), ou sa mort ([link]) ;
- * la première compte.
+ * la première compte. Une mort que personne n'a demandée, pendant que PdfRenderer rendait l'une de ses pages, lui est
+ * imputée ([mark]).
  */
 internal class ClientSession(
     opened: SessionOpening.Opened,
     link: EngineConnection,
     listener: SessionListener,
+    private val mark: RenderMark,
     private val io: CoroutineDispatcher,
     private val use: AutoCloseable,
 ) : Session {
@@ -49,7 +51,7 @@ internal class ClientSession(
 
     init {
         listener.released.invokeOnCompletion { end(loss = null) }
-        val watch = link.whenStopped { end(SessionLoss.EngineStopped) }
+        val watch = link.whenStopped { cause -> end(lossAt(cause)) }
         engineWatch = watch
         // `:pdf` arrêté avant que la surveillance soit gardée : [end] n'a pas pu la retirer.
         if (current.value is SessionState.Ended) watch.dispose()
@@ -83,6 +85,10 @@ internal class ClientSession(
         // `:pdf` est mort : son arrêt finit la session.
         Rendering.Ended
     }
+
+    /** Ce que la mort de `:pdf`, arrêté pour [cause], fait perdre à la session (B.3) : sa page, si elle lui est imputée. */
+    private fun lossAt(cause: StopCause?): SessionLoss =
+        mark.blamedFor(cause)?.let(SessionLoss::PageStopped) ?: SessionLoss.EngineStopped
 
     /** La session a fini, par sa libération ([loss] nulle) ou par une perte : elle n'est plus un usager de `:pdf`. */
     private fun end(loss: SessionLoss?) {

@@ -1,0 +1,125 @@
+package com.pdftech.pdf_tech.engine.service
+
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.Matrix
+import android.graphics.pdf.PdfRenderer
+import android.os.ParcelFileDescriptor
+import com.google.common.truth.Truth.assertThat
+import com.pdftech.pdf_tech.engine.client.EngineProcess
+import com.pdftech.pdf_tech.engine.client.EngineSessions
+import com.pdftech.pdf_tech.engine.client.InputOpener
+import com.pdftech.pdf_tech.engine.contract.InputRef
+import com.pdftech.pdf_tech.engine.contract.Outcome
+import com.pdftech.pdf_tech.engine.contract.PageFit
+import com.pdftech.pdf_tech.engine.contract.PageFrame
+import com.pdftech.pdf_tech.engine.contract.PageRender
+import com.pdftech.pdf_tech.engine.contract.PageSize
+import com.pdftech.pdf_tech.engine.contract.Rendering
+import com.pdftech.pdf_tech.engine.contract.Session
+import com.pdftech.pdf_tech.engine.contract.SessionState
+import com.pdftech.pdf_tech.engine.contract.WorkspaceRef
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.After
+import java.io.File
+import java.util.concurrent.CopyOnWriteArrayList
+
+/**
+ * Ce que partagent les tests des sessions de la visionneuse d'un processus à l'autre (D-062, B) : le processus du test
+ * tient la place de l'appli, `:probe` celle de `:pdf`, avec le vrai binder du service et le vrai PdfRenderer, que
+ * [ProbeRaster] ralentit, ou fait mourir, à la demande. Le client des sessions ([sessions]) a son processus ([process]).
+ * Les places des sessions valent pour `:probe` entier : ce qu'un test ouvre, [closeAll] le ferme et en attend la fin,
+ * pour que le suivant les trouve libres.
+ *
+ * Deux classes s'en servent : [SessionTest] (l'ouverture, le rendu, les refus, la fermeture) et [SessionLossTest] (les
+ * morts de `:probe`, et ce que chaque session en perd).
+ */
+internal abstract class SessionHarness : FrontierHarness() {
+    protected val process = EngineProcess(context, service)
+    protected val sessions = EngineSessions(context, process, Dispatchers.IO, scope, GRACE_MILLIS)
+    private val opened = CopyOnWriteArrayList<Session>()
+
+    @After
+    fun closeAll() {
+        opened.forEach(Session::close)
+        opened.forEach(::ended)
+    }
+
+    /** L'ouverture de [file] dans [workspace] ; une session ouverte sera fermée à la fin du test. */
+    protected fun openOutcome(file: File = document, workspace: WorkspaceRef = newWorkspace()): Outcome<Session> =
+        openOutcome(opener(file), workspace)
+
+    /**
+     * L'ouverture de ce que donne [source] dans [workspace], par [client] ; une session ouverte sera fermée à la fin du
+     * test.
+     */
+    protected fun openOutcome(
+        source: InputOpener,
+        workspace: WorkspaceRef = newWorkspace(),
+        client: EngineSessions = sessions,
+    ): Outcome<Session> = runBlocking {
+        withTimeout(TIMEOUT_MILLIS) { client.open(InputRef(0), null, workspace, source) }
+    }.also { if (it is Outcome.Done) opened += it.value }
+
+    protected fun open(file: File = document, workspace: WorkspaceRef = newWorkspace()): Session =
+        (openOutcome(file, workspace) as Outcome.Done).value
+
+    protected fun render(session: Session, page: Int, frame: PageFrame): Rendering =
+        runBlocking { withTimeout(TIMEOUT_MILLIS) { session.render(page, frame) } }
+
+    /** La fin de [session], qui doit venir. */
+    protected fun ended(session: Session): SessionState =
+        runBlocking { withTimeout(TIMEOUT_MILLIS) { session.state.first { it is SessionState.Ended } } }
+
+    protected fun <T> awaited(deferred: Deferred<T>): T = runBlocking { withTimeout(TIMEOUT_MILLIS) { deferred.await() } }
+
+    /** [session] rend la page [page] de [file], cadrée par [frame], comme PdfRenderer la dessine. */
+    protected fun assertRendersAsPdfRenderer(
+        session: Session,
+        page: Int = 0,
+        frame: PageFrame = FRAME,
+        file: File = document,
+    ) {
+        val rendered = render(session, page, frame) as Rendering.Rendered
+        assertThat(rendered.image.sameAs(reference(file, page, frame))).isTrue()
+    }
+
+    /**
+     * Ce que PdfRenderer dessine de [page] de [file] dans ce processus, comme la visionneuse le demande : fond blanc,
+     * cadre de [PageFit]. Écrit ici à part, sans le code du moteur : c'est l'oracle de son rendu.
+     */
+    protected fun reference(file: File, page: Int, frame: PageFrame): Bitmap = rendererOf(file).use { renderer ->
+        renderer.openPage(page).use { opened ->
+            val plan = checkNotNull(PageFit.render(PageSize(opened.width.toFloat(), opened.height.toFloat()), frame))
+            Bitmap.createBitmap(plan.width, plan.height, Bitmap.Config.ARGB_8888).apply {
+                eraseColor(Color.WHITE)
+                opened.render(this, null, transformOf(plan), PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+            }
+        }
+    }
+
+    protected fun rendererOf(file: File) = PdfRenderer(ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY))
+
+    private fun transformOf(plan: PageRender) = Matrix().apply {
+        setScale(plan.scale, plan.scale)
+        postTranslate(plan.dx, plan.dy)
+    }
+
+    protected companion object {
+        const val COLUMN = 300
+        val FRAME = PageFrame(COLUMN, maxPixels = COLUMN * COLUMN * PageFit.MAX_ASPECT.toLong())
+
+        /** Le cadre que [ProbeRaster] rend lentement. */
+        val SLOW = PageFrame(ProbeRaster.SLOW_WIDTH, maxPixels = ProbeRaster.SLOW_WIDTH * 1_000L)
+
+        /** Le cadre que [ProbeRaster] rend après le ramasse-miettes et les finalisations de `:probe`. */
+        val COLLECTING = PageFrame(ProbeRaster.COLLECTING_WIDTH, maxPixels = ProbeRaster.COLLECTING_WIDTH * 1_000L)
+
+        /** Le rendu lent a passé le verrou et dort : un quart de son sommeil. */
+        const val IN_FLIGHT_MILLIS = ProbeRaster.SLOW_MILLIS / 4
+    }
+}

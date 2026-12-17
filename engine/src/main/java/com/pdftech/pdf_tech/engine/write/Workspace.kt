@@ -1,6 +1,5 @@
 package com.pdftech.pdf_tech.engine.write
 
-import android.content.Context
 import com.pdftech.pdf_tech.engine.contract.OutputFile
 import com.pdftech.pdf_tech.engine.contract.WorkspaceRef
 import com.pdftech.pdf_tech.engine.document.Limit
@@ -13,11 +12,13 @@ import java.nio.file.LinkOption
 
 /**
  * L'espace de travail d'une demande (R-17, docs/03-ARCHITECTURE.md §5 et §6) : un dossier de `work/`
- * ([Workspaces.rootIn]), le seul endroit où le moteur écrit. `check` et `run` d'un même plan partagent celui de leur
+ * ([WorkspaceRef.rootIn]), le seul endroit où le moteur écrit. `check` et `run` d'un même plan partagent celui de leur
  * demande. L'appli le crée avant la demande et le supprime après (R-21) : absent, c'est une erreur de programmation, et
  * le moteur ne le crée jamais.
  * Il y crée `scratch/`, le dossier d'appoint de PdfBox, qu'il vide au début et à la fin de chaque étape, quelle qu'en
- * soit l'issue, `input/`, où `check` copie l'entrée jugée, et `out/`, où il écrit ses sorties (D-057).
+ * soit l'issue, `input/`, où `check` copie l'entrée jugée, et `out/`, où il écrit ses sorties (D-057). Une session de
+ * la visionneuse y laisse aussi la marque du passage dans PdfRenderer qui a tué `:pdf`
+ * ([com.pdftech.pdf_tech.engine.client.RenderMark]).
  *
  * @throws IllegalStateException l'appli n'a pas créé l'espace.
  * @throws IOException `scratch/` ne se crée pas, ou c'est un lien : il n'est pas au moteur.
@@ -172,15 +173,4 @@ internal class Workspaces(
 ) {
     /** L'espace [ref] : voir [Workspace] pour ce qui le refuse. */
     fun resolve(ref: WorkspaceRef): Workspace = Workspace(File(root, ref.name), space, mainMemoryBytes)
-
-    companion object {
-        /**
-         * Le dossier des espaces de travail de l'appli [context], que partagent ses processus (§6) : dans
-         * `noBackupFilesDir`, hors du cache (D-058). Android vide les caches quand la place manque, et à chaque
-         * demande de place d'une appli, la nôtre comprise, en commençant par celles qui dépassent leur quota : il
-         * effacerait la copie, les paramètres ou la sortie d'une tâche en cours, et compterait comme place à libérer
-         * ce qu'elle occupe (R-20). L'appli purge elle-même les espaces (R-21).
-         */
-        fun rootIn(context: Context): File = File(context.noBackupFilesDir, "work")
-    }
 }
