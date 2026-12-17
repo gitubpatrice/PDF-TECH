@@ -75,7 +75,8 @@ Suites :
   - `sessions` : les sessions de la visionneuse (D-062, B ; `SessionTest`, `SessionSlotsTest`) : un rendu en vol à la
     fois, sous le verrou du processus ; la fermeture en barrière, qui attend le rendu en cours et rend la place à
     l'ouverture qui l'attendait ; la mort du client, l'abandon d'une ouverture et `:pdf` arrêté ; le rendu de la page
-    comme PdfRenderer la dessine, sur fond blanc, une région à sa place.
+    comme PdfRenderer la dessine, sur fond blanc, une région à sa place ; le point d'annulation redirigeable d'un
+    document de session (`CheckpointSlotTest`).
 
 Un test des mesures (`PartEMeasuresTest`, `RelaunchMeasuresTest`) se joue dans l'APK des mesures, non debuggable
 (`-Ppdftech.mesures=true`), avec `-e mesures 1`. Une méthode nommée qui se saute (un corpus absent de l'émulateur) ne
@@ -173,6 +174,7 @@ TESTS = {
     "PdfBoxLossTest": ("document.PdfBoxLossTest", INSTRUMENTED),
     "UnreadObjectsTest": ("document.UnreadObjectsTest", JVM),
     "PageTreeTest": ("document.PageTreeTest", JVM),
+    "CheckpointSlotTest": ("document.CheckpointSlotTest", JVM),
     "PageTreeOracleTest": ("document.PageTreeOracleTest", INSTRUMENTED),
     "DocumentFactsTest": ("document.DocumentFactsTest", JVM),
     "ObjectGraphTest": ("write.ObjectGraphTest", JVM),
@@ -1480,19 +1482,19 @@ PIVOTER = [Sabotage(*entry) for entry in [
     ("page désignée deux fois comptée une fois", "document/PageTree.kt",
      "                    slots += child",
      "                    if (slots.none { it === child }) slots += child",
-     "PageTreeTest"),
+     "PageTreeTest#a page that two parents designate takes two slots and is one page"),
     ("pages distinctes non tirées des places", "document/PageTree.kt",
      "    val pages: List<COSDictionary> = identitySet<COSDictionary>().let { seen -> slots.filter(seen::add) }",
      "    val pages: List<COSDictionary> = slots",
-     "PageTreeTest"),
+     "PageTreeTest#a page that two parents designate takes two slots and is one page"),
     ("enfants lus à rebours", "document/PageTree.kt",
      "for (index in kids.size() - 1 downTo 0)",
      "for (index in 0 until kids.size())",
-     "PageTreeTest"),
+     "PageTreeTest#pages come in the order of the document, depth first, through references or in line"),
     ("parcours des pages sans point d'annulation", "document/PageTree.kt",
      "                        checkpoint()" + NL + "                        reach(",
      "                        reach(",
-     "PageTreeTest"),
+     "PageTreeTest#the walk calls its checkpoint at every child and stops with it"),
     # D-061, E4, D9 : la racine sans tableau /Kids, l'unique page que PdfRenderer affiche.
     ("racine sans /Kids laissée sans page", "document/PageTree.kt",
      "listOfNotNull(root?.takeIf(::isLonePage))",
@@ -2909,6 +2911,30 @@ SESSIONS = [Sabotage(*entry) for entry in [
      "cause -> listener.engineStopped { mark.blamedFor(cause) != null }",
      "cause -> listener.engineStopped { cause == null && mark.blamedFor(cause) != null }",
      "SessionLossTest#aDeadlineWhileAnOpeningIsStuckMakesTheDocumentUnreadable"),
+    # B.4, point 7 : le point d'annulation redirigeable d'un document de session (C2).
+    ("lecture hors d'une opération tolérée", "document/CheckpointSlot.kt",
+     "        val checkpoint = current ?: error(\"une lecture du document hors d'une opération\")" + NL
+     + "        checkpoint()",
+     "        current?.invoke()",
+     "CheckpointSlotTest#a read outside any operation is an error of the engine"),
+    ("point posé jamais appelé", "document/CheckpointSlot.kt",
+     "        val checkpoint = current ?: error(\"une lecture du document hors d'une opération\")" + NL
+     + "        checkpoint()",
+     "        current ?: error(\"une lecture du document hors d'une opération\")",
+     "CheckpointSlotTest#an operation's checkpoint is the one called, and its block gives its value"),
+    ("point gardé après son opération", "document/CheckpointSlot.kt",
+     "            current = null",
+     "            Unit",
+     "CheckpointSlotTest#the checkpoint is taken away when its operation returns"),
+    ("point retiré au seul retour normal", "document/CheckpointSlot.kt",
+     "        try {" + NL + "            return block()" + NL + "        } finally {" + NL + "            current = null"
+     + NL + "        }",
+     "        return block().also { current = null }",
+     "CheckpointSlotTest#the checkpoint is taken away when its operation throws, and the exception goes through"),
+    ("opération posée sur une autre", "document/CheckpointSlot.kt",
+     "        if (current != null) error(\"une opération pendant une autre\")" + NL,
+     "",
+     "CheckpointSlotTest#an operation during another is refused, and the first keeps its checkpoint"),
 ]]
 
 SUITES = {
