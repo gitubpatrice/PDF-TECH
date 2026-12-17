@@ -1,6 +1,5 @@
 package com.pdftech.pdf_tech.engine.client
 
-import android.os.RemoteException
 import com.pdftech.pdf_tech.engine.contract.AcceptedPlan
 import com.pdftech.pdf_tech.engine.contract.Failure
 import com.pdftech.pdf_tech.engine.contract.JobEvent
@@ -11,7 +10,6 @@ import com.pdftech.pdf_tech.engine.contract.ToolValue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.buffer
@@ -20,10 +18,6 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.last
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
-import java.util.concurrent.atomic.AtomicLong
-import kotlin.random.Random
 
 /**
  * Les tâches du moteur, côté appli (§3, §4) : [check] fait le plan d'une demande, [run] exécute un plan accepté (R-12).
@@ -45,8 +39,6 @@ internal class EngineJobs(
     private val scope: CoroutineScope,
     private val graceMillis: Long = Frontier.GRACE_MILLIS,
 ) : AutoCloseable {
-    // Un point de départ au hasard : un `:pdf` qui survivrait au processus principal ne confond pas deux tâches.
-    private val ids = AtomicLong(Random.nextLong())
     private val use = process.acquire()
     private var closed = false
 
@@ -78,7 +70,7 @@ internal class EngineJobs(
         inputs: InputOpener,
         outcome: (JobEnd) -> Outcome<T>,
     ): Flow<JobEvent<T>> = channelFlow {
-        val id = ids.incrementAndGet()
+        val id = process.newId()
         val link = connection()
         val end = CompletableDeferred<JobEnd>()
         val listener = JobListener(
@@ -93,13 +85,13 @@ internal class EngineJobs(
         val engineStopped = link.whenStopped { listener.end(JobEnd.Failed(Failure.EngineStopped)) }
         var started = false
         try {
-            started = start(link, JobRequest(id, request, stage), source, listener)
+            started = link.submit { it.start(JobRequest(id, request, stage), source, listener) }
             if (!started) listener.end(JobEnd.Failed(Failure.EngineStopped))
             send(JobEvent.Finished(outcome(end.await())))
         } finally {
             engineStopped.dispose()
             source.close()
-            if (started && !end.isCompleted) abandon(link, id, end)
+            if (started && !end.isCompleted) scope.abandon(link, id, end, graceMillis)
         }
     }.buffer(LAST_PROGRESS_AND_OUTCOME, BufferOverflow.DROP_OLDEST).flowOn(io)
 
@@ -112,34 +104,6 @@ internal class EngineJobs(
     private fun connection(): EngineConnection {
         synchronized(this) { check(!closed) { "tâche lancée après la fermeture du client" } }
         return process.link()
-    }
-
-    /** Confie la tâche à `:pdf` ; faux s'il est arrêté, ou s'arrête avant de l'avoir admise. */
-    private suspend fun start(
-        link: EngineConnection,
-        request: JobRequest,
-        source: InputSource,
-        listener: JobListener,
-    ): Boolean {
-        val engine = link.ready() ?: return false
-        return try {
-            engine.start(request, source, listener)
-            true
-        } catch (expected: RemoteException) {
-            false
-        }
-    }
-
-    /**
-     * La collecte a cessé avant la fin : `:pdf` est prié d'arrêter la tâche, qui finira en `Cancelled` à son prochain
-     * `checkpoint()`. Si elle ne finit pas dans le délai de grâce, `:pdf` est arrêté ; si elle finit sur un tas épuisé,
-     * l'écouteur l'arrête à la réception, comme pour toute tâche.
-     */
-    private fun abandon(link: EngineConnection, id: Long, end: Deferred<JobEnd>) {
-        link.cancel(id)
-        scope.launch {
-            withTimeoutOrNull(graceMillis) { end.await() } ?: link.stop(StopCause.Watchdog)
-        }
     }
 
     private companion object {

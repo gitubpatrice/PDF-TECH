@@ -3,6 +3,8 @@ package com.pdftech.pdf_tech.engine.client
 import android.content.ComponentName
 import android.content.Context
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
+import kotlin.random.Random
 
 /**
  * Le processus `:pdf`, côté appli (D-062, A) : il possède le lien courant ([EngineConnection]), une vie de `:pdf`, que
@@ -26,6 +28,15 @@ internal class EngineProcess(context: Context, private val component: ComponentN
     private val app = context.applicationContext
     private var current: EngineConnection? = null
     private var users = 0
+
+    // Un point de départ au hasard : un `:pdf` qui survivrait au processus principal ne confond pas deux demandes.
+    private val ids = AtomicLong(Random.nextLong())
+
+    /**
+     * Un identifiant neuf, pour une tâche ou l'ouverture d'une session : `:pdf` les annule par lui, dans une même table
+     * (`IEngineService.cancel`).
+     */
+    fun newId(): Long = ids.incrementAndGet()
 
     /** Un usager de plus, jusqu'à la fermeture de ce qu'il reçoit ; le dernier parti délie `:pdf`. */
     fun acquire(): AutoCloseable {

@@ -13,6 +13,7 @@ import android.system.Os
 import android.system.OsConstants
 import com.pdftech.pdf_tech.engine.client.EngineJobs
 import com.pdftech.pdf_tech.engine.client.EngineProcess
+import com.pdftech.pdf_tech.engine.client.EngineSessions
 import com.pdftech.pdf_tech.engine.client.InputOpener
 import com.pdftech.pdf_tech.engine.client.InputOpening
 import com.pdftech.pdf_tech.engine.contract.InputRef
@@ -558,13 +559,22 @@ private fun descend(): Int = descend() + 1
  * binder par instance du `Service`, comme `PdfService` de Read Files Tech : Android en recrée une à chaque liaison qui
  * suit une déliaison. PdfBox n'y garde rien en mémoire : chaque document ouvert déborde dans le `scratch/` de sa
  * demande, ce que les tests regardent, sans un document de plus de 32 Mio.
+ *
+ * Ses sessions rendent par [ProbeRaster], et une ouverture y attend une place au plus [PLACE_WAIT_MILLIS] : assez pour
+ * qu'une session fermée pendant un rendu lent la rende, assez peu pour qu'un test voie vite un refus.
  */
 open class ProbeService(private val graceMillis: Long = GRACE_MILLIS) : Service() {
     private val binder by lazy {
         binders.incrementAndGet()
         val root = Workspaces.rootIn(this)
         val space = DiskSpace.of(this)
-        EngineBinder(ProbeTools(root), Workspaces(root, space, mainMemoryBytes = 0), graceMillis)
+        EngineBinder(
+            ProbeTools(root),
+            Workspaces(root, space, mainMemoryBytes = 0),
+            graceMillis,
+            raster = ProbeRaster,
+            placeWaitMillis = PLACE_WAIT_MILLIS,
+        )
     }
 
     /** Les ressources de PdfBox, que la vraie tâche emploie dans ce processus, comme le fera le service de `:pdf`. */
@@ -577,6 +587,7 @@ open class ProbeService(private val graceMillis: Long = GRACE_MILLIS) : Service(
 
     internal companion object {
         const val GRACE_MILLIS = 1_000L
+        const val PLACE_WAIT_MILLIS = 5_000L
         val binders = AtomicInteger()
     }
 }
@@ -589,34 +600,46 @@ open class ProbeService(private val graceMillis: Long = GRACE_MILLIS) : Service(
 class PatientProbeService : ProbeService(graceMillis = 3_600_000L)
 
 /**
- * Un second client, dans le processus `:orphan` : lié, il fait le plan de la tâche que nomme son intention ([PROBE]),
- * sur l'espace ([WORKSPACE]) et le document ([INPUT]) que le test a préparés, l'exécute, et laisse une marque dès
- * qu'elle tourne. Le test le tue alors, et regarde ce que devient `:probe`.
+ * Un second client, dans le processus `:orphan`, sur l'espace ([WORKSPACE]) et le document ([INPUT]) que le test a
+ * préparés : lié, il fait le plan de la tâche que nomme son intention ([PROBE]), l'exécute, et laisse une marque dès
+ * qu'elle tourne ; sans tâche nommée, il ouvre une session et laisse la marque une fois ouverte (D-062, B8). Le test le
+ * tue alors, et regarde ce que devient `:probe`.
  *
  * Une fois seulement : Android relance un service lié qu'on a tué, et un second orphelin occuperait la voie « outil »
- * de `:probe` pour les tests suivants (vu sur l'API 26). Relancé, il trouve la marque, et ne fait rien.
+ * ou une place de session de `:probe` pour les tests suivants (vu sur l'API 26). Relancé, il trouve la marque, et ne
+ * fait rien.
  */
 class OrphanService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     override fun onBind(intent: Intent): IBinder {
         if (startedMarker(this).exists()) return Binder()
-        val probe = Probe.valueOf(checkNotNull(intent.getStringExtra(PROBE)))
-        val request = probe.request(WorkspaceRef(checkNotNull(intent.getStringExtra(WORKSPACE))))
+        val workspace = WorkspaceRef(checkNotNull(intent.getStringExtra(WORKSPACE)))
         val document = File(checkNotNull(intent.getStringExtra(INPUT)))
         val process = EngineProcess(this, ComponentName(this, ProbeService::class.java))
-        val jobs = EngineJobs(process, Dispatchers.IO, scope)
         val inputs = InputOpener { _, _ ->
             InputOpening.Opened(ParcelFileDescriptor.open(document, ParcelFileDescriptor.MODE_READ_ONLY))
         }
+        val probe = intent.getStringExtra(PROBE)?.let(Probe::valueOf)
         scope.launch {
-            val plan = jobs.check(request, inputs) as Outcome.Done
-            // La collecte ne se quitte pas (elle annulerait la tâche) : elle dure jusqu'à ce qu'on tue ce processus.
-            jobs.run(plan.value.accept(emptySet()), inputs).collect { event ->
-                if (event.isInTheTool()) startedMarker(this@OrphanService).createNewFile()
-            }
+            if (probe == null) holdASession(process, workspace, inputs) else runATask(probe, process, workspace, inputs)
         }
         return Binder()
+    }
+
+    private suspend fun runATask(probe: Probe, process: EngineProcess, workspace: WorkspaceRef, inputs: InputOpener) {
+        val jobs = EngineJobs(process, Dispatchers.IO, scope)
+        val plan = jobs.check(probe.request(workspace), inputs) as Outcome.Done
+        // La collecte ne se quitte pas (elle annulerait la tâche) : elle dure jusqu'à ce qu'on tue ce processus.
+        jobs.run(plan.value.accept(emptySet()), inputs).collect { event ->
+            if (event.isInTheTool()) startedMarker(this).createNewFile()
+        }
+    }
+
+    /** La session ne se ferme pas : elle dure jusqu'à ce qu'on tue ce processus. */
+    private suspend fun holdASession(process: EngineProcess, workspace: WorkspaceRef, inputs: InputOpener) {
+        val opened = EngineSessions(process, Dispatchers.IO, scope).open(InputRef(0), null, workspace, inputs)
+        if (opened is Outcome.Done) startedMarker(this).createNewFile()
     }
 
     override fun onDestroy() {

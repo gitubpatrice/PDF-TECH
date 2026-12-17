@@ -1,0 +1,68 @@
+package com.pdftech.pdf_tech.engine.contract
+
+import android.graphics.Bitmap
+import kotlinx.coroutines.flow.StateFlow
+
+/**
+ * Un document ouvert pour être regardé (D-062, B) : la visionneuse, ou l'écran d'un outil qui montre des vignettes ou
+ * demande le nombre de pages. Il vit dans `:pdf` jusqu'à [close], ou jusqu'à ce qu'une perte le finisse
+ * ([SessionState.Ended]).
+ */
+public interface Session : AutoCloseable {
+    /** Le nombre de pages, celui de PdfRenderer : ce que l'utilisateur voit (B5.5). */
+    public val pages: Int
+
+    /** La taille de la première page ; les autres se découvrent à leur rendu, comme dans Read Files Tech (B1). */
+    public val firstPage: PageSize
+
+    /** Où en est la session ; [SessionState.Ended], la dernière valeur, ne change plus. */
+    public val state: StateFlow<SessionState>
+
+    /**
+     * L'image de la page [page] (de 0 à [pages] − 1), cadrée par [frame] ([PageFit]) : l'appelant la possède, et la
+     * recycle. Un rendu à la fois : un second attend le premier. Une coroutine annulée pendant un rendu en attend la
+     * fin (un appel au moteur ne s'interrompt pas) ; l'image est alors recyclée.
+     *
+     * @throws IllegalArgumentException [page] n'est pas une page du document.
+     */
+    public suspend fun render(page: Int, frame: PageFrame): Rendering
+
+    /**
+     * Ferme la session sans attendre : plus rien ne s'y rend. Idempotent. Son espace de travail reste au moteur
+     * jusqu'à [SessionState.Ended] (B4).
+     */
+    override fun close()
+}
+
+/** Où en est une [Session]. */
+public sealed interface SessionState {
+    /** Ouverte : les pages se rendent ; l'analyse du document n'est pas finie (B1). */
+    public data object Analysing : SessionState
+
+    /** Fermée par l'appli ; `:pdf` n'a pas fini de rendre ce qu'elle tenait (B8). */
+    public data object Closing : SessionState
+
+    /**
+     * Finie, par sa fermeture ([loss] nulle) ou par une perte. Plus rien n'en tourne dans `:pdf`, et son espace de
+     * travail est à l'appli, qui l'efface (B4).
+     */
+    public data class Ended(val loss: SessionLoss?) : SessionState
+}
+
+/** Ce qui a fini une session sans que l'appli l'ait fermée (B1). */
+public sealed interface SessionLoss {
+    /** `:pdf` s'est arrêté : planté sur un fichier, arrêté faute de mémoire ou par le chien de garde (§3). */
+    public data object EngineStopped : SessionLoss
+}
+
+/** L'issue d'un rendu de page. */
+public sealed interface Rendering {
+    /** L'image de la page, et la taille de la page, que l'écran n'avait peut-être pas encore (B1). */
+    public class Rendered(public val image: Bitmap, public val page: PageSize) : Rendering
+
+    /** PdfRenderer n'a pas su rendre cette page ; les autres se rendent toujours (B6). */
+    public data object PageUnrenderable : Rendering
+
+    /** La session a fini avant le rendu, ou pendant : [Session.state] dit comment. */
+    public data object Ended : Rendering
+}

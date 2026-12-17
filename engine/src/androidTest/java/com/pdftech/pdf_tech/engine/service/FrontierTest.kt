@@ -1,12 +1,8 @@
 package com.pdftech.pdf_tech.engine.service
 
 import android.content.ComponentName
-import android.content.Context
 import android.content.Intent
-import android.content.ServiceConnection
 import android.os.Build
-import android.os.IBinder
-import android.os.Process
 import com.google.common.truth.Truth.assertThat
 import com.pdftech.pdf_tech.engine.client.EngineConnection
 import com.pdftech.pdf_tech.engine.client.EngineJobs
@@ -482,34 +478,16 @@ internal class FrontierTest : FrontierHarness() {
      * Un second client, dans `:orphan`, lance [probe] dans `:probe` ; une fois la tâche en cours, il est tué, et
      * [afterItsDeath] reçoit le pid de `:probe`.
      */
-    private fun orphanOf(probe: Probe, afterItsDeath: (probePid: Int) -> Unit) {
-        val marker = OrphanService.startedMarker(context).apply { delete() }
-        val orphan = Intent(context, OrphanService::class.java)
+    private fun orphanOf(probe: Probe, afterItsDeath: (probePid: Int) -> Unit) = orphanBy(
+        Intent(context, OrphanService::class.java)
             .putExtra(OrphanService.PROBE, probe.name)
             .putExtra(OrphanService.WORKSPACE, workspaceOf(probe).name)
-            .putExtra(OrphanService.INPUT, document.absolutePath)
-        val connection = object : ServiceConnection {
-            override fun onServiceConnected(name: ComponentName?, service: IBinder?) = Unit
-
-            override fun onServiceDisconnected(name: ComponentName?) = Unit
-        }
-        check(context.bindService(orphan, connection, Context.BIND_AUTO_CREATE))
-        try {
-            assertThat(waitUntil(TIMEOUT_MILLIS) { marker.exists() }).isTrue()
-            val probePid = checkNotNull(pidOf(PROBE))
-
-            Process.killProcess(checkNotNull(pidOf(ORPHAN)))
-
-            afterItsDeath(probePid)
-        } finally {
-            context.unbindService(connection)
-        }
-    }
+            .putExtra(OrphanService.INPUT, document.absolutePath),
+        afterItsDeath,
+    )
 
     private companion object {
-        const val ORPHAN = ":orphan"
         const val NEVER_MILLIS = 600_000L
-        const val DEATH_MILLIS = 5_000L
 
         /** Les numéros des tâches lancées par le binder seul ; [EngineJobs] tire les siens au hasard. */
         const val RAW_JOB_IDS = 1L

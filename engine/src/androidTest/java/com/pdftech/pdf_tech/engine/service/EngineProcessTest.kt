@@ -103,6 +103,5 @@ internal class EngineProcessTest : FrontierHarness() {
         const val TAG = "EngineProcessTest"
         const val USERS = 2
         const val DEATHS = 3
-        const val DEATH_MILLIS = 5_000L
     }
 }

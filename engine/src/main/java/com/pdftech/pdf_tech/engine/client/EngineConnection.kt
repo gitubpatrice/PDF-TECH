@@ -81,6 +81,20 @@ internal class EngineConnection(context: Context, component: ComponentName) : Au
     }
 
     /**
+     * Confie une demande à `:pdf` ([call] : une tâche, l'ouverture d'une session), démarré s'il ne l'était pas ; faux
+     * s'il est arrêté, ou s'arrête avant de l'avoir admise.
+     */
+    suspend fun submit(call: (IEngineService) -> Unit): Boolean {
+        val engine = ready() ?: return false
+        return try {
+            call(engine)
+            true
+        } catch (expected: RemoteException) {
+            false
+        }
+    }
+
+    /**
      * Prévient [action] quand `:pdf` s'arrête, tout de suite s'il l'est déjà, avec la cause de l'arrêt que le client a
      * demandé ([stop]) ; nulle s'il est mort de lui-même. [action] doit supporter deux appels.
      */

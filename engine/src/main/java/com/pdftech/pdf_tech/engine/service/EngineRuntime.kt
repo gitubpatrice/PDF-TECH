@@ -1,21 +1,33 @@
 package com.pdftech.pdf_tech.engine.service
 
+import com.pdftech.pdf_tech.engine.client.Frontier
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.locks.ReentrantLock
 
 /**
  * Ce qui vaut pour tout le processus `:pdf` et survit à ses binders (D-062, A6) : Android recrée le `Service`, et son
- * binder, à chaque liaison qui suit une déliaison complète, alors que `:pdf` peut encore exécuter une tâche de l'ancien.
- * Les binders n'en sont que des façades. La table des tâches reste à chacun (D-060) : une tâche appartient au client
- * qui l'a lancée.
+ * binder, à chaque liaison qui suit une déliaison complète, alors que `:pdf` peut encore exécuter une tâche de l'ancien,
+ * ou servir une session. Les binders n'en sont que des façades. La table des tâches reste à chacun (D-060) : une tâche
+ * appartient au client qui l'a lancée.
  *
- * Pour l'heure : le fil de la voie « outil » et l'épuisement du processus. Les sessions de la visionneuse, leur table,
- * la place analysée et le verrou de rendu y viendront (D-062, B et C).
+ * Le fil de la voie « outil », l'épuisement du processus, les places des sessions de la visionneuse et le verrou de
+ * rendu. La place analysée y viendra (D-062, C1).
  */
 internal object EngineRuntime {
     /** Le fil de la voie « outil » ([ToolLane]) : une tâche à la fois dans le processus, quels que soient ses binders. */
     val toolThread: ExecutorService = Executors.newSingleThreadExecutor { Thread(it, "pdf-tool") }
+
+    /** Les places des sessions (D-062, B3) : deux au plus dans le processus. */
+    val sessions = SessionSlots(Frontier.MAX_SESSIONS)
+
+    /**
+     * Le seul verrou de PdfRenderer dans le processus (D-062) : ouvrir un document, ouvrir une page, rendre, fermer.
+     * PDFium n'est pas sûr entre fils. Équitable : deux sessions qui rendent passent chacune à son tour. Il se prend
+     * après celui d'une session, jamais avant.
+     */
+    val renderLock = ReentrantLock(true)
 
     private val exhausted = AtomicBoolean(false)
 

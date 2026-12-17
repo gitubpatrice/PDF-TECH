@@ -126,6 +126,13 @@ public sealed interface Refusal : Parcelable {
             require(ceiling > 0) { "un plafond nul" }
         }
     }
+
+    /**
+     * Deux sessions sont déjà ouvertes (D-062, B3) : l'appli en ferme une avant d'en ouvrir une autre. Une ouverture qui
+     * suit une fermeture attend que `:pdf` ait rendu la session fermée, plutôt que d'être refusée.
+     */
+    @Parcelize
+    public data object TooManySessions : Refusal
 }
 
 /** Ce qui a empêché une tâche de finir : un code, jamais un texte (R-23). */

@@ -4,12 +4,16 @@ import android.app.ActivityManager
 import android.app.Service
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
+import android.content.ServiceConnection
+import android.os.IBinder
 import android.os.ParcelFileDescriptor
 import android.os.Process
 import android.os.SystemClock
 import android.system.ErrnoException
 import android.system.Os
 import androidx.test.platform.app.InstrumentationRegistry
+import com.google.common.truth.Truth.assertThat
 import com.pdftech.pdf_tech.engine.client.EngineJobs
 import com.pdftech.pdf_tech.engine.client.EngineProcess
 import com.pdftech.pdf_tech.engine.client.Frontier
@@ -274,6 +278,30 @@ internal abstract class FrontierHarness(serviceClass: Class<out Service> = Probe
         ?.firstOrNull { it.processName == context.packageName + suffix }
         ?.pid
 
+    /**
+     * Un second client, dans `:orphan` ([OrphanService]), lancé par [orphan] : une fois qu'il tient `:probe` (sa marque),
+     * il est tué, et [afterItsDeath] reçoit le pid de `:probe`.
+     */
+    protected fun orphanBy(orphan: Intent, afterItsDeath: (probePid: Int) -> Unit) {
+        val marker = OrphanService.startedMarker(context).apply { delete() }
+        val connection = object : ServiceConnection {
+            override fun onServiceConnected(name: ComponentName?, service: IBinder?) = Unit
+
+            override fun onServiceDisconnected(name: ComponentName?) = Unit
+        }
+        check(context.bindService(orphan, connection, Context.BIND_AUTO_CREATE))
+        try {
+            assertThat(waitUntil(TIMEOUT_MILLIS) { marker.exists() }).isTrue()
+            val probePid = checkNotNull(pidOf(PROBE))
+
+            Process.killProcess(checkNotNull(pidOf(ORPHAN)))
+
+            afterItsDeath(probePid)
+        } finally {
+            context.unbindService(connection)
+        }
+    }
+
     /** Arrête `:pdf`, qui a dépassé son délai, et attend sa mort : il ne travaille pas pendant le cas suivant. */
     protected fun stopEngine() {
         pidOf(PDF)?.let(Process::killProcess)
@@ -305,10 +333,14 @@ internal abstract class FrontierHarness(serviceClass: Class<out Service> = Probe
 
     companion object {
         const val PROBE = ":probe"
+        const val ORPHAN = ":orphan"
         const val PDF = ":pdf"
         const val GRACE_MILLIS = 1_000L
         const val MARGIN_MILLIS = 1_000L
         const val WAITING_MILLIS = 300L
+
+        /** Pour que `:probe`, arrêté, meure, et que le système le voie. */
+        const val DEATH_MILLIS = 5_000L
         const val TIMEOUT_MILLIS = 20_000L
         const val POLL_MILLIS = 50L
         private const val MIB = 1024 * 1024

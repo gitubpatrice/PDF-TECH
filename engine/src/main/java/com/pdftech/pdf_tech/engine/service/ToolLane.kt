@@ -5,15 +5,10 @@ import com.pdftech.pdf_tech.engine.client.JobStage
 import com.pdftech.pdf_tech.engine.client.exhaustsEngine
 import com.pdftech.pdf_tech.engine.contract.Failure
 import com.pdftech.pdf_tech.engine.contract.Outcome
-import com.pdftech.pdf_tech.engine.contract.Refusal
 import com.pdftech.pdf_tech.engine.contract.ToolRequest
 import com.pdftech.pdf_tech.engine.document.PdfBoxCaches
-import com.pdftech.pdf_tech.engine.document.meansDiskFull
-import com.pdftech.pdf_tech.engine.document.meansOutOfMemory
 import com.pdftech.pdf_tech.engine.job.DocumentTask
 import com.pdftech.pdf_tech.engine.job.DocumentWork
-import com.pdftech.pdf_tech.engine.job.InputUnavailableException
-import com.pdftech.pdf_tech.engine.job.JobCancelledException
 
 /**
  * Dit, de chaque demande, quel outil et quelle modification : un `when` exhaustif, sans branche `else` (R-07). Il
@@ -59,44 +54,13 @@ internal class ToolLane(private val dispatcher: ToolDispatcher, private val onEx
     private fun settle(job: RunningJob, end: JobEnd): JobEnd =
         if (job.isCancelled && !end.exhaustsEngine) JobEnd.Cancelled else end
 
-    /**
-     * L'issue de [job] : ce que rend son étape, ou ce qu'elle a levé changé en issue. C'est le premier attrape-tout de
-     * la liste fermée de R-22, celui de `PdfBinder.answer()` de Read Files Tech (3f474a8, `PdfService.kt:186-203`) :
-     * quoi qu'un fichier piégé fasse lever aux bibliothèques, la réponse part, et l'appli vit. Ce qui ne se rattrape pas
-     * (un plantage natif) arrête `:pdf`, que le client voit mourir. Le reste est dit par [failureOf].
-     */
-    // TooGenericExceptionCaught : les exceptions des bibliothèques sur un fichier hostile, toutes une issue (R-22).
-    @Suppress("TooGenericExceptionCaught")
-    private fun execute(job: RunningJob): JobEnd = try {
+    /** L'issue de [job] : ce que rend son étape, ou ce qu'elle a levé changé en issue ([endingIn], R-22). */
+    private fun execute(job: RunningJob): JobEnd = endingIn({ it }) {
         val task = DocumentTask(dispatcher.route(job.request), job)
         when (val stage = job.stage) {
             JobStage.Check -> task.check().toEnd { JobEnd.Planned(it.terms, it.fingerprint) }
             is JobStage.Run -> task.run(stage.seen, stage.fingerprint, stage.consented).toEnd(JobEnd::Done)
         }
-    } catch (expected: JobCancelledException) {
-        JobEnd.Cancelled
-    } catch (unavailable: InputUnavailableException) {
-        JobEnd.Failed(Failure.InputUnavailable(unavailable.input, unavailable.problem))
-    } catch (expected: OutOfMemoryError) {
-        JobEnd.Failed(Failure.OutOfMemory)
-    } catch (expected: StackOverflowError) {
-        // Les objets du document, que `COSWriter` ou `WrittenSize` descendent : un fichier mal formé, comme à
-        // l'ouverture (`DocumentOpener.orIfMalformed`), jamais une erreur du moteur (D-061, E4).
-        JobEnd.Refused(listOf(Refusal.Unreadable))
-    } catch (failure: Exception) {
-        JobEnd.Failed(failureOf(failure))
-    }
-
-    /**
-     * L'échec que dit [thrown] : un tas épuisé sous la forme qu'Android lui donne dans `String.getBytes`
-     * ([meansOutOfMemory] ; D-061, E5), qui épuise le moteur comme un `OutOfMemoryError` ; une erreur qui dit le disque
-     * plein, où qu'elle soit née (copie, débordement de PdfBox, sortie), l'échec `StorageFull`, que l'utilisateur peut
-     * lever (§7) ; sinon une erreur du moteur.
-     */
-    private fun failureOf(thrown: Exception): Failure = when {
-        thrown.meansOutOfMemory() -> Failure.OutOfMemory
-        thrown.meansDiskFull() -> Failure.StorageFull
-        else -> Failure.Internal
     }
 
     private fun <T> Outcome<T>.toEnd(done: (T) -> JobEnd): JobEnd = when (this) {

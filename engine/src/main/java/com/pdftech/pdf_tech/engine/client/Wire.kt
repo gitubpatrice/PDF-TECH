@@ -109,4 +109,14 @@ internal object Frontier {
      * arrondi à la seconde au-dessus (D-061, E3.5) : 2 × 2,07 s × 4, l'écriture de la révision au plafond.
      */
     const val GRACE_MILLIS = 17_000L
+
+    /** Les sessions ouvertes à la fois dans `:pdf` (D-062, B3) : la visionneuse, et les vignettes d'un écran d'outil. */
+    const val MAX_SESSIONS = 2
+
+    /**
+     * L'échéance d'un rendu de page (D-062, B7), qui borne aussi l'attente d'une place de session (B3) : la session
+     * fermée qui la tient la rend dès que son rendu en vol a fini. **Provisoire** : B.3 la fixe par sa règle écrite,
+     * mesurée sur le Galaxy S9, et le client l'impose alors à chaque rendu.
+     */
+    const val RENDER_MILLIS = 10_000L
 }

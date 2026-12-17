@@ -72,6 +72,10 @@ Suites :
     livraison d'un document donne au plan les termes de l'oracle et la même empreinte (`PartEMeasuresTest`), et un plan
     d'après l'arrêt vient d'un `:pdf` neuf (`RelaunchMeasuresTest`). Le corpus réel et le corpus de mesure poussés sur
     l'émulateur. Une demi-heure environ.
+  - `sessions` : les sessions de la visionneuse (D-062, B ; `SessionTest`, `SessionSlotsTest`) : un rendu en vol à la
+    fois, sous le verrou du processus ; la fermeture en barrière, qui attend le rendu en cours et rend la place à
+    l'ouverture qui l'attendait ; la mort du client, l'abandon d'une ouverture et `:pdf` arrêté ; le rendu de la page
+    comme PdfRenderer la dessine, sur fond blanc, une région à sa place.
 
 Un test des mesures (`PartEMeasuresTest`, `RelaunchMeasuresTest`) se joue dans l'APK des mesures, non debuggable
 (`-Ppdftech.mesures=true`), avec `-e mesures 1`. Une méthode nommée qui se saute (un corpus absent de l'émulateur) ne
@@ -192,6 +196,8 @@ TESTS = {
     "CorpusProviderTest": ("measure.CorpusProviderTest", INSTRUMENTED),
     "PartEMeasuresTest": ("measure.PartEMeasuresTest", MEASURED),
     "RelaunchMeasuresTest": ("service.RelaunchMeasuresTest", MEASURED),
+    "SessionTest": ("service.SessionTest", INSTRUMENTED),
+    "SessionSlotsTest": ("service.SessionSlotsTest", JVM),
 }
 
 
@@ -212,13 +218,13 @@ def shown_on(sabotage: Sabotage, api: int) -> bool:
 
 FRONTIER = [Sabotage(*entry) for entry in [
     # Le manque de mémoire qu'Android déguise dans `String.getBytes` (D-061, E5) : `OutOfMemory`, `:pdf` arrêté.
-    ("tas déguisé pris pour une erreur interne", "service/ToolLane.kt",
-     "        thrown.meansOutOfMemory() -> Failure.OutOfMemory" + NL,
+    ("tas déguisé pris pour une erreur interne", "service/Ends.kt",
+     "    thrown.meansOutOfMemory() -> Failure.OutOfMemory" + NL,
      "",
      "aLackOfMemoryInTheFormAndroidGivesItSaysSoAndTheNextJobRunsInAFreshOne"),
-    ("chien de garde muet", "client/EngineJobs.kt",
-     "            withTimeoutOrNull(graceMillis) { end.await() } ?: link.stop(StopCause.Watchdog)",
-     "            withTimeoutOrNull(graceMillis) { end.await() }",
+    ("chien de garde muet", "client/Abandon.kt",
+     "        if (reached == null) link.stop(StopCause.Watchdog)" + NL,
+     "",
      "aCancelledJobThatNeverYieldsGetsTheEngineStopped"),
     ("tas épuisé d'une tâche annulée ignoré", "client/EngineJobs.kt",
      "                if (result.exhaustsEngine) link.stop(StopCause.Exhausted)",
@@ -260,10 +266,10 @@ FRONTIER = [Sabotage(*entry) for entry in [
      "",
      "aBinderBornOfARebindingSharesTheOneToolLane"),
     ("issue trop grosse perdue", "service/RunningJob.kt",
-     "        if (!send { listener.finished(JobResult(end)) } && listener.asBinder().isBinderAlive) {" + NL
-     + "            send { listener.finished(JobResult(JobEnd.Failed(Failure.Internal))) }" + NL
+     "        if (!sent { listener.finished(JobResult(end)) } && listener.asBinder().isBinderAlive) {" + NL
+     + "            sent { listener.finished(JobResult(JobEnd.Failed(Failure.Internal))) }" + NL
      + "        }",
-     "        send { listener.finished(JobResult(end)) }",
+     "        sent { listener.finished(JobResult(end)) }",
      "anOutcomeTooLargeToCrossFailsTheJobAndTheEngineLivesOn"),
     ("mort du client jamais vue", "service/EngineBinder.kt",
      "            job.watchClient { orphaned(job) } -> lane.submit(job)",
@@ -300,9 +306,9 @@ FRONTIER = [Sabotage(*entry) for entry in [
      "onExhausted = { }",
      "anExhaustedEngineStartsNothingMoreAndStopsItself"),
     # D-061, E4, T3 : un débordement de pile dans l'outil vient du document.
-    ("débordement de pile de l'outil dit interne", "service/ToolLane.kt",
-     "        JobEnd.Refused(listOf(Refusal.Unreadable))",
-     "        JobEnd.Failed(Failure.Internal)",
+    ("débordement de pile de l'outil dit interne", "service/Ends.kt",
+     "    ended(JobEnd.Refused(listOf(Refusal.Unreadable)))",
+     "    ended(JobEnd.Failed(Failure.Internal))",
      "aStackOverflowInTheToolRefusesTheDocumentAndTheEngineLivesOn"),
     # D-061, E4, T2a : la tâche finie ou abandonnée annule l'ouverture en cours.
     ("ouverture d'entrée jamais annulée", "client/InputOpener.kt",
@@ -311,9 +317,10 @@ FRONTIER = [Sabotage(*entry) for entry in [
      "InputsTest#anOpeningThatWaitsIsCancelledWithItsJob"),
     # D-061, E4, T5 : le contrôle « lecture seule » remis, tel qu'il était (`/proc/self/fdinfo`).
     ("entrée en écriture refusée", "service/RunningJob.kt",
-     "        opened += descriptor" + NL,
-     '        check((java.io.File("/proc/self/fdinfo/${descriptor.fd}").readLines().first { it.startsWith("flags:") }'
-     + '.substringAfter(":").trim().toInt(8) and 3) == 0)' + NL + "        opened += descriptor" + NL,
+     "        return inputs.openInput(input).also { opened += it }" + NL,
+     "        return inputs.openInput(input).also { descriptor ->" + NL
+     + '            check((java.io.File("/proc/self/fdinfo/${descriptor.fd}").readLines().first { it.startsWith("flags:") }'
+     + '.substringAfter(":").trim().toInt(8) and 3) == 0)' + NL + "            opened += descriptor" + NL + "        }" + NL,
      "InputsTest#anInputOpenedForWritingIsOnlyRead"),
     ("annulation jamais lue", "service/RunningJob.kt",
      "        if (cancelled.get()) throw JobCancelledException()",
@@ -359,10 +366,10 @@ FRONTIER = [Sabotage(*entry) for entry in [
      '        synchronized(this) { check(!closed) { "tâche lancée après la fermeture du client" } }' + NL,
      "",
      "aJobLaunchedAfterCloseIsAProgrammingError"),
-    ("attrape-tout retiré", "service/ToolLane.kt",
-     "    } catch (failure: Exception) {" + NL
-     + "        JobEnd.Failed(failureOf(failure))" + NL + "    }",
-     "    }",
+    ("attrape-tout retiré", "service/Ends.kt",
+     "} catch (failure: Exception) {" + NL
+     + "    ended(JobEnd.Failed(failureOf(failure)))" + NL + "}",
+     "}",
      "aToolThatThrowsFailsTheJobAndTheEngineLivesOn"),
     ("refus d'exécution changé en échec", "client/Wire.kt",
      "    is JobEnd.Planned, JobEnd.Cancelled -> Outcome.Failed(Failure.Internal)" + NL
@@ -1361,9 +1368,9 @@ PLACE = [Sabotage(*entry) for entry in [
      '        fun rootIn(context: Context): File = File(context.cacheDir, "work")',
      "AndroidDiskSpaceTest#theWorkspacesLiveOutsideTheCacheAndroidEmpties"),
     # Le disque plein en cours de route est l'échec StorageFull (§7), reconnu à l'errno ou constaté par le moteur.
-    ("disque plein pris pour une erreur interne", "service/ToolLane.kt",
-     "        thrown.meansDiskFull() -> Failure.StorageFull",
-     '        thrown.message == "disque plein" -> Failure.StorageFull',
+    ("disque plein pris pour une erreur interne", "service/Ends.kt",
+     "    thrown.meansDiskFull() -> Failure.StorageFull",
+     '    thrown.message == "disque plein" -> Failure.StorageFull',
      "aDiskFullErrorIsAFailureThatLeavesNoOutput"),
     ("cause directe seule lue", "document/DiskFull.kt",
      "internal fun Throwable.meansDiskFull(): Boolean = causes().any { cause ->",
@@ -2267,9 +2274,9 @@ SERVICE = [Sabotage(*entry) for entry in [
      "    } catch (expected: StackOverflowError) {\n        malformed",
      "    } catch (expected: VirtualMachineError) {\n        malformed",
      HEAP_BOMB),
-    ("tas épuisé dit interne", "service/ToolLane.kt",
-     "        JobEnd.Failed(Failure.OutOfMemory)",
-     "        JobEnd.Failed(Failure.Internal)",
+    ("tas épuisé dit interne", "service/Ends.kt",
+     "    ended(JobEnd.Failed(Failure.OutOfMemory))",
+     "    ended(JobEnd.Failed(Failure.Internal))",
      HEAP_BOMB),
     ("tas épuisé laissé vivant, par PdfBox", "client/EngineJobs.kt",
      "                if (result.exhaustsEngine) link.stop(StopCause.Exhausted)",
@@ -2544,6 +2551,107 @@ LIVRAISON = [Sabotage(*entry, sources=TEST_SOURCES) for entry in [
              COPY_FINGERPRINT),
 ]
 
+SESSIONS = [Sabotage(*entry) for entry in [
+    # B3 : les places, pesées sur la JVM.
+    ("place prise au-delà de la capacité", "service/SessionSlots.kt",
+     "        (taken < capacity).also { free -> if (free) taken++ }",
+     "        true.also { taken++ }",
+     "SessionSlotsTest#a full table is refused once the wait is over"),
+    ("ouverture qui n'attend pas de place", "service/SessionSlots.kt",
+     "        while (taken >= capacity && left > 0 && !cancelled()) left = changed.awaitNanos(left)" + NL,
+     "",
+     "SessionSlotsTest#an opening that waits takes the place given back"),
+    ("place rendue sans réveiller l'attente", "service/SessionSlots.kt",
+     "        changed.signalAll()" + NL,
+     "",
+     "SessionSlotsTest#an opening that waits takes the place given back"),
+    ("annulation non relue dans l'attente", "service/SessionSlots.kt",
+     " && !cancelled()) left",
+     ") left",
+     "SessionSlotsTest#a cancelled opening stops waiting as soon as it is woken"),
+    ("réveil sans effet", "service/SessionSlots.kt",
+     "    fun wake() = lock.withLock { changed.signalAll() }",
+     "    fun wake() = Unit",
+     "SessionSlotsTest#a cancelled opening stops waiting as soon as it is woken"),
+    ("place rendue deux fois", "service/SessionSlots.kt",
+     "        check(taken > 0) { \"place rendue sans avoir été prise\" }" + NL,
+     "",
+     "SessionSlotsTest#a place given back without being taken is a programming error"),
+    # B3, B8 : la place d'une session, de `:pdf` à l'appli.
+    ("place jamais rendue", "service/ServedSession.kt",
+     "        if (place) EngineRuntime.sessions.give()" + NL,
+     "",
+     "closingTwiceEndsTheSessionOnce"),
+    ("libération que le client n'entend pas", "client/ClientSession.kt",
+     "        listener.released.invokeOnCompletion { end(loss = null) }" + NL,
+     "",
+     "closingTwiceEndsTheSessionOnce"),
+    ("ouverture annulée laissée à attendre", "service/ServedSession.kt",
+     "        EngineRuntime.sessions.wake()" + NL,
+     "",
+     "anOpeningCancelledWhileWaitingForAPlaceEndsAtOnce"),
+    ("ouverture abandonnée sans annulation", "client/Abandon.kt",
+     "    if (!end.isCompleted) link.cancel(id)" + NL,
+     "",
+     "anOpeningCancelledWhileWaitingForAPlaceEndsAtOnce"),
+    ("chien de garde muet d'une ouverture", "client/Abandon.kt",
+     "        if (reached == null) link.stop(StopCause.Watchdog)" + NL,
+     "",
+     "anOpeningStuckAfterItsCancelStopsTheEngine"),
+    ("session d'une ouverture abandonnée laissée ouverte", "client/EngineSessions.kt",
+     "                    (opening as? SessionOpening.Opened)?.discard()" + NL,
+     "",
+     "anOpeningAbandonedAsItsSessionOpensClosesIt"),
+    # B7, B8 : un rendu à la fois, sous le verrou du processus ; la fermeture en barrière.
+    ("second rendu en vol accepté", "service/ServedSession.kt",
+     "        !rendering.compareAndSet(false, true) -> RenderResult.Busy" + NL,
+     "",
+     "aSecondRenderInFlightIsRefused"),
+    ("rendu hors du verrou du processus", "service/ServedSession.kt",
+     "            EngineRuntime.renderLock.withLock { renderedNow(page, frame) }",
+     "            renderedNow(page, frame)",
+     "aSessionClosedDuringASlowRenderWaitsForItThenGivesItsPlace"),
+    ("document fermé sans attendre le rendu", "service/ServedSession.kt",
+     "        EngineRuntime.renderLock.withLock {" + NL + "            document?.close()",
+     "        run {" + NL + "            document?.close()",
+     "aSessionClosedDuringASlowRenderWaitsForItThenGivesItsPlace"),
+    ("rendu reçu d'une session fermée", "service/ServedSession.kt",
+     "        val open = document?.takeIf { state.get() == State.OPEN } ?: return RenderResult.Ended",
+     "        val open = document ?: return RenderResult.Ended",
+     "aRenderWaitingItsTurnWhenItsSessionClosesEndsWithoutAnImage"),
+    # B8 : la mort du client.
+    ("mort du client jamais surveillée", "service/ServedSession.kt",
+     "        listener.asBinder().linkToDeath(clientDeath, 0)" + NL,
+     "",
+     "theDeathOfTheClientReleasesItsSession"),
+    ("mort du client qui ne ferme pas", "service/ServedSession.kt",
+     "        cancel()" + NL + "        close()" + NL,
+     "        cancel()" + NL,
+     "theDeathOfTheClientReleasesItsSession"),
+    ("session libérée qui arrête :pdf", "service/ServedSession.kt",
+     "        stopAfterGrace { !released }",
+     "        stopAfterGrace { true }",
+     "theDeathOfTheClientReleasesItsSession"),
+    # B1 : `:pdf` arrêté finit les sessions de l'appli.
+    ("arrêt de :pdf que la session n'entend pas", "client/ClientSession.kt",
+     "        val watch = link.whenStopped { end(SessionLoss.EngineStopped) }",
+     "        val watch = link.whenStopped { }",
+     "aStoppedEngineEndsItsSessions"),
+    # B7 : la page comme PdfRenderer la dessine.
+    ("fond transparent", "raster/PageRaster.kt",
+     "            image.eraseColor(Color.WHITE)" + NL,
+     "",
+     "eachPageRendersAsPdfRendererDrawsIt"),
+    ("page à sa taille d'origine", "raster/PageRaster.kt",
+     "                    setScale(plan.scale, plan.scale)" + NL,
+     "",
+     "eachPageRendersAsPdfRendererDrawsIt"),
+    ("région sans son décalage", "raster/PageRaster.kt",
+     "                    postTranslate(plan.dx, plan.dy)" + NL,
+     "",
+     "aRegionRendersThatPartOfThePage"),
+]]
+
 SUITES = {
     "frontiere": ("FrontierTest", FRONTIER),
     "document": ("DocumentOpenerTest", DOCUMENT),
@@ -2560,6 +2668,7 @@ SUITES = {
     "revision": (CORPUS_SIZES, REVISION),
     "lest": ("HeapNeedTest", LEST),
     "livraison": ("CorpusProviderTest", LIVRAISON),
+    "sessions": ("SessionTest", SESSIONS),
 }
 
 
