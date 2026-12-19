@@ -14,8 +14,8 @@ import java.util.concurrent.locks.ReentrantLock
  * ou servir une session. Les binders n'en sont que des façades. La table des tâches reste à chacun (D-060) : une tâche
  * appartient au client qui l'a lancée.
  *
- * Le fil de la voie « outil », l'épuisement du processus, les places des sessions de la visionneuse et le verrou de
- * rendu. La place analysée y viendra (D-062, C1).
+ * Le fil de la voie « outil », l'épuisement du processus, les places des sessions de la visionneuse, leur place
+ * analysée et le verrou de rendu.
  */
 internal object EngineRuntime {
     /** Le fil de la voie « outil » ([ToolLane]) : une tâche à la fois dans le processus, quels que soient ses binders. */
@@ -23,6 +23,9 @@ internal object EngineRuntime {
 
     /** Les places des sessions (D-062, B3) : deux au plus dans le processus. */
     val sessions = SessionSlots(Frontier.MAX_SESSIONS)
+
+    /** La place analysée (D-062, B.4, point 3) : une session analysée au plus dans le processus. */
+    val analysedPlace = AnalysedPlace()
 
     /**
      * Le seul verrou de PdfRenderer dans le processus (D-062) : ouvrir un document, ouvrir une page, rendre, fermer.

@@ -3,7 +3,6 @@ package com.pdftech.pdf_tech.engine.service
 import com.google.common.truth.Truth.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 
@@ -22,7 +21,7 @@ class SessionSlotsTest {
     fun `a full table is refused once the wait is over`() {
         fill()
 
-        val waited = millis { assertThat(slots.take(SHORT_MILLIS, never)).isFalse() }
+        val waited = elapsedMillis { assertThat(slots.take(SHORT_MILLIS, never)).isFalse() }
 
         assertThat(waited).isAtLeast(SHORT_MILLIS)
     }
@@ -35,7 +34,7 @@ class SessionSlotsTest {
             slots.give()
         }
 
-        val waited = millis { assertThat(slots.take(WAIT_MILLIS, never)).isTrue() }
+        val waited = elapsedMillis { assertThat(slots.take(WAIT_MILLIS, never)).isTrue() }
         giver.join()
 
         assertThat(waited).isAtLeast(SHORT_MILLIS)
@@ -54,7 +53,7 @@ class SessionSlotsTest {
             slots.wake()
         }
 
-        val waited = millis { assertThat(slots.take(WAIT_MILLIS, cancelled::get)).isFalse() }
+        val waited = elapsedMillis { assertThat(slots.take(WAIT_MILLIS, cancelled::get)).isFalse() }
         canceller.join()
 
         assertThat(waited).isLessThan(WAIT_MILLIS)
@@ -66,12 +65,6 @@ class SessionSlotsTest {
     }
 
     private fun fill() = repeat(2) { check(slots.take(0, never)) }
-
-    private inline fun millis(block: () -> Unit): Long {
-        val start = System.nanoTime()
-        block()
-        return TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start)
-    }
 
     private companion object {
         const val SHORT_MILLIS = 200L

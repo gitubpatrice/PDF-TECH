@@ -17,7 +17,6 @@ import com.pdftech.pdf_tech.engine.document.InputReadException
 import com.pdftech.pdf_tech.engine.document.OpenedDocument
 import com.pdftech.pdf_tech.engine.document.Opening
 import com.pdftech.pdf_tech.engine.document.TooLargeException
-import com.pdftech.pdf_tech.engine.document.ToolLimits
 import com.pdftech.pdf_tech.engine.job.JobCancelledException
 import com.pdftech.pdf_tech.engine.write.Workspace
 
@@ -32,24 +31,37 @@ import com.pdftech.pdf_tech.engine.write.Workspace
  * la session (point 5), et sous un point d'annulation redirigeable qui lève dès que la session n'est plus ouverte
  * (point 7). Ses pages, régulières et aussi nombreuses que celles de PdfRenderer, se relient à ses rangs (point 8).
  *
- * Analysé, le document reste ouvert jusqu'à la libération ([close]) ; sinon, il se ferme avant l'issue. Le tas épuisé
- * pendant l'analyse épuise le processus ([exhausted]), sans issue : le client en sera averti avec le point 10.
+ * Avant toute lecture de PdfBox, elle prend la place analysée du processus ([AnalysedPlace], point 3), dont elle est
+ * le tenant : prise par une autre session ouverte, `PLACE_TAKEN` ; par une session qui se ferme, attendue au plus
+ * l'attente d'une place ([SessionRules.placeWaitMillis]).
+ *
+ * Analysé, le document reste ouvert, et la place tenue, jusqu'à la libération ([close]) ; sinon, l'un et l'autre se
+ * rendent avant l'issue. Le tas épuisé pendant l'analyse épuise le processus ([exhausted]), sans issue : le client en
+ * sera averti avec le point 10.
  */
 internal class SessionAnalysis(
     private val request: SessionRequest,
-    private val limits: ToolLimits,
+    private val rules: SessionRules,
     private val listener: ISessionListener,
     private val open: () -> Boolean,
     private val exhausted: () -> Unit,
-) {
+) : AnalysedPlace.Holder {
+    private val limits = rules.analysisLimits
     private val slot = CheckpointSlot()
 
     // Le document de PdfBox, tenu jusqu'à la libération quand il est analysé ; lu et écrit sur le seul fil de la session.
     private var document: OpenedDocument? = null
 
+    /** Sa session n'est plus ouverte : elle rend la place analysée à sa libération. */
+    override val leaving: Boolean get() = !open()
+
     /** L'analyse du document de [file], que PdfRenderer a ouvert en [rasterPages] rangs, dans [workspace]. */
     fun run(file: ParcelFileDescriptor, workspace: Workspace, rasterPages: Int) {
-        val end = if (request.analysis) analysed(file, workspace, rasterPages) else notAsked
+        val end = when {
+            !request.analysis -> notAsked
+            !EngineRuntime.analysedPlace.take(this, rules.placeWaitMillis) { leaving } -> placeTaken
+            else -> analysed(file, workspace, rasterPages)
+        }
         if (end != AnalysisEnd.Analysed) close()
         when (end) {
             AnalysisEnd.Analysed -> say { listener.analysed() }
@@ -60,13 +72,16 @@ internal class SessionAnalysis(
     }
 
     /**
-     * Ferme le document de PdfBox, s'il est ouvert : sur une issue autre qu'`Analysed`, et à la libération. Sous une
-     * opération à elle, au point vide : la fermeture ne lit rien du fichier, mais une libération ne doit jamais lever.
+     * Ferme le document de PdfBox, s'il est ouvert, et rend la place analysée, si elle la tient : sur une issue autre
+     * qu'`Analysed`, et à la libération. La fermeture passe sous une opération à elle, au point vide : elle ne lit
+     * rien du fichier, mais une libération ne doit jamais lever.
      */
     fun close() {
-        val held = document ?: return
-        document = null
-        slot.during(NOTHING_TO_CANCEL) { held.close() }
+        document?.let { held ->
+            document = null
+            slot.during(NOTHING_TO_CANCEL) { held.close() }
+        }
+        EngineRuntime.analysedPlace.give(this)
     }
 
     /** L'issue de l'analyse ; ce qui la fait finir avant son terme, traduit par [analysisEndOf] (R-22). */
@@ -130,6 +145,7 @@ internal class SessionAnalysis(
 
     private companion object {
         val notAsked = AnalysisEnd.RenderOnly(RenderOnlyReason.NOT_ASKED)
+        val placeTaken = AnalysisEnd.RenderOnly(RenderOnlyReason.PLACE_TAKEN)
 
         /** Le point de la fermeture du document : rien à annuler. */
         val NOTHING_TO_CANCEL: () -> Unit = {}

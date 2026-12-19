@@ -78,7 +78,11 @@ Suites :
     comme PdfRenderer la dessine, sur fond blanc, une région à sa place ; le point d'annulation redirigeable d'un
     document de session (`CheckpointSlotTest`) ; l'issue de l'analyse, dite une fois entre l'ouverture et la
     libération, jamais à une session fermée, premier état de la session de l'appli même arrivée avant elle, qui ne
-    recouvre ni la fermeture ni la fin, et son rang sur le fil (`SessionAnalysisTest`, `SessionWireTest`).
+    recouvre ni la fermeture ni la fin, et son rang sur le fil (`SessionAnalysisTest`, `SessionWireTest`) ; le cœur de
+    l'analyse, sous ses plafonds, ses refus, ses rangs reliés à un arbre régulier, le document de PdfBox tenu jusqu'à
+    la libération s'il est analysé, et ses fins avant terme (`AnalysisEndTest`) ; la place analysée, une à la fois par
+    processus, attendue derrière une session qui se ferme, refusée sur-le-champ derrière une qui reste, rendue par son
+    seul tenant (`AnalysedPlaceTest`).
 
 Un test des mesures (`PartEMeasuresTest`, `RelaunchMeasuresTest`) se joue dans l'APK des mesures, non debuggable
 (`-Ppdftech.mesures=true`), avec `-e mesures 1`. Une méthode nommée qui se saute (un corpus absent de l'émulateur) ne
@@ -206,6 +210,7 @@ TESTS = {
     "SessionLossTest": ("service.SessionLossTest", INSTRUMENTED),
     "RenderMarkTest": ("client.RenderMarkTest", JVM),
     "SessionSlotsTest": ("service.SessionSlotsTest", JVM),
+    "AnalysedPlaceTest": ("service.AnalysedPlaceTest", JVM),
     "SessionAnalysisTest": ("service.SessionAnalysisTest", INSTRUMENTED),
     "SessionWireTest": ("client.SessionWireTest", JVM),
     "AnalysisEndTest": ("service.AnalysisEndTest", JVM),
@@ -2611,14 +2616,14 @@ SESSIONS = [Sabotage(*entry) for entry in [
      "        true.also { taken++ }",
      "SessionSlotsTest#a full table is refused once the wait is over"),
     ("ouverture qui n'attend pas de place", "service/SessionSlots.kt",
-     "        while (taken >= capacity && left > 0 && !cancelled()) left = changed.awaitNanos(left)" + NL,
+     "        changed.awaitWhile(waitMillis, cancelled) { taken >= capacity }" + NL,
      "",
      "SessionSlotsTest#an opening that waits takes the place given back"),
     ("place rendue sans réveiller l'attente", "service/SessionSlots.kt",
      "        changed.signalAll()" + NL,
      "",
      "SessionSlotsTest#an opening that waits takes the place given back"),
-    ("annulation non relue dans l'attente", "service/SessionSlots.kt",
+    ("annulation non relue dans l'attente", "service/BoundedWait.kt",
      " && !cancelled()) left",
      ") left",
      "SessionSlotsTest#a cancelled opening stops waiting as soon as it is woken"),
@@ -2674,8 +2679,8 @@ SESSIONS = [Sabotage(*entry) for entry in [
      "aRenderWaitingItsTurnWhenItsSessionClosesEndsWithoutAnImage"),
     # La seconde fermeture, reçue pendant que la libération attend le rendu en cours : elle la referait.
     ("fermeture reçue deux fois, libérée deux fois", "service/ServedSession.kt",
-     "        if (state.compareAndSet(State.OPEN, State.CLOSING)) thread.execute",
-     "        if (state.get() != State.RELEASED) thread.execute",
+     "        if (!state.compareAndSet(State.OPEN, State.CLOSING)) return",
+     "        if (state.get() == State.RELEASED) return",
      "closingTwiceDuringARenderReleasesTheSessionOnce"),
     ("binder qui retient sa session libérée", "service/ServedSession.kt",
      "        binder.letGo()" + NL,
@@ -2942,8 +2947,8 @@ SESSIONS = [Sabotage(*entry) for entry in [
      "CheckpointSlotTest#an operation during another is refused, and the first keeps its checkpoint"),
     # B.4, points 2 et 9 : le contrat de l'analyse (« Conception du contrat de l'analyse »).
     ("issue jamais dite", "service/SessionAnalysis.kt",
-     " else notAsked",
-     " else AnalysisEnd.Cancelled",
+     "            !request.analysis -> notAsked",
+     "            !request.analysis -> AnalysisEnd.Cancelled",
      "SessionAnalysisTest#aSessionOpenedWithoutAnalysisIsRenderOnlyAndRenders"),
     ("issue dite deux fois", "service/SessionAnalysis.kt",
      "            is AnalysisEnd.RenderOnly -> say { listener.renderOnly(end.reason.wire) }",
@@ -2981,9 +2986,9 @@ SESSIONS = [Sabotage(*entry) for entry in [
      "            AnalysisEnd.Analysed -> say { listener.analysed() }",
      "            AnalysisEnd.Analysed -> Unit",
      "SessionAnalysisTest#aSoundSessionOpenedWithAnalysisIsAnalysedAndRenders"),
-    ("plafonds de l'analyse pris à l'entrée", "service/ServedSession.kt",
-     "SessionAnalysis(request, support.rules.analysisLimits,",
-     "SessionAnalysis(request, support.rules.inputLimits,",
+    ("plafonds de l'analyse pris à l'entrée", "service/SessionAnalysis.kt",
+     "    private val limits = rules.analysisLimits",
+     "    private val limits = rules.inputLimits",
      "SessionAnalysisTest#aDocumentOverThePagesOfTheAnalysisIsRenderOnlyAsTooLarge"),
     ("refus de la passe pris pour une analyse", "service/SessionAnalysis.kt",
      "if (admission !is Admission.Admitted) return AnalysisEnd.RenderOnly(RenderOnlyReason.TOO_LARGE)",
@@ -3037,6 +3042,52 @@ SESSIONS = [Sabotage(*entry) for entry in [
      "        else -> AnalysisEnd.RenderOnly(RenderOnlyReason.INTERNAL)",
      "        else -> AnalysisEnd.RenderOnly(RenderOnlyReason.UNREADABLE)",
      "AnalysisEndTest#any other failure is an error of the engine, never a refusal of the document"),
+    # B.4, point 3 : la place analysée (« Conception de la place analysée »), pesée sur la JVM.
+    ("place analysée rendue par un autre que son tenant", "service/AnalysedPlace.kt",
+     "        if (holder === giver) {",
+     "        if (holder != null) {",
+     "AnalysedPlaceTest#a place is given back by its taker only"),
+    ("place analysée prise sans attendre un tenant qui s'en va", "service/AnalysedPlace.kt",
+     "changed.awaitWhile(waitMillis, cancelled) { holder?.leaving == true }",
+     "changed.awaitWhile(waitMillis, cancelled) { false }",
+     "AnalysedPlaceTest#a place held by a taker that leaves is waited for, and taken once given back"),
+    ("place analysée attendue derrière un tenant qui reste", "service/AnalysedPlace.kt",
+     "{ holder?.leaving == true }",
+     "{ holder != null }",
+     "AnalysedPlaceTest#a place held by a taker that stays is refused without waiting"),
+    ("place analysée prise par-dessus son tenant", "service/AnalysedPlace.kt",
+     "        (holder == null).also { free -> if (free) holder = taker }",
+     "        true.also { holder = taker }",
+     "AnalysedPlaceTest#a place held by a taker that stays is refused without waiting"),
+    ("place analysée rendue sans réveiller l'attente", "service/AnalysedPlace.kt",
+     "            changed.signalAll()" + NL,
+     "",
+     "AnalysedPlaceTest#a place held by a taker that leaves is waited for, and taken once given back"),
+    ("réveil de la place analysée sans effet", "service/AnalysedPlace.kt",
+     "    fun wake() = lock.withLock { changed.signalAll() }",
+     "    fun wake() = Unit",
+     "AnalysedPlaceTest#a cancelled wait stops as soon as it is woken"),
+    # B.4, point 3 : la place analysée d'une session, d'un processus à l'autre et dans ce processus.
+    ("place analysée jamais prise", "service/SessionAnalysis.kt",
+     "            !EngineRuntime.analysedPlace.take(this, rules.placeWaitMillis) { leaving } -> placeTaken" + NL,
+     "",
+     "SessionAnalysisTest#oneSessionAtATimeIsAnalysedInAProcess"),
+    ("place analysée jamais rendue", "service/SessionAnalysis.kt",
+     "        EngineRuntime.analysedPlace.give(this)" + NL,
+     "",
+     "SessionAnalysisTest#oneSessionAtATimeIsAnalysedInAProcess"),
+    ("attente de la place analysée sans réveil à la fermeture", "service/ServedSession.kt",
+     "        EngineRuntime.analysedPlace.wake()" + NL,
+     "",
+     "SessionAnalysisTest#aSessionClosedWhileAwaitingThePlaceIsReleasedAtOnce"),
+    ("session analysée qui ne s'en va jamais", "service/SessionAnalysis.kt",
+     "    override val leaving: Boolean get() = !open()",
+     "    override val leaving: Boolean get() = false",
+     "SessionAnalysisTest#aSessionClosedWhileAwaitingThePlaceIsReleasedAtOnce"),
+    ("session analysée toujours sur le départ", "service/SessionAnalysis.kt",
+     "    override val leaving: Boolean get() = !open()",
+     "    override val leaving: Boolean get() = true",
+     "SessionAnalysisTest#aPlaceHeldByASessionThatLeavesIsAwaited"),
 ]]
 
 SUITES = {

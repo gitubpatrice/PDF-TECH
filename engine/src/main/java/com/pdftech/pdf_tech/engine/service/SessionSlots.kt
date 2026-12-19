@@ -1,6 +1,5 @@
 package com.pdftech.pdf_tech.engine.service
 
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 
@@ -23,8 +22,7 @@ internal class SessionSlots(private val capacity: Int) {
      * l'ouverture annulée ([wake]). Faux sans place.
      */
     fun take(waitMillis: Long, cancelled: () -> Boolean): Boolean = lock.withLock {
-        var left = TimeUnit.MILLISECONDS.toNanos(waitMillis)
-        while (taken >= capacity && left > 0 && !cancelled()) left = changed.awaitNanos(left)
+        changed.awaitWhile(waitMillis, cancelled) { taken >= capacity }
         (taken < capacity).also { free -> if (free) taken++ }
     }
 

@@ -30,10 +30,12 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import org.junit.After
 import org.junit.Before
 import org.junit.Test
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * L'analyse d'une session de la visionneuse (D-062, B.4 ; [SessionHarness]).
@@ -46,12 +48,28 @@ import java.util.concurrent.CopyOnWriteArrayList
  * plafonds resserrés, un PdfRenderer qui compte autrement, les descripteurs du fichier), dans ce processus : les
  * pages reliées aux rangs d'un arbre régulier, et chaque autre issue, chacune pour sa raison ; le document de PdfBox
  * tenu jusqu'à la libération s'il est analysé, rendu avant l'issue sinon.
+ *
+ * Sa place (point 3) : une session analysée à la fois par processus, d'un processus à l'autre ; et, dans ce processus,
+ * avec un tenant de test dans sa place analysée, l'attente derrière une session qui se ferme, le refus immédiat
+ * derrière une qui reste, l'attente qui cesse à la fermeture.
  */
 internal class SessionAnalysisTest : SessionHarness() {
+    // Les sessions servies ici par [openedHere], fermées et libérées après chaque test, même échoué : la place analysée
+    // de ce processus reste libre pour le suivant.
+    private val sessionsHere = CopyOnWriteArrayList<Recorder>()
+
     /** PdfBox s'ouvre aussi dans ce processus, pour les sessions qui y sont servies. */
     @Before
     fun initPdfBox() {
         PDFBoxResourceLoader.init(context)
+    }
+
+    @After
+    fun releaseSessionsHere() {
+        sessionsHere.forEach { recorder ->
+            awaited(recorder.opened).close()
+            awaited(recorder.released)
+        }
     }
 
     /** Ouverte sans analyse, une session est `RenderOnly(NOT_ASKED)`, et ses pages se rendent (point 2). */
@@ -203,6 +221,77 @@ internal class SessionAnalysisTest : SessionHarness() {
         assertThat(descriptorsOf(document)).isEqualTo(before)
     }
 
+    /**
+     * Une session analysée à la fois dans `:probe` (point 3) : la seconde, la première restée ouverte, est
+     * `PLACE_TAKEN`, et se rend ; fermée, elle ne rend pas la place qu'elle ne tient pas ; la première fermée, la place
+     * revient à la suivante. Chaque issue est attendue avant d'ouvrir la session suivante : aucune course entre leurs fils.
+     */
+    @Test
+    fun oneSessionAtATimeIsAnalysedInAProcess() {
+        val first = open(analysis = true)
+        assertThat(analysed(first)).isEqualTo(SessionState.Analysed)
+        val second = open(analysis = true)
+        assertThat(analysed(second)).isEqualTo(SessionState.RenderOnly(RenderOnlyReason.PLACE_TAKEN))
+        assertRendersAsPdfRenderer(second)
+
+        second.close()
+        ended(second)
+        val third = open(analysis = true)
+        assertThat(analysed(third)).isEqualTo(SessionState.RenderOnly(RenderOnlyReason.PLACE_TAKEN))
+
+        listOf(third, first).onEach(Session::close).forEach(::ended)
+        assertThat(analysed(open(analysis = true))).isEqualTo(SessionState.Analysed)
+    }
+
+    /** Tenue par une session qui reste ouverte, la place est refusée tout de suite, sans son attente (point 3). */
+    @Test
+    fun aPlaceHeldByASessionThatStaysIsRefusedAtOnce() = whileHeld(Holding(leaves = false)) {
+        val recorder = openedHere()
+
+        val waited = elapsedMillis { outcomeOf(recorder) }
+
+        assertThat(recorder.calls).containsExactly(OPENED, PLACE_TAKEN).inOrder()
+        assertThat(waited).isLessThan(AT_ONCE_MILLIS)
+    }
+
+    /**
+     * Tenue par une session qui se ferme, la place s'attend (point 3) : rendue, l'analyse la prend, et la session est
+     * analysée. Le tenant compte ses lectures : lu, il a été trouvé sur le départ sous le verrou de la place, et
+     * l'analyse attend avant qu'il la rende.
+     */
+    @Test
+    fun aPlaceHeldByASessionThatLeavesIsAwaited() {
+        val leaving = Holding(leaves = true)
+
+        val recorder = whileHeld(leaving) {
+            openedHere().also { assertThat(waitUntil(TIMEOUT_MILLIS) { leaving.asked.get() > 0 }).isTrue() }
+        }
+
+        assertThat(outcomeOf(recorder)).isEqualTo(ANALYSED)
+    }
+
+    /**
+     * Fermée pendant qu'elle attend la place, une session cesse d'attendre (point 3) : elle est libérée tout de suite,
+     * sans issue, la place restée à son tenant.
+     */
+    @Test
+    fun aSessionClosedWhileAwaitingThePlaceIsReleasedAtOnce() {
+        val leaving = Holding(leaves = true)
+
+        whileHeld(leaving) {
+            val recorder = openedHere()
+            assertThat(waitUntil(TIMEOUT_MILLIS) { leaving.asked.get() > 0 }).isTrue()
+
+            val waited = elapsedMillis {
+                awaited(recorder.opened).close()
+                awaited(recorder.released)
+            }
+
+            assertThat(recorder.calls).containsExactly(OPENED, RELEASED).inOrder()
+            assertThat(waited).isLessThan(AT_ONCE_MILLIS)
+        }
+    }
+
     /** L'issue de l'analyse de [session], qui doit venir. */
     private fun analysed(session: Session): SessionState =
         runBlocking { withTimeout(TIMEOUT_MILLIS) { session.state.first { it != SessionState.Analysing } } }
@@ -215,7 +304,7 @@ internal class SessionAnalysisTest : SessionHarness() {
                 val engine = runBlocking { withTimeout(TIMEOUT_MILLIS) { checkNotNull(link.ready()) } }
                 engine.openSession(request, source, recorder)
                 val remote = awaited(recorder.opened)
-                assertThat(waitUntil(TIMEOUT_MILLIS) { recorder.calls.size > 1 }).isTrue()
+                outcomeOf(recorder)
 
                 remote.close()
                 awaited(recorder.released)
@@ -237,12 +326,44 @@ internal class SessionAnalysisTest : SessionHarness() {
         val recorder = Recorder()
         servedInThisProcess(recorder, rawRequest(analysis = true, password = password), inputs, rules)
         val remote = awaited(recorder.opened)
-        assertThat(waitUntil(TIMEOUT_MILLIS) { recorder.calls.size > 1 }).isTrue()
-        val served = Served(recorder.calls[1], descriptorsOf(document))
+        val served = Served(outcomeOf(recorder), descriptorsOf(document))
 
         remote.close()
         awaited(recorder.released)
         return served
+    }
+
+    /**
+     * Une session analysée dans ce processus, qui attend la place analysée au plus [PLACE_WAIT_MILLIS] : son écouteur,
+     * une fois `opened` reçu. Elle sera fermée et libérée après le test ([releaseSessionsHere]).
+     */
+    private fun openedHere(): Recorder = Recorder().also { recorder ->
+        sessionsHere += recorder
+        servedInThisProcess(recorder, rawRequest(analysis = true), rules = rulesInThisProcess(placeWaitMillis = PLACE_WAIT_MILLIS))
+        awaited(recorder.opened)
+    }
+
+    /** L'issue que [recorder] reçoit après `opened`, qui doit venir. */
+    private fun outcomeOf(recorder: Recorder): String {
+        assertThat(waitUntil(TIMEOUT_MILLIS) { recorder.calls.size > 1 }).isTrue()
+        return recorder.calls[1]
+    }
+
+    /** [test], pendant que [holder] tient la place analysée de ce processus ; rendue ensuite, même sur un échec. */
+    private inline fun <T> whileHeld(holder: Holding, test: () -> T): T {
+        check(EngineRuntime.analysedPlace.take(holder, 0) { false }) { "place analysée déjà tenue" }
+        try {
+            return test()
+        } finally {
+            EngineRuntime.analysedPlace.give(holder)
+        }
+    }
+
+    /** Un tenant de test de la place analysée, qui s'en va si [leaves], et compte les fois qu'elle le lui demande. */
+    private class Holding(private val leaves: Boolean) : AnalysedPlace.Holder {
+        val asked = AtomicInteger()
+
+        override val leaving: Boolean get() = leaves.also { asked.incrementAndGet() }
     }
 
     /** Les descripteurs de ce processus ouverts sur [file]. */
@@ -310,6 +431,11 @@ internal class SessionAnalysisTest : SessionHarness() {
         const val ANALYSED = "analysed"
         const val RENDER_ONLY = "renderOnly"
         const val NOT_ASKED = "$RENDER_ONLY NOT_ASKED"
+        const val PLACE_TAKEN = "$RENDER_ONLY PLACE_TAKEN"
         const val RELEASED = "released"
+
+        /** L'attente de la place analysée d'une session servie ici : bien plus longue que ce qui doit venir tout de suite. */
+        const val PLACE_WAIT_MILLIS = 10_000L
+        const val AT_ONCE_MILLIS = PLACE_WAIT_MILLIS / 2
     }
 }

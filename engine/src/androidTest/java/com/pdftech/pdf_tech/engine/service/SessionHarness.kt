@@ -177,12 +177,13 @@ internal abstract class SessionHarness(
 
     /**
      * Les règles des sessions de ce processus : PdfRenderer, ou [raster] ; les plafonds de l'analyse de la production
-     * sur son tas, ou [analysisLimits] ; aucune attente d'une place.
+     * sur son tas, ou [analysisLimits] ; aucune attente d'une place, ou [placeWaitMillis].
      */
     protected fun rulesInThisProcess(
         raster: RasterOpener = PdfRendererOpener,
         analysisLimits: ToolLimits = Tools.ofThisProcess().analysisLimits,
-    ) = SessionRules(raster, Limits.ROTATE, analysisLimits, placeWaitMillis = 0)
+        placeWaitMillis: Long = 0,
+    ) = SessionRules(raster, Limits.ROTATE, analysisLimits, placeWaitMillis)
 
     /** [test] sur un lien du service de la sonde, délié à la fin. */
     protected fun withLink(test: (EngineConnection) -> Unit) {

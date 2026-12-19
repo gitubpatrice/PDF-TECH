@@ -77,7 +77,7 @@ internal class ServedSession(
     private val rendering = AtomicBoolean(false)
     private val thread: ExecutorService = Executors.newSingleThreadExecutor { Thread(it, "pdf-session") }
     private val binder = SessionBinder(this)
-    private val analysis = SessionAnalysis(request, support.rules.analysisLimits, listener, { state.get() == State.OPEN }) {
+    private val analysis = SessionAnalysis(request, support.rules, listener, { state.get() == State.OPEN }) {
         if (EngineRuntime.exhaust()) stopAfterGrace { true }
     }
     private val clientDeath = IBinder.DeathRecipient {
@@ -129,7 +129,10 @@ internal class ServedSession(
      * Sans effet hors de `OPEN` : pendant l'ouverture, c'est [cancel] qui l'arrête.
      */
     fun close() {
-        if (state.compareAndSet(State.OPEN, State.CLOSING)) thread.execute { release { listener.released() } }
+        if (!state.compareAndSet(State.OPEN, State.CLOSING)) return
+        // Son analyse attend peut-être la place analysée : elle cesse d'attendre, et la libération suit.
+        EngineRuntime.analysedPlace.wake()
+        thread.execute { release { listener.released() } }
     }
 
     /**
