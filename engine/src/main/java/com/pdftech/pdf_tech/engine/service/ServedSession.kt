@@ -36,11 +36,13 @@ import kotlin.concurrent.withLock
 /**
  * Les règles des sessions de la visionneuse, que le service reçoit (D-062, B) : l'ouvreur de leurs documents ; les
  * plafonds d'une entrée que PdfRenderer ne sait pas lire telle quelle, et que la session copie (B5.1), dont seule la
- * taille compte ici ; l'attente d'une place quand deux sessions sont ouvertes (B3).
+ * taille compte ici ; les plafonds de son analyse (B.4, point 4) ; l'attente d'une place quand deux sessions sont
+ * ouvertes (B3).
  */
 internal class SessionRules(
     val raster: RasterOpener,
     val inputLimits: ToolLimits,
+    val analysisLimits: ToolLimits,
     val placeWaitMillis: Long = Frontier.RENDER_MILLIS,
 )
 
@@ -52,9 +54,9 @@ internal class SessionSupport(val workspaces: Workspaces, val rules: SessionRule
  * pages jusqu'à ce qu'elle le ferme.
  *
  * Sa machine d'état (B2) : `OPENING → OPEN → CLOSING → RELEASED`, ou `OPENING → RELEASED` quand elle ne s'ouvre pas.
- * L'ouverture et la libération se font sur son fil ; un rendu, sur le fil du Binder qui le reçoit, sous le verrou de
- * rendu du processus (B7). Une seule transition vers `RELEASED` ([release]) : elle ferme le document et l'entrée, rend
- * la place (B3), cesse de surveiller le client, et le lui dit, une fois.
+ * L'ouverture, l'analyse ([SessionAnalysis], B.4) et la libération se font sur son fil ; un rendu, sur le fil du Binder
+ * qui le reçoit, sous le verrou de rendu du processus (B7). Une seule transition vers `RELEASED` ([release]) : elle
+ * ferme les documents et l'entrée, rend la place (B3), cesse de surveiller le client, et le lui dit, une fois.
  *
  * Son écouteur ([listener]) est aussi le jeton du client : sa mort ferme la session, et fait arrêter `:pdf` par
  * [stopAfterGrace] si elle n'est pas libérée à temps (B8). Pendant l'ouverture, elle s'annule par son identifiant,
@@ -75,7 +77,9 @@ internal class ServedSession(
     private val rendering = AtomicBoolean(false)
     private val thread: ExecutorService = Executors.newSingleThreadExecutor { Thread(it, "pdf-session") }
     private val binder = SessionBinder(this)
-    private val analysis = SessionAnalysis(request.analysis, listener) { state.get() == State.OPEN }
+    private val analysis = SessionAnalysis(request, support.rules.analysisLimits, listener, { state.get() == State.OPEN }) {
+        if (EngineRuntime.exhaust()) stopAfterGrace { true }
+    }
     private val clientDeath = IBinder.DeathRecipient {
         cancel()
         close()
@@ -165,7 +169,8 @@ internal class ServedSession(
         // qu'il a abandonnée en fermant la session.
         forget(this)
         if (opening is Ready && !cancelled.get() && state.compareAndSet(State.OPENING, State.OPEN)) {
-            if (!sent { listener.opened(binder, opening.pages, opening.firstPage) } || cancelled.get()) close() else analysis.run()
+            val told = sent { listener.opened(binder, opening.pages, opening.firstPage) }
+            if (told && !cancelled.get()) analysis.run(opening.file, opening.workspace, opening.pages) else close()
         } else {
             val notOpened = opening as? NotOpened ?: NotOpened(JobEnd.Cancelled)
             val end = notOpened.end
@@ -212,7 +217,7 @@ internal class ServedSession(
                     is RasterOpening.Opened -> {
                         document = opened.document
                         kept = true
-                        Ready(opened.document.pages, opened.firstPage)
+                        Ready(opened.document.pages, opened.firstPage, file, workspace)
                     }
                     RasterOpening.Encrypted ->
                         NotOpened(JobEnd.Refused(listOf(Refusal.PasswordRequired)), support.rules.raster.isSpoiled)
@@ -228,14 +233,16 @@ internal class ServedSession(
 
     /**
      * La seule transition vers `RELEASED` (B2, B8), sur le fil de la session : sous le verrou de rendu, que le rendu en
-     * cours rend en finissant, le document se ferme ; puis l'entrée, la place et la surveillance du client ; son binder
-     * la lâche ; puis [say] le dit au client. Plus rien ne passe ensuite sur ce fil.
+     * cours rend en finissant, le document se ferme ; puis celui de PdfBox, s'il a été analysé (B.4), l'entrée, la place
+     * et la surveillance du client ; son binder la lâche ; puis [say] le dit au client. Plus rien ne passe ensuite sur
+     * ce fil.
      */
     private fun release(say: () -> Unit) {
         EngineRuntime.renderLock.withLock {
             document?.close()
             document = null
         }
+        analysis.close()
         input?.closeQuietly()
         input = null
         if (place) EngineRuntime.sessions.give()
@@ -250,7 +257,13 @@ internal class ServedSession(
     /** Ce qu'a donné l'ouverture : la session prête, ou la fin qui l'en a empêchée. */
     private sealed interface Opening
 
-    private class Ready(val pages: Int, val firstPage: PageSize) : Opening
+    /** Ouverte par PdfRenderer en [pages] rangs ; [file] et [workspace], ceux qu'analyse la session (B.4). */
+    private class Ready(
+        val pages: Int,
+        val firstPage: PageSize,
+        val file: ParcelFileDescriptor,
+        val workspace: Workspace,
+    ) : Opening
 
     /** [end], et si le refus a perdu PdfRenderer pour le processus ([spoilsRenderer], B6). */
     private class NotOpened(val end: JobEnd, val spoilsRenderer: Boolean = false) : Opening

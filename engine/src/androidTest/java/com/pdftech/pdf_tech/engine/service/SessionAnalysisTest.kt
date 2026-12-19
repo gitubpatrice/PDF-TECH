@@ -1,32 +1,59 @@
 package com.pdftech.pdf_tech.engine.service
 
+import android.os.ParcelFileDescriptor
+import android.system.ErrnoException
+import android.system.Os
 import com.google.common.truth.Truth.assertThat
 import com.pdftech.pdf_tech.engine.client.ISession
 import com.pdftech.pdf_tech.engine.client.ISessionListener
+import com.pdftech.pdf_tech.engine.client.InputOpener
 import com.pdftech.pdf_tech.engine.client.InputSource
 import com.pdftech.pdf_tech.engine.client.JobResult
 import com.pdftech.pdf_tech.engine.client.SessionListener
+import com.pdftech.pdf_tech.engine.client.SessionRequest
 import com.pdftech.pdf_tech.engine.client.renderOnlyReasonOf
 import com.pdftech.pdf_tech.engine.client.wire
 import com.pdftech.pdf_tech.engine.contract.InputRef
 import com.pdftech.pdf_tech.engine.contract.PageSize
+import com.pdftech.pdf_tech.engine.contract.Password
 import com.pdftech.pdf_tech.engine.contract.RenderOnlyReason
 import com.pdftech.pdf_tech.engine.contract.Session
 import com.pdftech.pdf_tech.engine.contract.SessionState
+import com.pdftech.pdf_tech.engine.document.Corpus
+import com.pdftech.pdf_tech.engine.document.HandWrittenPdf
+import com.pdftech.pdf_tech.engine.raster.PdfRendererOpener
+import com.pdftech.pdf_tech.engine.raster.RasterDocument
+import com.pdftech.pdf_tech.engine.raster.RasterOpener
+import com.pdftech.pdf_tech.engine.raster.RasterOpening
+import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import org.junit.Before
 import org.junit.Test
+import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
 
 /**
- * L'analyse d'une session de la visionneuse d'un processus à l'autre (D-062, B.4 ; [SessionHarness]). Son contrat
- * (points 2 et 9) : l'issue, `analysed` ou `renderOnly`, dite une fois entre `opened` et `released`, jamais à une
- * session fermée ; gardée par l'écouteur de l'appli même arrivée avant sa session, et qui ne recouvre ni la fermeture
- * ni la fin.
+ * L'analyse d'une session de la visionneuse (D-062, B.4 ; [SessionHarness]).
+ *
+ * Son contrat (points 2 et 9) : l'issue, `analysed` ou `renderOnly`, dite une fois entre `opened` et `released`, jamais
+ * à une session fermée ; gardée par l'écouteur de l'appli même arrivée avant sa session, et qui ne recouvre ni la
+ * fermeture ni la fin.
+ *
+ * Son cœur (points 1, 4, 5 et 8), d'un processus à l'autre et, pour ce que la production ne laisse pas choisir (des
+ * plafonds resserrés, un PdfRenderer qui compte autrement, les descripteurs du fichier), dans ce processus : les
+ * pages reliées aux rangs d'un arbre régulier, et chaque autre issue, chacune pour sa raison ; le document de PdfBox
+ * tenu jusqu'à la libération s'il est analysé, rendu avant l'issue sinon.
  */
 internal class SessionAnalysisTest : SessionHarness() {
+    /** PdfBox s'ouvre aussi dans ce processus, pour les sessions qui y sont servies. */
+    @Before
+    fun initPdfBox() {
+        PDFBoxResourceLoader.init(context)
+    }
+
     /** Ouverte sans analyse, une session est `RenderOnly(NOT_ASKED)`, et ses pages se rendent (point 2). */
     @Test
     fun aSessionOpenedWithoutAnalysisIsRenderOnlyAndRenders() {
@@ -36,22 +63,25 @@ internal class SessionAnalysisTest : SessionHarness() {
         assertRendersAsPdfRenderer(session)
     }
 
+    /** Ouverte avec analyse, une session saine est `Analysed`, et ses pages se rendent (points 1, 5 et 8). */
+    @Test
+    fun aSoundSessionOpenedWithAnalysisIsAnalysedAndRenders() {
+        val session = open(analysis = true)
+
+        assertThat(analysed(session)).isEqualTo(SessionState.Analysed)
+        assertRendersAsPdfRenderer(session)
+    }
+
     /** Par le binder du service : `opened`, l'issue, puis `released` ; une issue, et une seule (points 1 et 9). */
     @Test
-    fun theOutcomeComesOnceBetweenOpenedAndReleased() = withLink { link ->
-        val recorder = Recorder()
-        InputSource(listOf(InputRef(0)), readsDocument).use { source ->
-            val engine = runBlocking { withTimeout(TIMEOUT_MILLIS) { checkNotNull(link.ready()) } }
-            engine.openSession(rawRequest(), source, recorder)
-            val remote = awaited(recorder.opened)
-            assertThat(waitUntil(TIMEOUT_MILLIS) { recorder.calls.size > 1 }).isTrue()
+    fun theOutcomeComesOnceBetweenOpenedAndReleased() {
+        assertThat(callsThroughTheService(rawRequest())).containsExactly(OPENED, NOT_ASKED, RELEASED).inOrder()
+    }
 
-            remote.close()
-            awaited(recorder.released)
-        }
-        Thread.sleep(MARGIN_MILLIS)
-
-        assertThat(recorder.calls).containsExactly(OPENED, NOT_ASKED, RELEASED).inOrder()
+    /** De même pour une session analysée : `analysed` entre `opened` et `released` (points 1 et 9). */
+    @Test
+    fun anAnalysedSessionSaysSoBetweenOpenedAndReleased() {
+        assertThat(callsThroughTheService(rawRequest(analysis = true))).containsExactly(OPENED, ANALYSED, RELEASED).inOrder()
     }
 
     /**
@@ -99,9 +129,150 @@ internal class SessionAnalysisTest : SessionHarness() {
         assertThat(first.state.value).isEqualTo(SessionState.RenderOnly(RenderOnlyReason.NOT_ASKED))
     }
 
+    /**
+     * Un arbre irrégulier que PdfRenderer ouvre, le cas `enfant-entier-count` de `PageTreeOracleTest` : deux rangs
+     * pour lui, la page 3 puis un rang qui ne s'ouvre pas, deux places pour `PageTree`, les pages 3 et 5. Les comptes
+     * sont égaux, l'arbre ne l'est pas : `RANKS` (point 8).
+     */
+    @Test
+    fun anIrregularTreeIsRenderOnlyForItsRanks() {
+        val file = HandWrittenPdf()
+            .put(1, "<< /Type /Catalog /Pages 2 0 R >>")
+            .put(2, "<< /Type /Pages /Kids [3 0 R 9 5 0 R] /Count 2 >>")
+            .put(3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 300] >>")
+            .put(5, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 220 300] >>")
+            .write(File(directoryOf(newWorkspace()), "enfant-entier-count.pdf"))
+
+        assertThat(servedHere(opener(file)).outcome).isEqualTo("$RENDER_ONLY ${RenderOnlyReason.RANKS}")
+    }
+
+    /** Un arbre régulier dont PdfRenderer compte une page de plus : ses rangs ne se relient pas, `RANKS` (point 8). */
+    @Test
+    fun ranksThatPdfRendererCountsOtherwiseAreRenderOnly() {
+        val seen = servedHere(rules = rulesInThisProcess(raster = OnePageMore))
+
+        assertThat(seen.outcome).isEqualTo("$RENDER_ONLY ${RenderOnlyReason.RANKS}")
+    }
+
+    /** Un document que PdfRenderer ouvre et que PdfBox refuse, ici sur un faux mot de passe : `UNREADABLE` (point 5). */
+    @Test
+    fun aDocumentThatPdfBoxRefusesIsRenderOnlyAsUnreadable() {
+        val ownerOnly = opener(Corpus.file("chiffre-proprietaire-seul.pdf"))
+
+        val seen = servedHere(ownerOnly, password = Password("pas le bon"))
+
+        assertThat(seen.outcome).isEqualTo("$RENDER_ONLY ${RenderOnlyReason.UNREADABLE}")
+    }
+
+    /** Un document plus grand que le plafond de l'analyse : la passe d'avant PdfBox le dit `TOO_LARGE` (point 4). */
+    @Test
+    fun aDocumentOverTheSizeOfTheAnalysisIsRenderOnlyAsTooLarge() {
+        val smaller = document.length() - 1
+        val limits = tightened(inputBytes = smaller, encryptedInputBytes = smaller)
+
+        val seen = servedHere(rules = rulesInThisProcess(analysisLimits = limits))
+
+        assertThat(seen.outcome).isEqualTo("$RENDER_ONLY ${RenderOnlyReason.TOO_LARGE}")
+    }
+
+    /** Un document de plus de pages que le plafond de l'analyse : `TOO_LARGE` (point 4). */
+    @Test
+    fun aDocumentOverThePagesOfTheAnalysisIsRenderOnlyAsTooLarge() {
+        val pages = rendererOf(document).use { it.pageCount }
+        val limits = tightened(pages = pages - 1L)
+
+        val seen = servedHere(rules = rulesInThisProcess(analysisLimits = limits))
+
+        assertThat(seen.outcome).isEqualTo("$RENDER_ONLY ${RenderOnlyReason.TOO_LARGE}")
+    }
+
+    /**
+     * PdfBox tient son propre descripteur du fichier (point 5) : analysé, jusqu'à la libération ; rendu seulement, il
+     * l'a rendu avant l'issue. Libérée, la session n'en laisse aucun.
+     */
+    @Test
+    fun pdfBoxHoldsTheFileUntilReleasedOnlyWhenAnalysed() {
+        val before = descriptorsOf(document)
+
+        val analysed = servedHere()
+        val renderOnly = servedHere(rules = rulesInThisProcess(raster = OnePageMore))
+
+        assertThat(analysed.outcome).isEqualTo(ANALYSED)
+        assertThat(renderOnly.outcome).isEqualTo("$RENDER_ONLY ${RenderOnlyReason.RANKS}")
+        assertThat(analysed.descriptors).isEqualTo(renderOnly.descriptors + 1)
+        assertThat(descriptorsOf(document)).isEqualTo(before)
+    }
+
     /** L'issue de l'analyse de [session], qui doit venir. */
     private fun analysed(session: Session): SessionState =
         runBlocking { withTimeout(TIMEOUT_MILLIS) { session.state.first { it != SessionState.Analysing } } }
+
+    /** Les appels que reçoit un écouteur brut d'une session ouverte par le binder du service selon [request], puis fermée. */
+    private fun callsThroughTheService(request: SessionRequest): List<String> {
+        val recorder = Recorder()
+        withLink { link ->
+            InputSource(listOf(InputRef(0)), readsDocument).use { source ->
+                val engine = runBlocking { withTimeout(TIMEOUT_MILLIS) { checkNotNull(link.ready()) } }
+                engine.openSession(request, source, recorder)
+                val remote = awaited(recorder.opened)
+                assertThat(waitUntil(TIMEOUT_MILLIS) { recorder.calls.size > 1 }).isTrue()
+
+                remote.close()
+                awaited(recorder.released)
+            }
+        }
+        Thread.sleep(MARGIN_MILLIS)
+        return recorder.calls
+    }
+
+    /**
+     * Une session de ce que donne [inputs], analysée dans ce processus selon [rules], avec [password] : son issue, et les
+     * descripteurs du [document] que le processus tient une fois l'issue reçue ; puis fermée, et libérée.
+     */
+    private fun servedHere(
+        inputs: InputOpener = readsDocument,
+        rules: SessionRules = rulesInThisProcess(),
+        password: Password? = null,
+    ): Served {
+        val recorder = Recorder()
+        servedInThisProcess(recorder, rawRequest(analysis = true, password = password), inputs, rules)
+        val remote = awaited(recorder.opened)
+        assertThat(waitUntil(TIMEOUT_MILLIS) { recorder.calls.size > 1 }).isTrue()
+        val served = Served(recorder.calls[1], descriptorsOf(document))
+
+        remote.close()
+        awaited(recorder.released)
+        return served
+    }
+
+    /** Les descripteurs de ce processus ouverts sur [file]. */
+    private fun descriptorsOf(file: File): Int {
+        val target = file.canonicalPath
+        return File("/proc/self/fd").listFiles().orEmpty().count { descriptor ->
+            try {
+                Os.readlink(descriptor.path) == target
+            } catch (expected: ErrnoException) {
+                false
+            }
+        }
+    }
+
+    /** Ce qu'une session servie dans ce processus a dit de son analyse, et les descripteurs alors ouverts. */
+    private class Served(val outcome: String, val descriptors: Int)
+
+    /** PdfRenderer, qui compte une page de plus que celles qu'il ouvre. */
+    private object OnePageMore : RasterOpener {
+        override val isSpoiled: Boolean get() = PdfRendererOpener.isSpoiled
+
+        override fun open(file: ParcelFileDescriptor): RasterOpening = when (val opening = PdfRendererOpener.open(file)) {
+            is RasterOpening.Opened -> RasterOpening.Opened(Miscounted(opening.document), opening.firstPage)
+            RasterOpening.Encrypted, RasterOpening.Unreadable, RasterOpening.Lost -> opening
+        }
+
+        private class Miscounted(document: RasterDocument) : RasterDocument by document {
+            override val pages: Int = document.pages + 1
+        }
+    }
 
     /** Un écouteur brut, qui note les appels de `:pdf` dans leur ordre ; [closesOnOpened], il ferme la session dans `opened`. */
     private class Recorder(private val closesOnOpened: Boolean = false) : ISessionListener.Stub() {

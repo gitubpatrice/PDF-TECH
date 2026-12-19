@@ -22,6 +22,13 @@ internal class Tools(heapBytes: Long) : ToolDispatcher {
      */
     val sessionLimits: ToolLimits get() = rotate
 
+    /**
+     * Les plafonds de l'analyse d'une session (D-062, B.4, point 4) : ceux de Pivoter sur le sixième du tas, la valeur
+     * prudente de C1. PROVISOIRES : la partie C mesure ceux de la visionneuse, et retranche leur réserve du tas des
+     * outils. D'ici là, un outil et une session analysée, chacun à son plafond, peuvent manquer de mémoire ensemble.
+     */
+    val analysisLimits: ToolLimits = Limits.ROTATE.forHeap(heapBytes / ANALYSIS_HEAP_SHARE)
+
     override fun route(request: ToolRequest<*>): DocumentWork = when (request) {
         is RotatePages -> DocumentWork(
             request,
@@ -32,6 +39,9 @@ internal class Tools(heapBytes: Long) : ToolDispatcher {
     }
 
     companion object {
+        /** La part du tas que prennent, provisoirement, les plafonds de l'analyse d'une session ([analysisLimits]). */
+        private const val ANALYSIS_HEAP_SHARE = 6
+
         /**
          * Le répartiteur du processus qui l'appelle, `:pdf` en production. ART fixe la limite de son tas au démarrage
          * (`Runtime.maxMemory`), et `:pdf` n'exécute qu'un outil à la fois ([ToolLane]) : elle se lit une fois.

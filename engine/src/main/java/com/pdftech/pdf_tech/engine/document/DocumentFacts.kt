@@ -12,6 +12,11 @@ import java.io.IOException
 internal class DocumentFacts(
     /** Les places de page de [PageTree] : ce que PdfRenderer affiche, jamais le `/Count` de l'arbre (D-060). */
     val pages: Int,
+    /**
+     * L'arbre des pages est régulier ([PageTree.regular]) : ses places sont les rangs de PdfRenderer, si elles sont
+     * autant (D-062, B.4, point 8).
+     */
+    val pageTreeRegular: Boolean,
     /** Nul : le document n'est pas chiffré. */
     val encryption: EncryptionFacts?,
     val signatures: SignatureFacts,
@@ -35,8 +40,10 @@ internal class DocumentFacts(
             if (encryption == null && StructureCheck.namesEncryption(bytes, chain)) {
                 throw IOException("il nomme un chiffrement que l'ouverture n'a pas appliqué")
             }
+            val tree = PageTree.of(document.documentCatalog.cosObject, checkpoint)
             return DocumentFacts(
-                pages = PageTree.of(document.documentCatalog.cosObject, checkpoint).slots.size,
+                pages = tree.slots.size,
+                pageTreeRegular = tree.regular,
                 encryption = encryption,
                 signatures = SignatureFacts.read(document),
                 structureSound = chain.sound,

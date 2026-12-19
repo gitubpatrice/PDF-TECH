@@ -28,12 +28,15 @@ import com.pdftech.pdf_tech.engine.contract.PageFit
 import com.pdftech.pdf_tech.engine.contract.PageFrame
 import com.pdftech.pdf_tech.engine.contract.PageRender
 import com.pdftech.pdf_tech.engine.contract.PageSize
+import com.pdftech.pdf_tech.engine.contract.Password
 import com.pdftech.pdf_tech.engine.contract.Rendering
 import com.pdftech.pdf_tech.engine.contract.Session
 import com.pdftech.pdf_tech.engine.contract.SessionState
 import com.pdftech.pdf_tech.engine.contract.WorkspaceRef
 import com.pdftech.pdf_tech.engine.document.Limits
+import com.pdftech.pdf_tech.engine.document.ToolLimits
 import com.pdftech.pdf_tech.engine.raster.PdfRendererOpener
+import com.pdftech.pdf_tech.engine.raster.RasterOpener
 import com.pdftech.pdf_tech.engine.write.DiskSpace
 import com.pdftech.pdf_tech.engine.write.Workspaces
 import kotlinx.coroutines.Deferred
@@ -146,24 +149,40 @@ internal abstract class SessionHarness(
     }
 
     /** Une demande d'ouverture par le binder du service, sans le client des sessions, dans un espace neuf. */
-    protected fun rawRequest(id: Long = RAW_SESSION_ID, input: InputRef = InputRef(0), analysis: Boolean = false) =
-        SessionRequest(id, input, null, newWorkspace(), analysis)
+    protected fun rawRequest(
+        id: Long = RAW_SESSION_ID,
+        input: InputRef = InputRef(0),
+        analysis: Boolean = false,
+        password: Password? = null,
+    ) = SessionRequest(id, input, password, newWorkspace(), analysis)
 
     /**
-     * Une session de [document] ouverte dans ce processus, hors du service, selon [request], que [listener] écoute
-     * comme l'appli : ses appels lui arrivent sur le fil de la session, sans le Binder.
+     * Une session ouverte dans ce processus, hors du service, selon [request] et [rules], sur ce que donne [inputs]
+     * ([document] par défaut), que [listener] écoute comme l'appli : ses appels lui arrivent sur le fil de la session,
+     * sans le Binder.
      */
-    protected fun servedInThisProcess(listener: ISessionListener, request: SessionRequest = rawRequest()) = ServedSession(
+    protected fun servedInThisProcess(
+        listener: ISessionListener,
+        request: SessionRequest = rawRequest(),
+        inputs: InputOpener = readsDocument,
+        rules: SessionRules = rulesInThisProcess(),
+    ) = ServedSession(
         request,
-        InputSource(listOf(InputRef(0)), readsDocument),
+        InputSource(listOf(InputRef(0)), inputs),
         listener,
-        SessionSupport(
-            Workspaces(WorkspaceRef.rootIn(context), DiskSpace.of(context)),
-            SessionRules(PdfRendererOpener, Limits.ROTATE, placeWaitMillis = 0),
-        ),
+        SessionSupport(Workspaces(WorkspaceRef.rootIn(context), DiskSpace.of(context)), rules),
         forget = {},
         stopAfterGrace = {},
     ).also { check(it.start()) { "session non démarrée" } }
+
+    /**
+     * Les règles des sessions de ce processus : PdfRenderer, ou [raster] ; les plafonds de l'analyse de la production
+     * sur son tas, ou [analysisLimits] ; aucune attente d'une place.
+     */
+    protected fun rulesInThisProcess(
+        raster: RasterOpener = PdfRendererOpener,
+        analysisLimits: ToolLimits = Tools.ofThisProcess().analysisLimits,
+    ) = SessionRules(raster, Limits.ROTATE, analysisLimits, placeWaitMillis = 0)
 
     /** [test] sur un lien du service de la sonde, délié à la fin. */
     protected fun withLink(test: (EngineConnection) -> Unit) {

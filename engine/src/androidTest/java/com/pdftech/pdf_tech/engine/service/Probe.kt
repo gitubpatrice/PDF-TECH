@@ -458,7 +458,7 @@ private fun outgrowSilently(document: PDDocument) {
 /** Les plafonds de Pivoter ([Limits.ROTATE]), sauf ceux que la sonde resserre. */
 // LongParameterList : un paramètre par plafond de `ToolLimits`, chacun à sa valeur de production par défaut.
 @Suppress("LongParameterList")
-private fun tightened(
+internal fun tightened(
     inputBytes: Long = Limits.ROTATE.inputBytes.ceiling,
     encryptedInputBytes: Long = Limits.ROTATE.encryptedInputBytes.ceiling,
     objects: Long = Limits.ROTATE.objects.ceiling,
@@ -577,7 +577,7 @@ open class ProbeService(private val graceMillis: Long = GRACE_MILLIS) : Service(
         EngineBinder(
             ProbeTools(root),
             Workspaces(root, space, mainMemoryBytes = 0),
-            SessionRules(raster, SESSION_LIMITS, PLACE_WAIT_MILLIS),
+            SessionRules(raster, SESSION_LIMITS, Tools.ofThisProcess().analysisLimits, PLACE_WAIT_MILLIS),
             graceMillis,
         )
     }

@@ -21,7 +21,8 @@ internal class EngineService : Service() {
     private val binder by lazy {
         val root = WorkspaceRef.rootIn(this)
         val tools = Tools.ofThisProcess()
-        EngineBinder(tools, Workspaces(root, DiskSpace.of(this)), SessionRules(PdfRendererOpener, tools.sessionLimits))
+        val sessions = SessionRules(PdfRendererOpener, tools.sessionLimits, tools.analysisLimits)
+        EngineBinder(tools, Workspaces(root, DiskSpace.of(this)), sessions)
     }
 
     /** Les ressources de PdfBox-Android (polices, glyphes), que la bibliothèque demande avant tout usage. */
