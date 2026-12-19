@@ -932,6 +932,10 @@ DOCUMENT = [Sabotage(*entry) for entry in [
      "        else -> HiddenRevision.HIDDEN\n    }",
      "        else -> HiddenRevision.NONE\n    }",
      "HiddenRevisionsTest#any other object, or a definition that does not read, hides the revision"),
+    ("révision cachée : membre redéclaré dans le même flux compté", "document/HiddenRevisions.kt",
+     "if (newest != null && newest != place)",
+     "if (newest != null)",
+     "HiddenRevisionsTest#a member declared again in the same object stream hides nothing"),
 ]]
 
 # La garde : l'oracle de P6 (106 cas, instrumenté) voit ce que les fichiers du corpus montrent, verdict entier ;
@@ -1893,12 +1897,12 @@ PIVOTER += [Sabotage(*entry, sources=TEST_SOURCES) for entry in [
      "                Unit",
      REVISION_SHOWN),
     ("défaut de PdfRenderer supposé nulle part", "pages/HiddenRevisions.kt",
-     "= Build.VERSION.SDK_INT in FIRST_AFFECTED..LAST_AFFECTED",
+     "= Build.VERSION.SDK_INT in Detection.AFFECTED_APIS",
      "= false",
      REVISION_SHOWN),
 ]]
 PIVOTER += [Sabotage("défaut de PdfRenderer supposé partout", "pages/HiddenRevisions.kt",
-                     "= Build.VERSION.SDK_INT in FIRST_AFFECTED..LAST_AFFECTED",
+                     "= Build.VERSION.SDK_INT in Detection.AFFECTED_APIS",
                      "= true",
                      REVISION_SHOWN, sources=TEST_SOURCES, max_api=29)]
 

@@ -18,8 +18,9 @@ internal enum class HiddenRevision {
  * Mesuré sur les API 30, 31, 33, 34 et 35 ([AFFECTED_APIS]), pas sur les 26, 29 et 36.
  *
  * Un **candidat** : un objet déclaré compressé qu'une section lue avant cette déclaration (plus récente, ou la table de
- * sa propre section hybride) déclare en usage, dans une chaîne qui a une table classique et un flux de références
- * (sous une chaîne de flux seuls, une révision se voit partout). Une entrée libre ne compte pas.
+ * sa propre section hybride) déclare en usage, ailleurs que dans le même flux d'objets, dans une chaîne qui a une table
+ * classique et un flux de références (sous une chaîne de flux seuls, une révision se voit partout). Une entrée libre ne
+ * compte pas.
  *
  * Il ne compte que s'il change l'image ([ImageKeys]) : PdfRenderer ne montre aucune annotation (D-028). Ses deux
  * définitions se lisent sans PdfBox ([ObjectDefinitions]) : la plus récente, et celle du flux d'objets.
@@ -130,8 +131,11 @@ private class ChainReading(private val ceiling: Long, private val checkpoint: ()
 
     override fun stored(number: Long, stream: Long) {
         counted()
-        if (declarations.placeOf(number) != null) candidates += Candidate(number, stream)
-        section.add(number, Declarations.stored(stream))
+        val place = Declarations.stored(stream)
+        val newest = declarations.placeOf(number)
+        // Redéclaré dans le même flux d'objets : PdfRenderer y lit le membre que lit PdfBox, rien ne se cache.
+        if (newest != null && newest != place) candidates += Candidate(number, stream)
+        section.add(number, place)
     }
 
     override fun free(number: Long) = counted()

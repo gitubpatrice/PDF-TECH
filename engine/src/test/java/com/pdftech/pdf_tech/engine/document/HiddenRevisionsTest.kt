@@ -67,6 +67,16 @@ class HiddenRevisionsTest {
         assertThat(detected(update(PAGE, newest = null))).isEqualTo(HiddenRevision.NONE)
     }
 
+    /**
+     * Un membre qu'un ajout redéclare dans un autre flux d'objets compte ; dans le même, PdfRenderer y lit le membre que
+     * lit PdfBox : rien ne se cache, quel que soit l'objet.
+     */
+    @Test
+    fun `a member declared again in the same object stream hides nothing`() {
+        assertThat(detected(redeclared(sameStream = true))).isEqualTo(HiddenRevision.NONE)
+        assertThat(detected(redeclared(sameStream = false))).isEqualTo(HiddenRevision.HIDDEN)
+    }
+
     /** Sous une chaîne de flux seuls, ou de tables seules, PdfRenderer montre chaque révision. */
     @Test
     fun `a chain without both a table and a stream hides nothing`() {
@@ -138,23 +148,44 @@ class HiddenRevisionsTest {
         }
 
         /**
-         * Un fichier hybride, puis un ajout en table classique : l'objet 3, membre du flux d'objets 10 de définition
-         * [older], redéfini à sa position par [newest] (nul : l'ajout le déclare libre), le trailer de l'ajout portant
-         * aussi [trailer].
+         * Un fichier hybride : sa table déclare les objets 1, 2 et 10 ; son flux de références, l'objet 3 membre du
+         * flux d'objets 10, de définition [older]. Le fichier à compléter, et la position de la table.
          */
-        fun update(older: String, newest: String?, trailer: String = ""): ByteArray {
+        fun hybrid(older: String): Pair<IncrementalPdf, Int> {
             val (dictionary, data) = objectStream(older)
             val pdf = IncrementalPdf()
                 .obj(1, CATALOG)
                 .obj(2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>")
                 .stream(10, dictionary, data)
             pdf.stream(11, "/Type /XRef /Size 12 /Index [3 1] /W [1 2 1]", row(2, 10, 0))
-            val hybrid = pdf.table(
+            return pdf to pdf.table(
                 "0 3\n$FREE${used(pdf.offsetOf(1))}${used(pdf.offsetOf(2))}10 1\n${used(pdf.offsetOf(10))}",
                 "/Size 12 /Root 1 0 R /XRefStm ${pdf.offsetOf(11)}",
             )
+        }
+
+        /**
+         * Un [hybrid], puis un ajout en table classique : l'objet 3 redéfini à sa position par [newest] (nul : l'ajout
+         * le déclare libre), le trailer de l'ajout portant aussi [trailer].
+         */
+        fun update(older: String, newest: String?, trailer: String = ""): ByteArray {
+            val (pdf, hybrid) = hybrid(older)
             val entry = newest?.let { used(pdf.obj(3, it).offsetOf(3)) } ?: FREE
             return pdf.bytes(pdf.table("3 1\n$entry", "/Size 12 /Root 1 0 R /Prev $hybrid $trailer"))
+        }
+
+        /**
+         * Un [hybrid] dont l'objet 3 est une police, puis un ajout hybride dont le flux de références le redéclare
+         * membre du flux d'objets 10 ([sameStream]), ou du flux d'objets 20, où la police change.
+         */
+        fun redeclared(sameStream: Boolean): ByteArray {
+            val font = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"
+            val (pdf, hybrid) = hybrid(font)
+            val (dictionary, data) = objectStream(font.replace("Helvetica", "Courier"))
+            pdf.stream(20, dictionary, data)
+            val (index, rows) = if (sameStream) "[3 1]" to row(2, 10) else "[3 1 20 1]" to row(2, 20) + row(1, pdf.offsetOf(20))
+            pdf.stream(21, "/Type /XRef /Size 22 /Index $index /W [1 2 1]", rows)
+            return pdf.bytes(pdf.table("0 0\n", "/Size 22 /Root 1 0 R /Prev $hybrid /XRefStm ${pdf.offsetOf(21)}"))
         }
     }
 }
