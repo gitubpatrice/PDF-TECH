@@ -1,7 +1,6 @@
 package com.pdftech.pdf_tech.engine.service
 
 import com.google.common.truth.Truth.assertWithMessage
-import com.pdftech.pdf_tech.engine.contract.Outcome
 import com.pdftech.pdf_tech.engine.contract.RenderOnlyReason
 import com.pdftech.pdf_tech.engine.contract.SessionState
 import com.pdftech.pdf_tech.engine.document.PageTreeCases
@@ -56,17 +55,7 @@ internal class SessionRanksTest : SessionHarness() {
     /** Ce que donne [case] : l'issue de l'analyse de sa session (nulle sans session), et les largeurs rang par rang. */
     private fun seen(case: TreeCase): Seen {
         val file = case.write(folder)
-        return Seen(case, outcomeOf(file), PageTreeCases.displayedWidths(file), PageTreeCases.slotWidths(file))
-    }
-
-    /** L'issue de l'analyse d'une session de [file], fermée et libérée avant la suivante ; nulle si elle ne s'ouvre pas. */
-    private fun outcomeOf(file: File): SessionState? {
-        val opening = openOutcome(opener(file), analysis = true)
-        if (opening !is Outcome.Done) return null
-        val outcome = analysed(opening.value)
-        opening.value.close()
-        ended(opening.value)
-        return outcome
+        return Seen(case, analysisOf(file), PageTreeCases.displayedWidths(file), PageTreeCases.slotWidths(file))
     }
 
     /** Ce qu'un cas a donné : l'issue, et les largeurs que PdfRenderer ouvre (nulle s'il ne l'ouvre pas) et que lit `PageTree`. */

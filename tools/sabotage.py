@@ -216,6 +216,7 @@ TESTS = {
     "AnalysedPlaceTest": ("service.AnalysedPlaceTest", JVM),
     "SessionAnalysisTest": ("service.SessionAnalysisTest", INSTRUMENTED),
     "SessionRanksTest": ("service.SessionRanksTest", INSTRUMENTED),
+    "SessionAnalysisCorpusTest": ("service.SessionAnalysisCorpusTest", INSTRUMENTED),
     "SessionWireTest": ("client.SessionWireTest", JVM),
     "AnalysisEndTest": ("service.AnalysisEndTest", JVM),
 }
@@ -3154,6 +3155,15 @@ SESSIONS = [Sabotage(*entry) for entry in [
      "                regular = false" + NL + "                return",
      "                return",
      "SessionRanksTest#anIrregularTreeOrOneWithoutPagesIsNeverAnalysed"),
+    # B.4, point 12 : le corpus entier sous l'oracle de l'analyse (corpus/analyse.json), aux plafonds de l'appareil.
+    ("corpus admis aux plafonds des outils", "service/SessionAnalysis.kt",
+     "val admission = limits.admission(",
+     "val admission = com.pdftech.pdf_tech.engine.document.Limits.ROTATE.admission(",
+     "SessionAnalysisCorpusTest#eachRealFileEndsItsAnalysisAsTheOracleSays"),
+    ("corpus dont un refus de PdfBox passe pour une analyse", "service/SessionAnalysis.kt",
+     "is Opening.Refused -> AnalysisEnd.RenderOnly(RenderOnlyReason.UNREADABLE)",
+     "is Opening.Refused -> AnalysisEnd.Analysed",
+     "SessionAnalysisCorpusTest#eachVersionedFileEndsItsAnalysisAsTheOracleSays"),
 ]]
 
 SUITES = {

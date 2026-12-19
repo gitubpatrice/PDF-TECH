@@ -70,7 +70,10 @@ internal enum class CorpusPart(private val suffix: String) {
     REAL("-reel"),
     ;
 
-    fun holds(case: OracleCase): Boolean = case.input.startsWith(Corpus.REAL) == (this == REAL)
+    fun holds(case: OracleCase): Boolean = holdsFile(case.input)
+
+    /** [name], un fichier du corpus, dans l'oracle comme dans ses faits, est de cette part. */
+    fun holdsFile(name: String): Boolean = name.startsWith(Corpus.REAL) == (this == REAL)
 
     /** Le dossier d'export de [suite] pour cette part : `matrice`, `matrice-reel`. */
     fun export(suite: String): String = suite + suffix

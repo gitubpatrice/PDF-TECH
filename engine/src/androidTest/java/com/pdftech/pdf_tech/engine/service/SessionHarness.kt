@@ -117,6 +117,19 @@ internal abstract class SessionHarness(
     protected fun analysed(session: Session): SessionState =
         runBlocking { withTimeout(TIMEOUT_MILLIS) { session.state.first { it != SessionState.Analysing } } }
 
+    /**
+     * L'issue de l'analyse d'une session de [file], fermée et libérée avant la suivante : sa place analysée est libre
+     * pour elle ; nulle si la session ne s'ouvre pas.
+     */
+    protected fun analysisOf(file: File): SessionState? {
+        val opening = openOutcome(opener(file), analysis = true)
+        if (opening !is Outcome.Done) return null
+        val outcome = analysed(opening.value)
+        opening.value.close()
+        ended(opening.value)
+        return outcome
+    }
+
     protected fun <T> awaited(deferred: Deferred<T>): T = runBlocking { withTimeout(TIMEOUT_MILLIS) { deferred.await() } }
 
     /** [session] rend la page [page] de [file], cadrée par [frame], comme PdfRenderer la dessine. */

@@ -1,0 +1,725 @@
+{
+ "about": "Oracle de l'analyse d'une session sur le corpus entier (D-062, B.4, point 12), écrit par tools/make_oracle_analyse.py depuis pivoter.json et les fichiers : par fichier, si une session s'ouvre, et ce qui décide l'issue de son analyse sous les plafonds de l'appareil.",
+ "files": {
+  "annotations.pdf": {
+   "session": true,
+   "bytes": 29553,
+   "encrypted": false,
+   "objects": [
+    57,
+    57
+   ],
+   "pdfbox": true,
+   "regular": true,
+   "pages": 3
+  },
+  "chiffre-aes-128.pdf": {
+   "session": false
+  },
+  "chiffre-aes-256-r5.pdf": {
+   "session": false
+  },
+  "chiffre-aes-256.pdf": {
+   "session": false
+  },
+  "chiffre-certificat.pdf": {
+   "session": false
+  },
+  "chiffre-proprietaire-seul.pdf": {
+   "session": true,
+   "bytes": 30081,
+   "encrypted": true,
+   "objects": [
+    52,
+    52
+   ],
+   "pdfbox": true,
+   "regular": true,
+   "pages": 3
+  },
+  "chiffre-rc4-128.pdf": {
+   "session": false
+  },
+  "chiffre-rc4-40.pdf": {
+   "session": false
+  },
+  "corrompu-milieu.pdf": {
+   "session": true,
+   "bytes": 28085,
+   "encrypted": false,
+   "objects": [
+    51,
+    51
+   ],
+   "pdfbox": true,
+   "regular": true,
+   "pages": 3
+  },
+  "flux-objets.pdf": {
+   "session": true,
+   "bytes": 23376,
+   "encrypted": false,
+   "objects": [
+    53,
+    53
+   ],
+   "pdfbox": true,
+   "regular": true,
+   "pages": 3
+  },
+  "formulaire.pdf": {
+   "session": true,
+   "bytes": 14151,
+   "encrypted": false,
+   "objects": [
+    43,
+    43
+   ],
+   "pdfbox": true,
+   "regular": true,
+   "pages": 2
+  },
+  "limites/certification-p-absent.pdf": {
+   "session": true,
+   "bytes": 14325,
+   "encrypted": false,
+   "objects": [
+    26,
+    26
+   ],
+   "pdfbox": true,
+   "regular": true,
+   "pages": 2
+  },
+  "limites/certification-p-illisible.pdf": {
+   "session": true,
+   "bytes": 14334,
+   "encrypted": false,
+   "objects": [
+    26,
+    26
+   ],
+   "pdfbox": true,
+   "regular": true,
+   "pages": 2
+  },
+  "limites/certification-parametres-pas-un-dictionnaire.pdf": {
+   "session": true,
+   "bytes": 14290,
+   "encrypted": false,
+   "objects": [
+    26,
+    26
+   ],
+   "pdfbox": true,
+   "regular": true,
+   "pages": 2
+  },
+  "limites/certification-pas-un-dictionnaire.pdf": {
+   "session": true,
+   "bytes": 14325,
+   "encrypted": false,
+   "objects": [
+    26,
+    26
+   ],
+   "pdfbox": true,
+   "regular": true,
+   "pages": 2
+  },
+  "limites/certification-sans-parametres.pdf": {
+   "session": true,
+   "bytes": 14271,
+   "encrypted": false,
+   "objects": [
+    26,
+    26
+   ],
+   "pdfbox": true,
+   "regular": true,
+   "pages": 2
+  },
+  "limites/certification-sans-reference.pdf": {
+   "session": true,
+   "bytes": 14211,
+   "encrypted": false,
+   "objects": [
+    26,
+    26
+   ],
+   "pdfbox": true,
+   "regular": true,
+   "pages": 2
+  },
+  "limites/champ-kids-pas-un-tableau.pdf": {
+   "session": true,
+   "bytes": 1348,
+   "encrypted": false,
+   "objects": [
+    9,
+    9
+   ],
+   "pdfbox": false
+  },
+  "limites/champ-son-propre-parent.pdf": {
+   "session": true,
+   "bytes": 1354,
+   "encrypted": false,
+   "objects": [
+    9,
+    9
+   ],
+   "pdfbox": false
+  },
+  "limites/chiffre-aesv2-sans-longueur.pdf": {
+   "session": false
+  },
+  "limites/chiffre-filtre-inconnu.pdf": {
+   "session": false
+  },
+  "limites/chiffre-impression-fidele-seule.pdf": {
+   "session": false
+  },
+  "limites/chiffre-proprietaire-vide.pdf": {
+   "session": false
+  },
+  "limites/chiffre-r6-id-vide.pdf": {
+   "session": false
+  },
+  "limites/chiffre-r6-meme-mot-de-passe.pdf": {
+   "session": false
+  },
+  "limites/chiffre-tabulations.pdf": {
+   "session": false
+  },
+  "limites/chiffre-utilisateur-long.pdf": {
+   "session": false
+  },
+  "limites/chiffre-xref-flux-abime.pdf": {
+   "session": false
+  },
+  "limites/chiffre-xref-flux-tronque.pdf": {
+   "session": false
+  },
+  "limites/droits-usage-ur.pdf": {
+   "session": true,
+   "bytes": 2060,
+   "encrypted": false,
+   "objects": [
+    9,
+    9
+   ],
+   "pdfbox": true,
+   "regular": true,
+   "pages": 1
+  },
+  "limites/tableaux-imbriques.pdf": {
+   "session": true,
+   "bytes": 120389,
+   "encrypted": false,
+   "objects": [
+    5,
+    5
+   ],
+   "pdfbox": false
+  },
+  "limites/verrou-signature-docmdp.pdf": {
+   "session": true,
+   "bytes": 14584,
+   "encrypted": false,
+   "objects": [
+    27,
+    27
+   ],
+   "pdfbox": true,
+   "regular": true,
+   "pages": 2
+  },
+  "limites/verrou-signature-p-illisible.pdf": {
+   "session": true,
+   "bytes": 14484,
+   "encrypted": false,
+   "objects": [
+    27,
+    27
+   ],
+   "pdfbox": true,
+   "regular": true,
+   "pages": 2
+  },
+  "limites/verrou-signature-transformation-seule.pdf": {
+   "session": true,
+   "bytes": 14475,
+   "encrypted": false,
+   "objects": [
+    27,
+    27
+   ],
+   "pdfbox": true,
+   "regular": true,
+   "pages": 2
+  },
+  "limites/verrous-multiples.pdf": {
+   "session": true,
+   "bytes": 14561,
+   "encrypted": false,
+   "objects": [
+    26,
+    26
+   ],
+   "pdfbox": true,
+   "regular": true,
+   "pages": 2
+  },
+  "long-250p.pdf": {
+   "session": true,
+   "bytes": 324060,
+   "encrypted": false,
+   "objects": [
+    1799,
+    1799
+   ],
+   "pdfbox": true,
+   "regular": true,
+   "pages": 250
+  },
+  "p6/ajouts-seulement.pdf": {
+   "session": true,
+   "bytes": 6911,
+   "encrypted": false,
+   "objects": [
+    24,
+    24
+   ],
+   "pdfbox": true,
+   "regular": true,
+   "pages": 2
+  },
+  "p6/approbation-verrouillee-p1.pdf": {
+   "session": true,
+   "bytes": 16747,
+   "encrypted": false,
+   "objects": [
+    28,
+    31
+   ],
+   "pdfbox": true,
+   "regular": true,
+   "pages": 2
+  },
+  "p6/approbation-verrouillee-p2.pdf": {
+   "session": true,
+   "bytes": 16747,
+   "encrypted": false,
+   "objects": [
+    28,
+    31
+   ],
+   "pdfbox": true,
+   "regular": true,
+   "pages": 2
+  },
+  "p6/approbation.pdf": {
+   "session": true,
+   "bytes": 16450,
+   "encrypted": false,
+   "objects": [
+    27,
+    30
+   ],
+   "pdfbox": true,
+   "regular": true,
+   "pages": 2
+  },
+  "p6/certifie-chiffre-xref-faux.pdf": {
+   "session": false
+  },
+  "p6/certifie-chiffre.pdf": {
+   "session": false
+  },
+  "p6/certifie-hors-formulaire.pdf": {
+   "session": true,
+   "bytes": 18517,
+   "encrypted": false,
+   "objects": [
+    28,
+    34
+   ],
+   "pdfbox": true,
+   "regular": true,
+   "pages": 2
+  },
+  "p6/certifie-p1.pdf": {
+   "session": true,
+   "bytes": 16597,
+   "encrypted": false,
+   "objects": [
+    27,
+    30
+   ],
+   "pdfbox": true,
+   "regular": true,
+   "pages": 2
+  },
+  "p6/certifie-p2.pdf": {
+   "session": true,
+   "bytes": 16597,
+   "encrypted": false,
+   "objects": [
+    27,
+    30
+   ],
+   "pdfbox": true,
+   "regular": true,
+   "pages": 2
+  },
+  "p6/certifie-p3.pdf": {
+   "session": true,
+   "bytes": 16597,
+   "encrypted": false,
+   "objects": [
+    27,
+    30
+   ],
+   "pdfbox": true,
+   "regular": true,
+   "pages": 2
+  },
+  "p6/champ-signature-vide.pdf": {
+   "session": true,
+   "bytes": 9364,
+   "encrypted": false,
+   "objects": [
+    27,
+    30
+   ],
+   "pdfbox": true,
+   "regular": true,
+   "pages": 2
+  },
+  "p6/champ-verrouille.pdf": {
+   "session": true,
+   "bytes": 16737,
+   "encrypted": false,
+   "objects": [
+    28,
+    31
+   ],
+   "pdfbox": true,
+   "regular": true,
+   "pages": 2
+  },
+  "p6/chiffre-aes256-xref-faux.pdf": {
+   "session": false
+  },
+  "p6/chiffre-tabulations-xref-faux.pdf": {
+   "session": false
+  },
+  "p6/chiffre-xref-faux.pdf": {
+   "session": false
+  },
+  "p6/deux-signatures.pdf": {
+   "session": true,
+   "bytes": 26016,
+   "encrypted": false,
+   "objects": [
+    30,
+    37
+   ],
+   "pdfbox": true,
+   "regular": true,
+   "pages": 2
+  },
+  "p6/historique.pdf": {
+   "session": true,
+   "bytes": 9739,
+   "encrypted": false,
+   "objects": [
+    27,
+    30
+   ],
+   "pdfbox": true,
+   "regular": true,
+   "pages": 2
+  },
+  "p6/signe-chiffre.pdf": {
+   "session": false
+  },
+  "p6/signe-droits-usage.pdf": {
+   "session": true,
+   "bytes": 17407,
+   "encrypted": false,
+   "objects": [
+    28,
+    31
+   ],
+   "pdfbox": true,
+   "regular": true,
+   "pages": 2
+  },
+  "p6/signe-flux-objets.pdf": {
+   "session": true,
+   "bytes": 13861,
+   "encrypted": false,
+   "objects": [
+    30,
+    33
+   ],
+   "pdfbox": true,
+   "regular": true,
+   "pages": 2
+  },
+  "p6/signe-hybride.pdf": {
+   "session": true,
+   "bytes": 14244,
+   "encrypted": false,
+   "objects": [
+    29,
+    32
+   ],
+   "pdfbox": true,
+   "regular": true,
+   "pages": 2
+  },
+  "p6/signe-xref-faux.pdf": {
+   "session": true,
+   "bytes": 18526,
+   "encrypted": false,
+   "objects": [
+    0,
+    28
+   ],
+   "pdfbox": true,
+   "regular": true,
+   "pages": 2
+  },
+  "p6/ur3-seul.pdf": {
+   "session": true,
+   "bytes": 7830,
+   "encrypted": false,
+   "objects": [
+    25,
+    25
+   ],
+   "pdfbox": true,
+   "regular": true,
+   "pages": 2
+  },
+  "pas-un-pdf.pdf": {
+   "session": false
+  },
+  "reel/aes-256-droits-retires.pdf": {
+   "session": true,
+   "bytes": 364840,
+   "encrypted": true,
+   "objects": [
+    518,
+    518
+   ],
+   "pdfbox": true,
+   "regular": true,
+   "pages": 7
+  },
+  "reel/cartes-acrobat-63-mio.pdf": {
+   "session": true,
+   "bytes": 62908925,
+   "encrypted": false,
+   "objects": [
+    665,
+    665
+   ],
+   "pdfbox": true,
+   "regular": true,
+   "pages": 49
+  },
+  "reel/formulaire-irs-1040-2020.pdf": {
+   "session": true,
+   "bytes": 150184,
+   "encrypted": false,
+   "objects": [
+    1223,
+    1223
+   ],
+   "pdfbox": true,
+   "regular": true,
+   "pages": 2
+  },
+  "reel/iso-32000-chiffre-rc4.pdf": {
+   "session": true,
+   "bytes": 22491828,
+   "encrypted": true,
+   "objects": [
+    126989,
+    126989
+   ],
+   "pdfbox": true,
+   "regular": true,
+   "pages": 756
+  },
+  "reel/latex-pdfetex.pdf": {
+   "session": true,
+   "bytes": 1016315,
+   "encrypted": false,
+   "objects": [
+    997,
+    997
+   ],
+   "pdfbox": true,
+   "regular": true,
+   "pages": 14
+  },
+  "reel/latex-xdvipdfmx-flux-xref.pdf": {
+   "session": true,
+   "bytes": 145846,
+   "encrypted": false,
+   "objects": [
+    583,
+    583
+   ],
+   "pdfbox": true,
+   "regular": true,
+   "pages": 31
+  },
+  "reel/libreoffice-7-writer.pdf": {
+   "session": true,
+   "bytes": 1334288,
+   "encrypted": false,
+   "objects": [
+    564,
+    564
+   ],
+   "pdfbox": true,
+   "regular": true,
+   "pages": 4
+  },
+  "reel/scan-jpeg-copieur.pdf": {
+   "session": true,
+   "bytes": 3028134,
+   "encrypted": false,
+   "objects": [
+    24,
+    24
+   ],
+   "pdfbox": true,
+   "regular": true,
+   "pages": 4
+  },
+  "reel/signe-bgbl-2024-1.pdf": {
+   "session": true,
+   "bytes": 378699,
+   "encrypted": false,
+   "objects": [
+    157,
+    161
+   ],
+   "pdfbox": true,
+   "regular": true,
+   "pages": 5
+  },
+  "reel/word-365-hybride.pdf": {
+   "session": true,
+   "bytes": 493074,
+   "encrypted": false,
+   "objects": [
+    1300,
+    1459
+   ],
+   "pdfbox": true,
+   "regular": true,
+   "pages": 17
+  },
+  "reel/word-quatre-revisions.pdf": {
+   "session": true,
+   "bytes": 484389,
+   "encrypted": false,
+   "objects": [
+    316,
+    394
+   ],
+   "pdfbox": true,
+   "regular": true,
+   "pages": 7
+  },
+  "rotation-crop.pdf": {
+   "session": true,
+   "bytes": 28458,
+   "encrypted": false,
+   "objects": [
+    51,
+    51
+   ],
+   "pdfbox": true,
+   "regular": true,
+   "pages": 3
+  },
+  "signe-certificat.pdf": {
+   "session": true,
+   "bytes": 36354,
+   "encrypted": false,
+   "objects": [
+    55,
+    56
+   ],
+   "pdfbox": true,
+   "regular": true,
+   "pages": 3
+  },
+  "signets.pdf": {
+   "session": true,
+   "bytes": 18544,
+   "encrypted": false,
+   "objects": [
+    86,
+    86
+   ],
+   "pdfbox": true,
+   "regular": true,
+   "pages": 4
+  },
+  "tailles-variees.pdf": {
+   "session": true,
+   "bytes": 2572,
+   "encrypted": false,
+   "objects": [
+    14,
+    14
+   ],
+   "pdfbox": true,
+   "regular": true,
+   "pages": 4
+  },
+  "texte-latin.pdf": {
+   "session": true,
+   "bytes": 28085,
+   "encrypted": false,
+   "objects": [
+    51,
+    51
+   ],
+   "pdfbox": true,
+   "regular": true,
+   "pages": 3
+  },
+  "tronque-40-octets.pdf": {
+   "session": false
+  },
+  "tronque-moitie.pdf": {
+   "session": false
+  },
+  "vide.pdf": {
+   "session": false
+  },
+  "xfa-hybride.pdf": {
+   "session": true,
+   "bytes": 14339,
+   "encrypted": false,
+   "objects": [
+    44,
+    44
+   ],
+   "pdfbox": true,
+   "regular": true,
+   "pages": 2
+  }
+ }
+}
