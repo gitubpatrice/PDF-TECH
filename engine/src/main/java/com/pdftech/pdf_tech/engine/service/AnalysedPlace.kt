@@ -32,14 +32,22 @@ internal class AnalysedPlace {
         (holder == null).also { free -> if (free) holder = taker }
     }
 
-    /** Rend la place, si [giver] la tient : une analyse qui attend la prend. Sans effet sinon. */
-    fun give(giver: Holder) = lock.withLock {
-        if (holder === giver) {
-            holder = null
-            changed.signalAll()
+    /** Rend la place, si [giver] la tient : une analyse qui attend la prend. Faux, et sans effet, sinon. */
+    fun give(giver: Holder): Boolean = lock.withLock {
+        (holder === giver).also { held ->
+            if (held) {
+                holder = null
+                changed.signalAll()
+            }
         }
     }
 
     /** Une session qui attend la place s'est fermée : celles qui attendent relisent leur annulation. */
     fun wake() = lock.withLock { changed.signalAll() }
+
+    /**
+     * Fait [action] sous le verrou de la place, si personne ne la tient : aucune analyse ne la prend pendant [action]
+     * (D-062, B.4, point 11).
+     */
+    fun whenFree(action: () -> Unit) = lock.withLock { if (holder == null) action() }
 }

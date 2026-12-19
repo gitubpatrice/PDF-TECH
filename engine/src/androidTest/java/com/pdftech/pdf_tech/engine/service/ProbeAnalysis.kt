@@ -12,7 +12,8 @@ import java.util.concurrent.TimeUnit
  * L'ouverture de PdfBox des analyses de `:probe` (D-062, B.4, point 6) : sur un mot de passe convenu, une analyse qui ne
  * finit pas d'elle-même, comme PdfBox sur un document qui le fait boucler ; sinon l'ouverture unique.
  * - [LOOPS] : elle lit son point d'annulation toutes les [STEP_MILLIS], une minute au plus ;
- * - [DEAF] : elle dort une minute sans le lire, comme une boucle sans point d'annulation.
+ * - [DEAF] : elle dort une minute sans le lire, comme une boucle sans point d'annulation ;
+ * - [EXHAUSTS] : elle lève un manque de mémoire, comme PdfBox sur un document qui épuise le tas.
  *
  * Entrée dans sa boucle, elle le dit par [BLOCKED], un fichier de sa mémoire de travail, dans l'espace de la session :
  * le test sait alors l'analyse en cours. PdfRenderer ignore le mot de passe d'une session ; seule l'analyse le lit.
@@ -20,6 +21,7 @@ import java.util.concurrent.TimeUnit
 internal object ProbeAnalysis : PdfBoxOpener {
     val LOOPS = Password("analyse-qui-boucle")
     val DEAF = Password("analyse-sourde")
+    val EXHAUSTS = Password("analyse-qui-epuise")
     const val BLOCKED = "analyse-bloquee"
 
     private const val BLOCKED_MILLIS = 60_000L
@@ -29,6 +31,7 @@ internal object ProbeAnalysis : PdfBoxOpener {
         when (password?.text) {
             LOOPS.text -> channel.use { blocked(memory, checkpoint) }
             DEAF.text -> channel.use { blocked(memory) {} }
+            EXHAUSTS.text -> channel.use { throw OutOfMemoryError("la sonde épuise le tas dans l'analyse") }
             else -> DocumentOpener.open(channel, password, memory, checkpoint)
         }
 

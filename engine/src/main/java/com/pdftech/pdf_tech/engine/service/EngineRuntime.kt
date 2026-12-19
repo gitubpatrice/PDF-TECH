@@ -2,6 +2,7 @@ package com.pdftech.pdf_tech.engine.service
 
 import android.os.Process
 import com.pdftech.pdf_tech.engine.client.Frontier
+import com.pdftech.pdf_tech.engine.document.PdfBoxCaches
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -44,6 +45,13 @@ internal object EngineRuntime {
 
     /** Dit le processus épuisé ; vrai la première fois seulement. */
     fun exhaust(): Boolean = exhausted.compareAndSet(false, true)
+
+    /**
+     * Oublie ce que les documents ont laissé à PdfBox ([PdfBoxCaches]), sur le fil de la voie « outil », entre deux
+     * tâches : à la fin de chaque tâche, et quand la place analysée se rend. Jamais sous une session analysée, qui lit
+     * encore son document (D-062, B.4, point 11).
+     */
+    fun forgetDocuments() = analysedPlace.whenFree(PdfBoxCaches::clear)
 
     /**
      * Arrête ce processus de lui-même (§3), après le passage dans PdfRenderer en cours s'il y en a un : le verrou de

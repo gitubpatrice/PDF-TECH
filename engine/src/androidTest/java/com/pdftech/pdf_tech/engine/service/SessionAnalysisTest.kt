@@ -1,9 +1,11 @@
 package com.pdftech.pdf_tech.engine.service
 
+import android.content.ComponentName
 import android.os.ParcelFileDescriptor
 import android.system.ErrnoException
 import android.system.Os
 import com.google.common.truth.Truth.assertThat
+import com.pdftech.pdf_tech.engine.client.EngineProcess
 import com.pdftech.pdf_tech.engine.client.ISession
 import com.pdftech.pdf_tech.engine.client.ISessionListener
 import com.pdftech.pdf_tech.engine.client.InputOpener
@@ -14,6 +16,7 @@ import com.pdftech.pdf_tech.engine.client.SessionRequest
 import com.pdftech.pdf_tech.engine.client.renderOnlyReasonOf
 import com.pdftech.pdf_tech.engine.client.wire
 import com.pdftech.pdf_tech.engine.contract.InputRef
+import com.pdftech.pdf_tech.engine.contract.Outcome
 import com.pdftech.pdf_tech.engine.contract.PageSize
 import com.pdftech.pdf_tech.engine.contract.Password
 import com.pdftech.pdf_tech.engine.contract.RenderOnlyReason
@@ -55,7 +58,9 @@ import java.util.concurrent.atomic.AtomicInteger
  * derrière une qui reste, l'attente qui cesse à la fermeture.
  *
  * Son chien de garde (point 6), par une analyse que `:probe` bloque ([ProbeAnalysis]) : un rendu servi pendant ce
- * temps ; fermée, la session libérée si l'analyse lit son point d'annulation, `:probe` arrêté sinon.
+ * temps ; fermée, la session libérée si l'analyse lit son point d'annulation, `:probe` arrêté sinon. Le tas épuisé
+ * pendant l'analyse (point 10), `:probe` arrêté par le client. Les noms de PdfBox (point 11) : gardés sous une session
+ * analysée, oubliés à sa libération.
  */
 internal class SessionAnalysisTest : SessionHarness() {
     // Les sessions servies ici par [openedHere], fermées et libérées après chaque test, même échoué : la place analysée
@@ -333,6 +338,47 @@ internal class SessionAnalysisTest : SessionHarness() {
         assertThat(analysed(open(analysis = true))).isEqualTo(SessionState.Analysed)
     }
 
+    /**
+     * Le tas épuisé pendant l'analyse (point 10) : le client l'apprend, à la place de l'issue, et arrête `:probe`, que la
+     * sonde patiente ne quitterait jamais d'elle-même ; la session finit `EngineStopped`, et une suivante est analysée
+     * par un `:probe` neuf.
+     */
+    @Test
+    fun anAnalysisThatExhaustsTheHeapGetsTheEngineStoppedByTheClient() {
+        val patient = sessionsOf(EngineProcess(context, ComponentName(context, PatientProbeService::class.java)))
+        val session = open(client = patient, analysis = true, password = ProbeAnalysis.EXHAUSTS)
+
+        assertThat(ended(session)).isEqualTo(SessionState.Ended(SessionLoss.EngineStopped))
+        assertThat(analysed(open(analysis = true))).isEqualTo(SessionState.Analysed)
+    }
+
+    /**
+     * Les noms qu'une tâche laisse à PdfBox ne s'oublient pas sous une session analysée, qui lit encore son document ;
+     * ils s'oublient à sa libération, dans le même `:probe`, sans attendre la fin d'une tâche (point 11). La dernière
+     * recherche est planifiée sous la session : le plan est une tâche, dont la fin viderait aussi la table. Seule son
+     * exécution suit la libération, sur le fil des outils, derrière le vidage que la place rendue y a posté avant de dire
+     * `released`.
+     */
+    @Test
+    fun theNamesLeftToPdfBoxOutliveTheJobsUntilTheAnalysedSessionEnds() {
+        val session = open(analysis = true)
+        assertThat(analysed(session)).isEqualTo(SessionState.Analysed)
+        val pid = checkNotNull(pidOf(PROBE))
+        assertThat(outcome(Probe.LEAVES_A_NAME.request(workspaceOf(Probe.LEAVES_A_NAME)))).isInstanceOf(Outcome.Done::class.java)
+        val underTheSession = workspaceOf(Probe.LOOKS_FOR_THE_NAME)
+        assertThat(outcome(Probe.LOOKS_FOR_THE_NAME.request(underTheSession))).isInstanceOf(Outcome.Done::class.java)
+        val afterTheSession = workspaceOf(Probe.LOOKS_FOR_THE_NAME)
+        val lookingAfter = accepted(Probe.LOOKS_FOR_THE_NAME.request(afterTheSession))
+
+        session.close()
+        ended(session)
+        assertThat(finished(events(lookingAfter))).isInstanceOf(Outcome.Done::class.java)
+
+        assertThat(pidOf(PROBE)).isEqualTo(pid)
+        assertThat(seenIn(underTheSession)).containsExactly("gardé")
+        assertThat(seenIn(afterTheSession)).containsExactly("oublié")
+    }
+
     /** Une session analysée par `:probe` avec [password], une fois son analyse entrée dans sa boucle ([ProbeAnalysis]). */
     private fun openWhileAnalysing(password: Password): Session {
         val workspace = newWorkspace()
@@ -470,6 +516,10 @@ internal class SessionAnalysisTest : SessionHarness() {
             calls += "$RENDER_ONLY ${renderOnlyReasonOf(reason)}"
         }
 
+        override fun exhausted() {
+            calls += EXHAUSTED
+        }
+
         override fun released() {
             calls += RELEASED
             released.complete(Unit)
@@ -482,6 +532,7 @@ internal class SessionAnalysisTest : SessionHarness() {
         const val RENDER_ONLY = "renderOnly"
         const val NOT_ASKED = "$RENDER_ONLY NOT_ASKED"
         const val PLACE_TAKEN = "$RENDER_ONLY PLACE_TAKEN"
+        const val EXHAUSTED = "exhausted"
         const val RELEASED = "released"
 
         /** L'attente de la place analysée d'une session servie ici : bien plus longue que ce qui doit venir tout de suite. */

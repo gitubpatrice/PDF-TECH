@@ -83,7 +83,9 @@ Suites :
     la libération s'il est analysé, et ses fins avant terme (`AnalysisEndTest`) ; la place analysée, une à la fois par
     processus, attendue derrière une session qui se ferme, refusée sur-le-champ derrière une qui reste, rendue par son
     seul tenant (`AnalysedPlaceTest`) ; le chien de garde d'une session fermée, par une analyse que la sonde bloque : un
-    rendu servi pendant l'analyse, la session libérée si l'analyse lit son point d'annulation, `:probe` arrêté sinon.
+    rendu servi pendant l'analyse, la session libérée si l'analyse lit son point d'annulation, `:probe` arrêté sinon ;
+    le tas épuisé pendant l'analyse, dit au client qui arrête `:probe` ; les noms de PdfBox gardés sous une session
+    analysée, oubliés à sa libération.
 
 Un test des mesures (`PartEMeasuresTest`, `RelaunchMeasuresTest`) se joue dans l'APK des mesures, non debuggable
 (`-Ppdftech.mesures=true`), avec `-e mesures 1`. Une méthode nommée qui se saute (un corpus absent de l'émulateur) ne
@@ -594,8 +596,8 @@ FRONTIER = [Sabotage(*entry) for entry in [
      "WorkspaceTest"),
     # Rien d'un document ne reste à la tâche suivante (D-060, F4).
     ("noms de PdfBox gardés d'une tâche à l'autre", "service/ToolLane.kt",
-     "            PdfBoxCaches.clear()",
-     "            PdfBoxCaches.hashCode()",
+     "            EngineRuntime.forgetDocuments()",
+     "            EngineRuntime.hashCode()",
      "theNamesReadByAJobDoNotOutliveIt"),
 ]]
 
@@ -3045,8 +3047,8 @@ SESSIONS = [Sabotage(*entry) for entry in [
      "AnalysisEndTest#any other failure is an error of the engine, never a refusal of the document"),
     # B.4, point 3 : la place analysée (« Conception de la place analysée »), pesée sur la JVM.
     ("place analysée rendue par un autre que son tenant", "service/AnalysedPlace.kt",
-     "        if (holder === giver) {",
-     "        if (holder != null) {",
+     "        (holder === giver).also { held ->",
+     "        (holder != null).also { held ->",
      "AnalysedPlaceTest#a place is given back by its taker only"),
     ("place analysée prise sans attendre un tenant qui s'en va", "service/AnalysedPlace.kt",
      "changed.awaitWhile(waitMillis, cancelled) { holder?.leaving == true }",
@@ -3061,7 +3063,7 @@ SESSIONS = [Sabotage(*entry) for entry in [
      "        true.also { holder = taker }",
      "AnalysedPlaceTest#a place held by a taker that stays is refused without waiting"),
     ("place analysée rendue sans réveiller l'attente", "service/AnalysedPlace.kt",
-     "            changed.signalAll()" + NL,
+     "                changed.signalAll()" + NL,
      "",
      "AnalysedPlaceTest#a place held by a taker that leaves is waited for, and taken once given back"),
     ("réveil de la place analysée sans effet", "service/AnalysedPlace.kt",
@@ -3074,7 +3076,8 @@ SESSIONS = [Sabotage(*entry) for entry in [
      "",
      "SessionAnalysisTest#oneSessionAtATimeIsAnalysedInAProcess"),
     ("place analysée jamais rendue", "service/SessionAnalysis.kt",
-     "        EngineRuntime.analysedPlace.give(this)" + NL,
+     "        if (EngineRuntime.analysedPlace.give(this)) EngineRuntime.toolThread.execute(EngineRuntime::forgetDocuments)"
+     + NL,
      "",
      "SessionAnalysisTest#oneSessionAtATimeIsAnalysedInAProcess"),
     ("attente de la place analysée sans réveil à la fermeture", "service/ServedSession.kt",
@@ -3111,6 +3114,28 @@ SESSIONS = [Sabotage(*entry) for entry in [
      "    private val releaseMillis = graceMillis + renderMillis",
      "    private val releaseMillis = graceMillis",
      "aSessionClosedDuringASlowRenderWaitsForItThenGivesItsPlace"),
+    # B.4, point 11 : les noms de PdfBox, gardés sous une session analysée, oubliés à sa libération.
+    ("noms de PdfBox vidés sous une session analysée", "service/ToolLane.kt",
+     "            EngineRuntime.forgetDocuments()",
+     "            PdfBoxCaches.clear()",
+     "SessionAnalysisTest#theNamesLeftToPdfBoxOutliveTheJobsUntilTheAnalysedSessionEnds"),
+    ("place analysée rendue sans oublier ses noms", "service/SessionAnalysis.kt",
+     "if (EngineRuntime.analysedPlace.give(this)) EngineRuntime.toolThread.execute(EngineRuntime::forgetDocuments)",
+     "EngineRuntime.analysedPlace.give(this)",
+     "SessionAnalysisTest#theNamesLeftToPdfBoxOutliveTheJobsUntilTheAnalysedSessionEnds"),
+    ("vidage qui ne regarde pas la place", "service/AnalysedPlace.kt",
+     "lock.withLock { if (holder == null) action() }",
+     "lock.withLock { action() }",
+     "AnalysedPlaceTest#an action for a free place is done only while nobody holds it"),
+    # B.4, point 10 : le tas épuisé pendant l'analyse, dit au client, qui arrête `:pdf`.
+    ("manque de mémoire de l'analyse tu au client", "client/SessionListener.kt",
+     "    override fun exhausted() = link.stop(StopCause.Exhausted)",
+     "    override fun exhausted() = Unit",
+     "SessionAnalysisTest#anAnalysisThatExhaustsTheHeapGetsTheEngineStoppedByTheClient"),
+    ("manque de mémoire de l'analyse jamais dit", "service/SessionAnalysis.kt",
+     "                sent { listener.exhausted() }" + NL,
+     "",
+     "SessionAnalysisTest#anAnalysisThatExhaustsTheHeapGetsTheEngineStoppedByTheClient"),
 ]]
 
 SUITES = {

@@ -647,6 +647,8 @@ internal class SessionTest : SessionHarness() {
 
         override fun renderOnly(reason: Int) = Unit
 
+        override fun exhausted() = Unit
+
         override fun released() {
             releases.incrementAndGet()
             released.complete(Unit)

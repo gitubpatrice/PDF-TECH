@@ -77,11 +77,25 @@ class AnalysedPlaceTest {
         val holder = Taker()
         place.take(holder, 0, never)
 
-        place.give(Taker())
+        assertThat(place.give(Taker())).isFalse()
 
         assertThat(place.take(Taker(), 0, never)).isFalse()
-        place.give(holder)
+        assertThat(place.give(holder)).isTrue()
         assertThat(place.take(Taker(), 0, never)).isTrue()
+    }
+
+    @Test
+    fun `an action for a free place is done only while nobody holds it`() {
+        val done = mutableListOf<String>()
+        val holder = Taker()
+
+        place.whenFree { done += "libre" }
+        place.take(holder, 0, never)
+        place.whenFree { done += "tenue" }
+        place.give(holder)
+        place.whenFree { done += "rendue" }
+
+        assertThat(done).containsExactly("libre", "rendue").inOrder()
     }
 
     /** Un tenant, qui s'en va ou non. */

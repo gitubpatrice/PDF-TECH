@@ -39,8 +39,8 @@ import java.nio.channels.FileChannel
  * l'attente d'une place ([SessionRules.placeWaitMillis]).
  *
  * Analysé, le document reste ouvert, et la place tenue, jusqu'à la libération ([close]) ; sinon, l'un et l'autre se
- * rendent avant l'issue. Le tas épuisé pendant l'analyse épuise le processus ([exhausted]), sans issue : le client en
- * sera averti avec le point 10.
+ * rendent avant l'issue. Le tas épuisé pendant l'analyse épuise le processus ([exhausted]) : à la place de l'issue, le
+ * client l'apprend (`exhausted`), et arrête `:pdf` (point 10).
  */
 internal class SessionAnalysis(
     private val request: SessionRequest,
@@ -70,7 +70,11 @@ internal class SessionAnalysis(
             AnalysisEnd.Analysed -> say { listener.analysed() }
             is AnalysisEnd.RenderOnly -> say { listener.renderOnly(end.reason.wire) }
             AnalysisEnd.Cancelled -> Unit
-            AnalysisEnd.Exhausted -> exhausted()
+            // Dit même à une session fermée : le client arrête un `:pdf` épuisé (point 10).
+            AnalysisEnd.Exhausted -> {
+                sent { listener.exhausted() }
+                exhausted()
+            }
         }
     }
 
@@ -84,7 +88,8 @@ internal class SessionAnalysis(
             document = null
             slot.during(NOTHING_TO_CANCEL) { held.close() }
         }
-        EngineRuntime.analysedPlace.give(this)
+        // Ce que son document a laissé à PdfBox s'oublie entre deux tâches d'outil, si la place reste libre (point 11).
+        if (EngineRuntime.analysedPlace.give(this)) EngineRuntime.toolThread.execute(EngineRuntime::forgetDocuments)
     }
 
     /** L'issue de l'analyse ; ce qui la fait finir avant son terme, traduit par [analysisEndOf] (R-22). */
