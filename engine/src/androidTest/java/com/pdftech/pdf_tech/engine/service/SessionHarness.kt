@@ -55,9 +55,9 @@ import java.util.concurrent.CopyOnWriteArrayList
  * Les places des sessions valent pour `:probe` entier : ce qu'un test ouvre, [closeAll] le ferme et en attend la fin,
  * pour que le suivant les trouve libres.
  *
- * Quatre classes s'en servent : [SessionTest] (l'ouverture, le rendu, les refus, la fermeture), [SessionAnalysisTest]
- * (l'analyse, B.4), [SessionLossTest] (les morts de `:probe`, et ce que chaque session en perd), et
- * [RenderMeasuresTest], sur le vrai service ([serviceClass]), dans `:pdf`.
+ * Cinq classes s'en servent : [SessionTest] (l'ouverture, le rendu, les refus, la fermeture), [SessionAnalysisTest]
+ * (l'analyse, B.4), [SessionRanksTest] (l'identité des rangs, B.4), [SessionLossTest] (les morts de `:probe`, et ce
+ * que chaque session en perd), et [RenderMeasuresTest], sur le vrai service ([serviceClass]), dans `:pdf`.
  */
 internal abstract class SessionHarness(
     serviceClass: Class<out Service> = ProbeService::class.java,
@@ -112,6 +112,10 @@ internal abstract class SessionHarness(
     /** La fin de [session], qui doit venir. */
     protected fun ended(session: Session): SessionState =
         runBlocking { withTimeout(TIMEOUT_MILLIS) { session.state.first { it is SessionState.Ended } } }
+
+    /** L'issue de l'analyse de [session], qui doit venir (D-062, B.4). */
+    protected fun analysed(session: Session): SessionState =
+        runBlocking { withTimeout(TIMEOUT_MILLIS) { session.state.first { it != SessionState.Analysing } } }
 
     protected fun <T> awaited(deferred: Deferred<T>): T = runBlocking { withTimeout(TIMEOUT_MILLIS) { deferred.await() } }
 

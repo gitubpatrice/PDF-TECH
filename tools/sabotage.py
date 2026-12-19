@@ -215,6 +215,7 @@ TESTS = {
     "SessionSlotsTest": ("service.SessionSlotsTest", JVM),
     "AnalysedPlaceTest": ("service.AnalysedPlaceTest", JVM),
     "SessionAnalysisTest": ("service.SessionAnalysisTest", INSTRUMENTED),
+    "SessionRanksTest": ("service.SessionRanksTest", INSTRUMENTED),
     "SessionWireTest": ("client.SessionWireTest", JVM),
     "AnalysisEndTest": ("service.AnalysisEndTest", JVM),
 }
@@ -3136,6 +3137,23 @@ SESSIONS = [Sabotage(*entry) for entry in [
      "                sent { listener.exhausted() }" + NL,
      "",
      "SessionAnalysisTest#anAnalysisThatExhaustsTheHeapGetsTheEngineStoppedByTheClient"),
+    # B.4, point 12 : l'identité des rangs, régularité déclarée par chaque cas, largeurs lues chez PdfRenderer.
+    ("rangs d'un arbre régulier croisés", "document/PageTree.kt",
+     "for (index in kids.size() - 1 downTo 0)",
+     "for (index in 0 until kids.size())",
+     "SessionRanksTest#aRegularTreeIsAnalysedAndEachRankIsThePageOfTheSameSlot"),
+    ("arbre régulier jamais analysé", "document/PageTree.kt",
+     "            return PageTree(slots, regular)",
+     "            return PageTree(slots, regular = false)",
+     "SessionRanksTest#aRegularTreeIsAnalysedAndEachRankIsThePageOfTheSameSlot"),
+    ("arbre irrégulier analysé faute de /Count jugé", "document/PageTree.kt",
+     "is Step.Leave -> regular = regular && countIsExact(step.node, slots.size - step.firstSlot)",
+     "is Step.Leave -> Unit",
+     "SessionRanksTest#anIrregularTreeOrOneWithoutPagesIsNeverAnalysed"),
+    ("arbre irrégulier analysé malgré un enfant non dictionnaire", "document/PageTree.kt",
+     "                regular = false" + NL + "                return",
+     "                return",
+     "SessionRanksTest#anIrregularTreeOrOneWithoutPagesIsNeverAnalysed"),
 ]]
 
 SUITES = {

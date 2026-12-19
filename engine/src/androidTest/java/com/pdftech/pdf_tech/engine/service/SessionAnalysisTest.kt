@@ -388,10 +388,6 @@ internal class SessionAnalysisTest : SessionHarness() {
         return session
     }
 
-    /** L'issue de l'analyse de [session], qui doit venir. */
-    private fun analysed(session: Session): SessionState =
-        runBlocking { withTimeout(TIMEOUT_MILLIS) { session.state.first { it != SessionState.Analysing } } }
-
     /** Les appels que reçoit un écouteur brut d'une session ouverte par le binder du service selon [request], puis fermée. */
     private fun callsThroughTheService(request: SessionRequest): List<String> {
         val recorder = Recorder()
