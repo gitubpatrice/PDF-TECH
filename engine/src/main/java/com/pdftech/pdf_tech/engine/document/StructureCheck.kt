@@ -351,6 +351,100 @@ internal class PdfScanner(private val source: ByteSource, position: Long) {
         }
     }
 
+    /**
+     * Un dictionnaire dont chaque valeur est gardée en jetons (D-062, B.5, point 3) : de quoi comparer deux définitions
+     * d'un objet, blancs et commentaires mis à part, là où [dictionary] réduit une référence, une chaîne ou un réel à
+     * [PdfValue.Other]. Un jeton : un nom (avec sa barre), un nombre, une référence (trois jetons, `N G R`), une chaîne
+     * telle qu'écrite, un mot-clé, ou un délimiteur de tableau ou de dictionnaire. Nul s'il est mal formé.
+     */
+    fun dictionaryTokens(): Map<String, List<String>>? {
+        if (!consume("<<")) return null
+        val entries = HashMap<String, List<String>>()
+        while (true) {
+            skipBlanks()
+            if (consume(">>")) return entries
+            val key = name() ?: return null
+            val tokens = ArrayList<String>()
+            if (!valueTokens(tokens, depth = 0)) return null
+            entries[key] = tokens
+        }
+    }
+
+    /** Ajoute à [tokens] ceux de la valeur qui suit les blancs ; faux si elle est mal formée. */
+    private fun valueTokens(tokens: MutableList<String>, depth: Int): Boolean {
+        skipBlanks()
+        if (depth > MAX_DEPTH) return false
+        return when (val first = peek()) {
+            '/'.code -> {
+                val name = name() ?: return false
+                tokens += "/$name"
+                true
+            }
+            '('.code -> written(tokens) { skipLiteralString() }
+            '<'.code -> if (peek(1) == '<'.code) nestedTokens(tokens, depth) else written(tokens) { skipHexString() != null }
+            '['.code -> arrayTokens(tokens, depth)
+            in DIGITS, '+'.code, '-'.code, '.'.code -> numberTokens(tokens)
+            END -> false
+            else -> first.toChar().isLetter() && written(tokens) {
+                keyword()
+                true
+            }
+        }
+    }
+
+    /** Un nombre, et `G R` s'il est le numéro d'une référence. */
+    private fun numberTokens(tokens: MutableList<String>): Boolean {
+        if (!written(tokens) { numeral() != null }) return false
+        val afterNumber = position
+        skipBlanks()
+        val generation = integer()
+        if (generation != null) {
+            skipBlanks()
+            if (consume("R")) {
+                tokens += generation.toString()
+                tokens += "R"
+                return true
+            }
+        }
+        position = afterNumber
+        return true
+    }
+
+    private fun arrayTokens(tokens: MutableList<String>, depth: Int): Boolean {
+        advance()
+        tokens += "["
+        while (true) {
+            skipBlanks()
+            if (consume("]")) {
+                tokens += "]"
+                return true
+            }
+            if (!valueTokens(tokens, depth + 1)) return false
+        }
+    }
+
+    private fun nestedTokens(tokens: MutableList<String>, depth: Int): Boolean {
+        advance(2)
+        tokens += "<<"
+        while (true) {
+            skipBlanks()
+            if (consume(">>")) {
+                tokens += ">>"
+                return true
+            }
+            tokens += "/" + (name() ?: return false)
+            if (!valueTokens(tokens, depth + 1)) return false
+        }
+    }
+
+    /** Ajoute à [tokens] les octets que [read] a lus, tels qu'écrits ; faux si [read] échoue. */
+    private inline fun written(tokens: MutableList<String>, read: () -> Boolean): Boolean {
+        val start = position
+        if (!read()) return false
+        tokens += String(source.read(start, (position - start).toInt()), Charsets.ISO_8859_1)
+        return true
+    }
+
     private fun value(depth: Int): PdfValue? = when (val first = peek()) {
         '/'.code -> name()?.let(PdfValue::Name)
         '('.code -> if (skipLiteralString()) PdfValue.Other else null
@@ -374,13 +468,8 @@ internal class PdfScanner(private val source: ByteSource, position: Long) {
 
     /** Un nombre, ou une référence `N G R` (alors [PdfValue.Other] : une position n'est jamais indirecte). */
     private fun number(): PdfValue? {
-        val text = StringBuilder()
-        while (peek() in DIGITS || peek() == '+'.code || peek() == '-'.code || peek() == '.'.code) {
-            text.append(peek().toChar())
-            advance()
-        }
-        val token = text.toString()
-        val integer = token.toLongOrNull() ?: return PdfValue.Other.takeIf { token.toDoubleOrNull() != null }
+        val token = numeral() ?: return null
+        val integer = token.toLongOrNull() ?: return PdfValue.Other
         val afterNumber = position
         skipBlanks()
         if (integer >= 0 && integer() != null) {
@@ -389,6 +478,16 @@ internal class PdfScanner(private val source: ByteSource, position: Long) {
         }
         position = afterNumber
         return PdfValue.Integer(integer)
+    }
+
+    /** Les caractères d'un nombre, tels qu'écrits ; nul s'ils n'en font pas un. */
+    private fun numeral(): String? {
+        val text = StringBuilder()
+        while (peek() in DIGITS || peek() == '+'.code || peek() == '-'.code || peek() == '.'.code) {
+            text.append(peek().toChar())
+            advance()
+        }
+        return text.toString().takeIf { it.toDoubleOrNull() != null }
     }
 
     private fun keyword(): PdfValue {

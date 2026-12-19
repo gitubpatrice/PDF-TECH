@@ -194,6 +194,7 @@ TESTS = {
     "RotationOracleTest": ("pages.RotationOracleTest", INSTRUMENTED),
     "CeilingsTest": ("service.CeilingsTest", INSTRUMENTED),
     "ObjectCountTest": ("document.ObjectCountTest", JVM),
+    "ObjectDefinitionsTest": ("document.ObjectDefinitionsTest", JVM),
     "LimitsTest": ("document.LimitsTest", JVM),
     "QuickDiskSpaceTest": ("write.QuickDiskSpaceTest", JVM),
     "SaturatingTest": ("document.SaturatingTest", JVM),
@@ -884,6 +885,28 @@ DOCUMENT = [Sabotage(*entry) for entry in [
      '    override fun toString(): String = "Password(masqué)"',
      '    override fun toString(): String = "Password($text)"',
      "PasswordTest"),
+    # D-062, B.5, point 3 : la définition d'un objet, lue sans PdfBox pour juger une révision cachée.
+    ("définition : chaînes toutes égales", "document/StructureCheck.kt",
+     "            '('.code -> written(tokens) { skipLiteralString() }",
+     "            '('.code -> skipLiteralString().also { tokens += \"()\" }",
+     "ObjectDefinitionsTest#tokens keep references, strings and reals, and ignore blanks and comments"),
+    ("définition : référence sans sa génération", "document/StructureCheck.kt",
+     "                tokens += generation.toString()" + NL,
+     "",
+     "ObjectDefinitionsTest#tokens keep references, strings and reals, and ignore blanks and comments"),
+    ("définition : membre lu sans /First", "document/ObjectDefinitions.kt",
+     "val scanner = PdfScanner(data, first + at)",
+     "val scanner = PdfScanner(data, at)",
+     "ObjectDefinitionsTest#reads a member of an object stream, compressed or not"),
+    ("définition : flux d'un autre type lu comme un flux d'objets", "document/ObjectDefinitions.kt",
+     ".takeIf { it[TYPE] == PdfValue.Name(OBJECT_STREAM) }",
+     ".takeIf { it[TYPE] != null }",
+     "ObjectDefinitionsTest#a missing member, a stream that is not an object stream, or a filter it does not follow, "
+     "is unreadable"),
+    ("définition : flux décodé sans borne", "document/XrefStreamEntries.kt",
+     "                if (!budget.spend(count)) return DecodedData.DecodesTooMuch",
+     "                budget.spend(count)",
+     "ObjectDefinitionsTest#an object stream that decodes beyond the budget is too costly"),
 ]]
 
 # La garde : l'oracle de P6 (106 cas, instrumenté) voit ce que les fichiers du corpus montrent, verdict entier ;

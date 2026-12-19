@@ -1,5 +1,6 @@
 package com.pdftech.pdf_tech.engine.document
 
+import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.util.zip.DataFormatException
 import java.util.zip.Inflater
@@ -48,6 +49,29 @@ internal object XrefStreamEntries {
             Rows(decoded, widths.map(Long::toInt), budget).apply { readInto(index, entries) }
         }
         return if (rows.decodesTooMuch) XrefReading.DECODES_TOO_MUCH else XrefReading.READ
+    }
+
+    /**
+     * Les données décodées du flux de dictionnaire [dictionary], qui commencent en [data] dans [source], au plus ce qui
+     * reste à [budget] : un flux d'objets se décode comme un flux de références (D-062, B.5, point 3).
+     *
+     * @throws java.io.IOException les octets de [source] ne se lisent pas.
+     */
+    fun decoded(source: ByteSource, dictionary: Map<String, PdfValue>, data: Long, budget: DecodingBudget): DecodedData {
+        val length = (dictionary[LENGTH] as? PdfValue.Integer)?.value?.takeIf { it >= 0 }
+            ?: return DecodedData.NotFollowed
+        val decoding = decoding(dictionary) ?: return DecodedData.NotFollowed
+        val bytes = ByteArrayOutputStream()
+        val block = ByteArray(DECODED_BLOCK_BYTES)
+        decoding(SourceInput(source, data, length)).use { decoded ->
+            while (true) {
+                val count = decoded.read(block)
+                if (count < 0) break
+                if (!budget.spend(count)) return DecodedData.DecodesTooMuch
+                bytes.write(block, 0, count)
+            }
+        }
+        return DecodedData.Decoded(bytes.toByteArray())
     }
 
     /**
@@ -112,6 +136,18 @@ internal object XrefStreamEntries {
 
     /** Un champ d'entrée tient dans un `Long` : au-delà, aucun producteur, et PdfBox déborderait. */
     private const val MAX_WIDTH = 8L
+}
+
+/** Ce qu'a donné le décodage d'un flux ([XrefStreamEntries.decoded]). */
+internal sealed interface DecodedData {
+    /** Ses données, décodées. */
+    class Decoded(val bytes: ByteArray) : DecodedData
+
+    /** La passe ne le suit pas : un filtre ou des paramètres qu'elle ne décode pas, une longueur qui n'est pas directe. */
+    data object NotFollowed : DecodedData
+
+    /** Il se décode au-delà de ce qui restait à la borne : le décodage s'est arrêté là. */
+    data object DecodesTooMuch : DecodedData
 }
 
 /** Ce qu'a donné la lecture d'un flux de références ([XrefStreamEntries.read]). */
