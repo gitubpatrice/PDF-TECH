@@ -13,6 +13,7 @@ import com.tom_roush.pdfbox.pdmodel.PDDocument
 import java.io.File
 import java.util.Collections
 import java.util.IdentityHashMap
+import com.pdftech.pdf_tech.engine.document.HiddenRevisions as Detection
 
 /**
  * Ce que le PdfRenderer d'Android 11 à 15 ne montre pas d'une révision (D-061, E4) : le nouvel état d'un objet qu'une
@@ -23,8 +24,8 @@ import java.util.IdentityHashMap
  * dans la visionneuse (phase 5).
  */
 internal object HiddenRevisions {
-    /** Le PdfRenderer de cet appareil a ce défaut : mesuré sur les API 30, 31, 33, 34 et 35, pas sur les 26, 29 et 36. */
-    val onThisDevice: Boolean = Build.VERSION.SDK_INT in FIRST_AFFECTED..LAST_AFFECTED
+    /** Le PdfRenderer de cet appareil a ce défaut ([Detection.AFFECTED_APIS], celles de la détection du moteur). */
+    val onThisDevice: Boolean = Build.VERSION.SDK_INT in Detection.AFFECTED_APIS
 
     /**
      * Les rangs, à partir de 0, des pages de [file] (ouvert avec [password]) dont une révision échappe à ce
@@ -74,7 +75,4 @@ internal object HiddenRevisions {
         }
         return stored
     }
-
-    private const val FIRST_AFFECTED = Build.VERSION_CODES.R
-    private const val LAST_AFFECTED = Build.VERSION_CODES.VANILLA_ICE_CREAM
 }

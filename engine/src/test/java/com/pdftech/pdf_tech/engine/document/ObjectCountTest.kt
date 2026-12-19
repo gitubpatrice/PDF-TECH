@@ -1,6 +1,9 @@
 package com.pdftech.pdf_tech.engine.document
 
 import com.google.common.truth.Truth.assertThat
+import com.pdftech.pdf_tech.engine.document.IncrementalPdf.Companion.FREE
+import com.pdftech.pdf_tech.engine.document.IncrementalPdf.Companion.row
+import com.pdftech.pdf_tech.engine.document.IncrementalPdf.Companion.used
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.io.ByteArrayOutputStream
@@ -20,7 +23,7 @@ class ObjectCountTest {
     /** Les entrées `n` d'une table, sauf à la position 0, que `COSParser` ignore ; les `f` ne comptent pas. */
     @Test
     fun `counts the entries in use of a classic table as COSParser reads them`() {
-        val pdf = Pdf().obj(1, CATALOG).obj(2, "<< >>")
+        val pdf = IncrementalPdf().obj(1, CATALOG).obj(2, "<< >>")
         val lines = "0 4\n$FREE${used(pdf.offsetOf(1))}${used(pdf.offsetOf(2))}${used(0)}9 1\n${used(pdf.offsetOf(2))}"
 
         assertThat(count(pdf.bytes(pdf.table(lines, "/Size 1 /Root 1 0 R"))).objects).isEqualTo(3L)
@@ -30,7 +33,7 @@ class ObjectCountTest {
     /** Un ajout incrémental : ses entrées s'ajoutent à celles de la section d'avant, l'objet redéfini compris. */
     @Test
     fun `adds the entries of every section of the chain`() {
-        val pdf = Pdf().obj(1, CATALOG).obj(2, "<< >>")
+        val pdf = IncrementalPdf().obj(1, CATALOG).obj(2, "<< >>")
         val first = pdf.table("0 3\n$FREE${used(pdf.offsetOf(1))}${used(pdf.offsetOf(2))}", "/Size 3 /Root 1 0 R")
         pdf.obj(2, "<< /Revu 1 >>").obj(3, "<< >>")
         val lines = "0 1\n${FREE}2 2\n${used(pdf.offsetOf(2))}${used(pdf.offsetOf(3))}"
@@ -70,7 +73,7 @@ class ObjectCountTest {
         ) + (0 until PNG_FILTERS).map { first -> predicted to { rows: ByteArray -> deflated(png(rows, first)) } }
 
         for ((filter, encode) in encodings) {
-            val pdf = Pdf().obj(1, CATALOG).stream(2, "/Type /ObjStm /N 40 /First 0", ByteArray(0))
+            val pdf = IncrementalPdf().obj(1, CATALOG).stream(2, "/Type /ObjStm /N 40 /First 0", ByteArray(0))
             val rows = row(0, 0, FREE_GENERATION) + row(1, pdf.offsetOf(1)) + row(1, pdf.offsetOf(2)) +
                 row(1, pdf.position) + row(2, 2, 0)
             pdf.stream(3, "/Type /XRef /Size 5 /W [1 2 1] /Root 1 0 R $filter", encode(rows))
@@ -85,7 +88,7 @@ class ObjectCountTest {
      */
     @Test
     fun `skips the zlib header unread, as PdfBox does`() {
-        val pdf = Pdf().obj(1, CATALOG).stream(2, "/Type /ObjStm /N 40 /First 0", ByteArray(0))
+        val pdf = IncrementalPdf().obj(1, CATALOG).stream(2, "/Type /ObjStm /N 40 /First 0", ByteArray(0))
         val rows = row(0, 0, FREE_GENERATION) + row(1, pdf.offsetOf(1)) + row(1, pdf.offsetOf(2)) +
             row(1, pdf.position) + row(2, 2, 0)
         val headerless = deflated(rows).also { it.fill(0, toIndex = ZLIB_HEADER) }
@@ -124,7 +127,7 @@ class ObjectCountTest {
 
     /** Le compte d'un flux de références de [filter] dont les lignes sont codées par le prédicteur PNG. */
     private fun predictedRowsCount(filter: String): Long {
-        val pdf = Pdf().obj(1, CATALOG).stream(2, "/Type /ObjStm /N 40 /First 0", ByteArray(0))
+        val pdf = IncrementalPdf().obj(1, CATALOG).stream(2, "/Type /ObjStm /N 40 /First 0", ByteArray(0))
         val rows = row(0, 0, FREE_GENERATION) + row(1, pdf.offsetOf(1)) + row(1, pdf.offsetOf(2)) +
             row(1, pdf.position) + row(2, 2, 0)
         pdf.stream(3, "/Type /XRef /Size 5 /W [1 2 1] /Root 1 0 R $filter", deflated(png(rows, first = 0)))
@@ -137,7 +140,7 @@ class ObjectCountTest {
      */
     @Test
     fun `counts the members of each object stream once, by its N`() {
-        val pdf = Pdf().obj(1, CATALOG)
+        val pdf = IncrementalPdf().obj(1, CATALOG)
             .stream(2, "/Type /ObjStm /N 7 /First 0", ByteArray(0))
             .stream(3, "/Type /ObjStm /N 11 /First 0", ByteArray(0))
             .stream(4, "/Type /ObjStm /N 13 /First 0", ByteArray(0))
@@ -155,7 +158,7 @@ class ObjectCountTest {
     @Test
     fun `reads N as PdfBox does, a direct integer cut to an int`() {
         val counts = listOf("7", "4294967303", "-4", "4294967295", "9 0 R", "7.0").associateWith { declared ->
-            val pdf = Pdf().obj(1, CATALOG)
+            val pdf = IncrementalPdf().obj(1, CATALOG)
                 .stream(2, "/Type /ObjStm /N $declared /First 0", ByteArray(0))
                 .stream(3, "/Type /ObjStm /N 10 /First 0", ByteArray(0))
             val rows = row(0, 0, FREE_GENERATION) + row(1, pdf.offsetOf(1)) + row(1, pdf.offsetOf(2)) +
@@ -176,7 +179,7 @@ class ObjectCountTest {
     fun `a position past the sign bit lies outside the file`() {
         fun wide(type: Int, field: Long, second: Int = 0) =
             byteArrayOf(type.toByte()) + ByteBuffer.allocate(Long.SIZE_BYTES).putLong(field).array() + second.toByte()
-        val pdf = Pdf().obj(1, CATALOG)
+        val pdf = IncrementalPdf().obj(1, CATALOG)
         val rows = wide(0, 0, FREE_GENERATION) + wide(1, pdf.offsetOf(1).toLong()) + wide(1, Long.MIN_VALUE + 9) +
             wide(2, 2) + wide(1, pdf.position.toLong())
         pdf.stream(4, "/Type /XRef /Size 5 /W [1 8 1] /Root 1 0 R", rows)
@@ -187,7 +190,7 @@ class ObjectCountTest {
     /** Le flux d'objets se lit là où la section la plus récente le place : son `/N` est celui de sa dernière version. */
     @Test
     fun `reads an object stream where the newest section puts it`() {
-        val pdf = Pdf().obj(1, CATALOG).stream(2, "/Type /ObjStm /N 4 /First 0", ByteArray(0))
+        val pdf = IncrementalPdf().obj(1, CATALOG).stream(2, "/Type /ObjStm /N 4 /First 0", ByteArray(0))
         val older = row(0, 0, FREE_GENERATION) + row(1, pdf.offsetOf(1)) + row(1, pdf.offsetOf(2)) +
             row(1, pdf.position) + row(2, 2, 0)
         pdf.stream(3, "/Type /XRef /Size 5 /W [1 2 1] /Root 1 0 R", older)
@@ -204,7 +207,7 @@ class ObjectCountTest {
      */
     @Test
     fun `reads the XRefStm of a section before the section it follows`() {
-        val pdf = Pdf().obj(1, CATALOG).stream(2, "/Type /ObjStm /N 4 /First 0", ByteArray(0))
+        val pdf = IncrementalPdf().obj(1, CATALOG).stream(2, "/Type /ObjStm /N 4 /First 0", ByteArray(0))
         val older = pdf.table("0 3\n$FREE${used(pdf.offsetOf(1))}${used(pdf.offsetOf(2))}", "/Size 3 /Root 1 0 R")
         pdf.stream(2, "/Type /ObjStm /N 9 /First 0", ByteArray(0))
         val compressed = row(1, pdf.offsetOf(2)) + row(2, 2, 0) + row(1, pdf.position)
@@ -220,8 +223,8 @@ class ObjectCountTest {
      */
     @Test
     fun `reads every zero-width row unless the data is empty`() {
-        val full = Pdf().obj(1, CATALOG).stream(2, "/Type /XRef /Size 3 /Index [0 50] /W [0 0 0] /Root 1 0 R", ByteArray(1))
-        val empty = Pdf().obj(1, CATALOG).stream(2, "/Type /XRef /Size 3 /Index [0 50] /W [0 0 0] /Root 1 0 R", ByteArray(0))
+        val full = IncrementalPdf().obj(1, CATALOG).stream(2, "/Type /XRef /Size 3 /Index [0 50] /W [0 0 0] /Root 1 0 R", ByteArray(1))
+        val empty = IncrementalPdf().obj(1, CATALOG).stream(2, "/Type /XRef /Size 3 /Index [0 50] /W [0 0 0] /Root 1 0 R", ByteArray(0))
 
         assertThat(count(full.bytes(full.offsetOf(2))).objects).isEqualTo(50L)
         assertThat(count(empty.bytes(empty.offsetOf(2))).objects).isEqualTo(3L)
@@ -235,7 +238,7 @@ class ObjectCountTest {
     fun `a cut Flate stream counts the rows decoded before the cut`() {
         val stored = deflated(List(ROWS) { row(1, 1) }.reduce { all, each -> all + each }, Deflater.NO_COMPRESSION)
         val cut = stored.copyOf(ZLIB_HEADER + STORED_HEADER + KEPT_ROWS * ROW_BYTES + 2)
-        val pdf = Pdf().obj(1, CATALOG).stream(2, "/Type /XRef /Size 2 /Index [0 $ROWS] /W [1 2 1] /Filter /FlateDecode", cut)
+        val pdf = IncrementalPdf().obj(1, CATALOG).stream(2, "/Type /XRef /Size 2 /Index [0 $ROWS] /W [1 2 1] /Filter /FlateDecode", cut)
 
         assertThat(count(pdf.bytes(pdf.offsetOf(2))).objects).isEqualTo(KEPT_ROWS.toLong())
     }
@@ -256,7 +259,7 @@ class ObjectCountTest {
         )
 
         for (filter in filters) {
-            val pdf = Pdf().obj(1, CATALOG)
+            val pdf = IncrementalPdf().obj(1, CATALOG)
             pdf.stream(2, "/Type /XRef /Size 3 /Index [0 50] /W [0 0 0] /Root 1 0 R $filter", deflated(ByteArray(1)))
 
             assertThat(count(pdf.bytes(pdf.offsetOf(2))).objects).isEqualTo(3L)
@@ -266,7 +269,7 @@ class ObjectCountTest {
     /** Le compte s'arrête dès qu'il dépasse son seuil : c'est un refus, de toute façon. */
     @Test
     fun `stops counting past its threshold`() {
-        val pdf = Pdf().obj(1, CATALOG)
+        val pdf = IncrementalPdf().obj(1, CATALOG)
         val lines = "0 10\n" + used(pdf.offsetOf(1)).repeat(10)
 
         assertThat(count(pdf.bytes(pdf.table(lines, "/Size 1")), enough = 4).objects).isEqualTo(5L)
@@ -275,7 +278,7 @@ class ObjectCountTest {
     /** Une longue table s'annule : un point d'annulation toutes les 4 096 entrées lues. */
     @Test
     fun `offers a checkpoint every 4096 entries`() {
-        val pdf = Pdf().obj(1, CATALOG)
+        val pdf = IncrementalPdf().obj(1, CATALOG)
         val lines = "0 10000\n" + used(pdf.offsetOf(1)).repeat(10_000)
         var checkpoints = 0
 
@@ -288,7 +291,7 @@ class ObjectCountTest {
     @Test
     fun `names the encryption of any section of the chain`() {
         fun twoSections(olderTrailer: String): ObjectCount {
-            val pdf = Pdf().obj(1, CATALOG)
+            val pdf = IncrementalPdf().obj(1, CATALOG)
             val first = pdf.table("0 2\n$FREE${used(pdf.offsetOf(1))}", "/Size 2 /Root 1 0 R $olderTrailer")
             pdf.obj(1, CATALOG)
             return count(pdf.bytes(pdf.table("1 1\n${used(pdf.offsetOf(1))}", "/Size 2 /Root 1 0 R /Prev $first")))
@@ -304,7 +307,7 @@ class ObjectCountTest {
      */
     @Test
     fun `a broken chain counts only the Size of its last section`() {
-        val pdf = Pdf().obj(1, CATALOG)
+        val pdf = IncrementalPdf().obj(1, CATALOG)
         val lines = "0 10\n" + used(pdf.offsetOf(1)).repeat(10)
         val count = count(pdf.bytes(pdf.table(lines, "/Size 7 /Root 1 0 R /Prev 3")))
 
@@ -318,13 +321,13 @@ class ObjectCountTest {
      */
     @Test
     fun `counts the entries of type 1, those that can be streams`() {
-        val classic = Pdf().obj(1, CATALOG).obj(2, "<< >>")
+        val classic = IncrementalPdf().obj(1, CATALOG).obj(2, "<< >>")
         val lines = "0 4\n$FREE${used(classic.offsetOf(1))}${used(classic.offsetOf(2))}${used(0)}9 1\n${used(classic.offsetOf(2))}"
-        val stream = Pdf().obj(1, CATALOG).stream(2, "/Type /ObjStm /N 1 /First 0", ByteArray(0))
+        val stream = IncrementalPdf().obj(1, CATALOG).stream(2, "/Type /ObjStm /N 1 /First 0", ByteArray(0))
         val rows = row(0, 0, FREE_GENERATION) + row(1, stream.offsetOf(1)) + row(1, stream.offsetOf(2)) +
             row(1, stream.position) + row(2, 2, 0)
         stream.stream(3, "/Type /XRef /Size 5 /W [1 2 1] /Root 1 0 R", rows)
-        val broken = Pdf().obj(1, CATALOG)
+        val broken = IncrementalPdf().obj(1, CATALOG)
 
         assertThat(count(classic.bytes(classic.table(lines, "/Size 10 /Root 1 0 R"))).filed).isEqualTo(3L)
         assertThat(count(stream.bytes(stream.offsetOf(3))).filed).isEqualTo(3L)
@@ -338,7 +341,7 @@ class ObjectCountTest {
     @Test
     fun `decodes a cross-reference stream no further than its bound`() {
         val entries = "/Type /XRef /Size 3 /Index [0 $FREE_ROWS] /W [1 0 0] /Root 1 0 R /Filter /FlateDecode"
-        val pdf = Pdf().obj(1, CATALOG).stream(2, entries, deflated(ByteArray(FREE_ROWS)))
+        val pdf = IncrementalPdf().obj(1, CATALOG).stream(2, entries, deflated(ByteArray(FREE_ROWS)))
         val bytes = pdf.bytes(pdf.offsetOf(2))
 
         val within = count(bytes, decodedBytes = FREE_ROWS.toLong())
@@ -358,7 +361,7 @@ class ObjectCountTest {
     @Test
     fun `bounds the decoding of the whole chain, not of each stream`() {
         val entries = "/Type /XRef /Size 3 /Index [0 $FREE_ROWS] /W [1 0 0] /Root 1 0 R /Filter /FlateDecode"
-        val pdf = Pdf().obj(1, CATALOG).stream(2, entries, deflated(ByteArray(FREE_ROWS)))
+        val pdf = IncrementalPdf().obj(1, CATALOG).stream(2, entries, deflated(ByteArray(FREE_ROWS)))
         pdf.stream(3, "$entries /Prev ${pdf.offsetOf(2)}", deflated(ByteArray(FREE_ROWS)))
         val bytes = pdf.bytes(pdf.offsetOf(3))
 
@@ -369,40 +372,8 @@ class ObjectCountTest {
     private fun count(bytes: ByteArray, enough: Long = Long.MAX_VALUE, decodedBytes: Long = Long.MAX_VALUE): ObjectCount =
         ObjectCount.of(ArrayBytes(bytes), enough, decodedBytes) {}
 
-    /** Un PDF écrit à la main, en Latin-1 : des objets, des tables, et la fin qui désigne l'une d'elles. */
-    private class Pdf {
-        private val text = StringBuilder("%PDF-1.7\n")
-        private val offsets = HashMap<Int, Int>()
-
-        /** La position de ce qui s'écrira ensuite. */
-        val position: Int get() = text.length
-
-        /** La position de la dernière version de l'objet [number]. */
-        fun offsetOf(number: Int): Int = offsets.getValue(number)
-
-        fun obj(number: Int, body: String) = apply {
-            offsets[number] = text.length
-            text.append("$number 0 obj\n$body\nendobj\n")
-        }
-
-        /** Le flux [number], de dictionnaire [entries] (sa longueur ajoutée) et de données [data]. */
-        fun stream(number: Int, entries: String, data: ByteArray) =
-            obj(number, "<< $entries /Length ${data.size} >>\nstream\n${String(data, Charsets.ISO_8859_1)}\nendstream")
-
-        /** Une table classique de [lines], puis son trailer, qui porte [trailer] : sa position. */
-        fun table(lines: String, trailer: String): Int {
-            val start = text.length
-            text.append("xref\n${lines}trailer\n<< $trailer >>\n")
-            return start
-        }
-
-        /** Le fichier, que termine `startxref` [start]. */
-        fun bytes(start: Int): ByteArray = "${text}startxref\n$start\n%%EOF\n".toByteArray(Charsets.ISO_8859_1)
-    }
-
     private companion object {
         const val CATALOG = "<< /Type /Catalog >>"
-        const val FREE = "0000000000 65535 f \n"
         const val FREE_GENERATION = 0xFF
         const val COLUMNS = 4
         const val PNG_FILTERS = 5
@@ -413,13 +384,6 @@ class ObjectCountTest {
         const val ZLIB_HEADER = 2
         const val STORED_HEADER = 5
         const val BYTE = 0xFF
-
-        /** Une entrée `n` de table classique, à la position [offset]. */
-        fun used(offset: Int) = "%010d 00000 n \n".format(offset)
-
-        /** Une ligne de flux de références, `/W [1 2 1]`. */
-        fun row(type: Int, field: Int, second: Int = 0) =
-            byteArrayOf(type.toByte(), (field shr 8).toByte(), field.toByte(), second.toByte())
 
         /**
          * [rows] codées par le prédicteur PNG (ISO 32000-1 §7.4.4.4), chaque ligne par un autre filtre, de 0 à 4 : la
