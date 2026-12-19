@@ -1,11 +1,14 @@
 package com.pdftech.pdf_tech.engine.service
 
+import android.os.CancellationSignal
 import android.os.SystemClock
 import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.Truth.assertWithMessage
 import com.pdftech.pdf_tech.engine.client.EngineConnection
 import com.pdftech.pdf_tech.engine.client.Frontier
+import com.pdftech.pdf_tech.engine.client.IEngineService
 import com.pdftech.pdf_tech.engine.client.InputOpener
+import com.pdftech.pdf_tech.engine.client.InputOpening
 import com.pdftech.pdf_tech.engine.client.InputSource
 import com.pdftech.pdf_tech.engine.client.JobEnd
 import com.pdftech.pdf_tech.engine.client.JobListener
@@ -13,6 +16,8 @@ import com.pdftech.pdf_tech.engine.client.JobRequest
 import com.pdftech.pdf_tech.engine.client.JobStage
 import com.pdftech.pdf_tech.engine.contract.Failure
 import com.pdftech.pdf_tech.engine.contract.InputFingerprint
+import com.pdftech.pdf_tech.engine.contract.InputProblem
+import com.pdftech.pdf_tech.engine.contract.InputRef
 import com.pdftech.pdf_tech.engine.contract.Outcome
 import com.pdftech.pdf_tech.engine.contract.RotatePages
 import com.pdftech.pdf_tech.engine.document.Corpus
@@ -38,7 +43,8 @@ import java.util.concurrent.atomic.AtomicLong
  *   ([OracleCase.sameOutput]).
  * - Annulé dès son admission, puis à la première progression reçue dans chaque phase, au plan comme à l'exécution,
  *   chacun finit en `Cancelled` moins d'une seconde après l'annulation, ou sur son issue s'il a fini avant elle ;
- *   annulé dès son admission, il finit en `Cancelled` sans rien écrire.
+ *   annulé dès son admission, son entrée retenue jusqu'à ce que `:pdf` ait reçu l'annulation, il finit en
+ *   `Cancelled` sans rien écrire.
  *   `:pdf` reste le même, l'entrée intacte, l'espace de travail sans `.part`, rien n'est écrit hors de lui, et `out/`
  *   est vide ou porte la sortie entière, renommée avant l'annulation, que le `run` suivant efface (§6).
  *
@@ -151,9 +157,11 @@ internal class PivoterFamiliesTest : FrontierHarness(EngineService::class.java) 
         try {
             val stage = when (fiche.stage) {
                 Stage.CHECK -> JobStage.Check
-                // Le plan d'abord, dans le même espace : `run` y relit la copie que le plan a jugée.
+                // Le plan d'abord, dans le même espace : `run` y relit la copie que le plan a jugée. Annulée dès son
+                // admission, la tâche doit au contraire demander son entrée ([rawJob]) : son plan se fait ailleurs.
                 Stage.RUN -> {
-                    val plan = plan(request, inputs, production, timeout)
+                    val planned = if (fiche.phase == null) fiche.case.request(newWorkspace()) else request
+                    val plan = plan(planned, inputs, production, timeout)
                     val accepted = checkNotNull((plan as? Outcome.Done)?.value) { "plan : $plan" }.acceptingAll()
                     JobStage.Run(accepted.seen, accepted.fingerprint, accepted.consented)
                 }
@@ -175,30 +183,82 @@ internal class PivoterFamiliesTest : FrontierHarness(EngineService::class.java) 
     }
 
     /**
-     * [request] à l'étape [stage], par le binder du service : annulée dès son admission si [threshold] est nul, sinon à
-     * la première progression qui le dépasse. Ce qu'elle a donné, et quand ; sans issue après [timeout], elle est
-     * laissée à [stopEngine].
+     * [request] à l'étape [stage], par le binder du service : annulée dès son admission si [threshold] est nul
+     * ([cancelAtAdmission]), sinon à la première progression qui le dépasse. Ce qu'elle a donné, et quand ; sans issue
+     * après [timeout], elle est laissée à [stopEngine].
      */
     private fun rawJob(request: RotatePages, stage: JobStage, inputs: InputOpener, threshold: Int?, timeout: Long): RawJob {
-        val id = ids.incrementAndGet()
+        val envelope = JobRequest(ids.incrementAndGet(), request, stage)
         val job = RawJob()
+        val held = if (threshold == null) HeldInput(inputs, timeout) else null
         EngineConnection(context, service).use { link ->
             val engine = checkNotNull(runBlocking { link.ready() }) { ":pdf n'a pas démarré" }
             job.pid = pidOf(PDF)
             val listener = JobListener(
-                onProgress = { done, _ -> if (threshold != null && done > threshold && job.cancelling(done)) link.cancel(id) },
+                onProgress = { done, _ ->
+                    if (threshold != null && done > threshold && job.cancelling(done)) link.cancel(envelope.id)
+                },
                 onFinished = job::ended,
             )
             // Comme `EngineJobs` : `:pdf` arrêté finit la tâche aussitôt.
             val stopped = link.whenStopped { listener.end(JobEnd.Failed(Failure.EngineStopped)) }
-            InputSource(request.inputs, inputs).use { source ->
-                engine.start(JobRequest(id, request, stage), source, listener)
-                if (threshold == null && job.cancelling(null)) link.cancel(id)
+            InputSource(request.inputs, held ?: inputs).use { source ->
+                engine.start(envelope, source, listener)
+                held?.let { cancelAtAdmission(link, engine, envelope, job, it) }
                 job.await(timeout)
             }
             stopped.dispose()
         }
         return job
+    }
+
+    /**
+     * Annule la tâche [envelope], admise, pendant qu'elle attend son entrée [held], et ne la lui donne qu'une fois
+     * l'annulation reçue par `:pdf` (D-061, correctif d'E1). `cancel` ne répond pas, mais le Binder livre un à un, dans
+     * leur ordre, les appels `oneway` faits au service : un témoin, qui attend la voie derrière la tâche retenue, annulé
+     * après elle, finit en `Cancelled` quand l'annulation de la tâche a été reçue. Chaque attente cède aussi à la fin de
+     * la tâche ; l'entrée est rendue sur tout chemin.
+     */
+    private fun cancelAtAdmission(
+        link: EngineConnection,
+        engine: IEngineService,
+        envelope: JobRequest,
+        job: RawJob,
+        held: HeldInput,
+    ) {
+        try {
+            if (!waitUntil(held.timeoutMillis) { held.asked || job.end != null } || !held.asked) return
+            val witness = RawJob()
+            val witnessed = JobRequest(ids.incrementAndGet(), envelope.request, JobStage.Check)
+            InputSource(envelope.request.inputs, REFUSES_ALL).use { refused ->
+                engine.start(witnessed, refused, JobListener(onProgress = { _, _ -> }, onFinished = witness::ended))
+                if (job.cancelling(null)) link.cancel(envelope.id)
+                link.cancel(witnessed.id)
+                waitUntil(held.timeoutMillis) { witness.end != null || job.end != null }
+            }
+        } finally {
+            held.release()
+        }
+    }
+
+    /**
+     * L'entrée d'une tâche annulée dès son admission : la tâche la demande à [opener] après son premier point
+     * d'annulation, avant toute copie, puis l'attend jusqu'à [release], au plus [timeoutMillis].
+     */
+    private class HeldInput(private val opener: InputOpener, val timeoutMillis: Long) : InputOpener {
+        private val released = CountDownLatch(1)
+
+        @Volatile
+        var asked = false
+            private set
+
+        override fun open(input: InputRef, cancellation: CancellationSignal): InputOpening {
+            asked = true
+            released.await(timeoutMillis, TimeUnit.MILLISECONDS)
+            return opener.open(input, cancellation)
+        }
+
+        fun release() = released.countDown()
     }
 
     /** Une demande faite de bout en bout, et sa sortie, s'il en reste une. */
@@ -287,8 +347,8 @@ internal class PivoterFamiliesTest : FrontierHarness(EngineService::class.java) 
         /**
          * [job], laissant [output] : `Cancelled` sous la seconde, ou, finie avant l'annulation, l'issue de [reference] ;
          * aucune sortie après un plan, et après une exécution aucune ou toute celle de [reference]. Annulée dès son
-         * admission, la tâche ne fait rien : `start` est synchrone, l'annulation le suit, et elle arrive avant même la
-         * copie de l'entrée. Un point d'annulation muet la laisserait écrire, puis renommer, toute sa sortie.
+         * admission, la tâche ne fait rien : `:pdf` a reçu l'annulation avant qu'elle ait son entrée ([rawJob]). Un
+         * point d'annulation muet la laisserait copier celle-ci, puis écrire et renommer toute sa sortie.
          */
         fun judge(job: RawJob, output: ByteArray?, reference: Through, fingerprint: InputFingerprint) {
             end = job.end
@@ -352,5 +412,8 @@ internal class PivoterFamiliesTest : FrontierHarness(EngineService::class.java) 
 
         /** De l'annulation à l'issue, au plus (R-08). */
         const val LATENCY_MILLIS = 1_000L
+
+        /** La source du témoin d'une annulation dès l'admission : il ne tourne jamais, et n'aurait rien à lire. */
+        val REFUSES_ALL = InputOpener { _, _ -> InputOpening.Unavailable(InputProblem.ACCESS_LOST) }
     }
 }
