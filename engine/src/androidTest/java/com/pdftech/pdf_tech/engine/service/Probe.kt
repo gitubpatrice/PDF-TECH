@@ -561,10 +561,10 @@ private fun descend(): Int = descend() + 1
  * suit une déliaison. PdfBox n'y garde rien en mémoire : chaque document ouvert déborde dans le `scratch/` de sa
  * demande, ce que les tests regardent, sans un document de plus de 32 Mio.
  *
- * Ses sessions rendent par [raster], [ProbeRaster] ici, et une ouverture y attend une place au plus
- * [PLACE_WAIT_MILLIS] : assez pour qu'une session fermée pendant un rendu lent la rende, assez peu pour qu'un test voie
- * vite un refus. Un tube y est copié jusqu'à [SESSION_INPUT_BYTES] : un document court du corpus passe, un long est
- * refusé.
+ * Ses sessions rendent par [raster], [ProbeRaster] ici, et s'analysent par [ProbeAnalysis] ; une ouverture y attend une
+ * place au plus [PLACE_WAIT_MILLIS] : assez pour qu'une session fermée pendant un rendu lent la rende, assez peu pour
+ * qu'un test voie vite un refus. Un tube y est copié jusqu'à [SESSION_INPUT_BYTES] : un document court du corpus passe,
+ * un long est refusé.
  */
 open class ProbeService(private val graceMillis: Long = GRACE_MILLIS) : Service() {
     /** L'ouvreur des documents des sessions. */
@@ -577,7 +577,7 @@ open class ProbeService(private val graceMillis: Long = GRACE_MILLIS) : Service(
         EngineBinder(
             ProbeTools(root),
             Workspaces(root, space, mainMemoryBytes = 0),
-            SessionRules(raster, SESSION_LIMITS, Tools.ofThisProcess().analysisLimits, PLACE_WAIT_MILLIS),
+            SessionRules(raster, SESSION_LIMITS, Tools.ofThisProcess().analysisLimits, PLACE_WAIT_MILLIS, ProbeAnalysis),
             graceMillis,
         )
     }

@@ -1,0 +1,46 @@
+package com.pdftech.pdf_tech.engine.service
+
+import com.pdftech.pdf_tech.engine.contract.Password
+import com.pdftech.pdf_tech.engine.document.DocumentOpener
+import com.pdftech.pdf_tech.engine.document.Opening
+import com.pdftech.pdf_tech.engine.document.PdfMemory
+import java.io.File
+import java.nio.channels.FileChannel
+import java.util.concurrent.TimeUnit
+
+/**
+ * L'ouverture de PdfBox des analyses de `:probe` (D-062, B.4, point 6) : sur un mot de passe convenu, une analyse qui ne
+ * finit pas d'elle-même, comme PdfBox sur un document qui le fait boucler ; sinon l'ouverture unique.
+ * - [LOOPS] : elle lit son point d'annulation toutes les [STEP_MILLIS], une minute au plus ;
+ * - [DEAF] : elle dort une minute sans le lire, comme une boucle sans point d'annulation.
+ *
+ * Entrée dans sa boucle, elle le dit par [BLOCKED], un fichier de sa mémoire de travail, dans l'espace de la session :
+ * le test sait alors l'analyse en cours. PdfRenderer ignore le mot de passe d'une session ; seule l'analyse le lit.
+ */
+internal object ProbeAnalysis : PdfBoxOpener {
+    val LOOPS = Password("analyse-qui-boucle")
+    val DEAF = Password("analyse-sourde")
+    const val BLOCKED = "analyse-bloquee"
+
+    private const val BLOCKED_MILLIS = 60_000L
+    private const val STEP_MILLIS = 10L
+
+    override fun open(channel: FileChannel, password: Password?, memory: PdfMemory, checkpoint: () -> Unit): Opening =
+        when (password?.text) {
+            LOOPS.text -> channel.use { blocked(memory, checkpoint) }
+            DEAF.text -> channel.use { blocked(memory) {} }
+            else -> DocumentOpener.open(channel, password, memory, checkpoint)
+        }
+
+    /** Dit l'analyse bloquée, puis fait [step] toutes les [STEP_MILLIS], une minute au plus ; n'ouvre jamais rien. */
+    private fun blocked(memory: PdfMemory, step: () -> Unit): Nothing {
+        memory.scratchDir.mkdirs()
+        File(memory.scratchDir, BLOCKED).createNewFile()
+        val until = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(BLOCKED_MILLIS)
+        while (System.nanoTime() < until) {
+            step()
+            Thread.sleep(STEP_MILLIS)
+        }
+        error("analyse bloquée plus d'une minute")
+    }
+}

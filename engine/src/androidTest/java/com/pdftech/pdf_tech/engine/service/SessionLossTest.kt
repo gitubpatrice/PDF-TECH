@@ -7,8 +7,8 @@ import android.os.Process
 import android.os.SystemClock
 import com.google.common.truth.Truth.assertThat
 import com.pdftech.pdf_tech.engine.client.EngineProcess
-import com.pdftech.pdf_tech.engine.client.RenderCalls
 import com.pdftech.pdf_tech.engine.client.RenderMark
+import com.pdftech.pdf_tech.engine.client.SessionCalls
 import com.pdftech.pdf_tech.engine.client.StopCause
 import com.pdftech.pdf_tech.engine.contract.Failure
 import com.pdftech.pdf_tech.engine.contract.InputRef
@@ -219,7 +219,7 @@ internal class SessionLossTest : SessionHarness() {
             val link = process.link()
             checkNotNull(runBlocking { link.ready() })
             val probePid = checkNotNull(pidOf(PROBE))
-            val calls = RenderCalls(Dispatchers.IO, scope, DEADLINE_MILLIS)
+            val calls = SessionCalls(Dispatchers.IO, scope, DEADLINE_MILLIS, GRACE_MILLIS)
 
             assertThrows(IllegalStateException::class.java) {
                 runBlocking { calls.call<Unit>(link, {}) { error("appel qui lève") } }

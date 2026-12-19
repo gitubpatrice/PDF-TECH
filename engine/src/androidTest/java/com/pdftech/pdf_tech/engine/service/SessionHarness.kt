@@ -16,9 +16,9 @@ import com.pdftech.pdf_tech.engine.client.ISession
 import com.pdftech.pdf_tech.engine.client.ISessionListener
 import com.pdftech.pdf_tech.engine.client.InputOpener
 import com.pdftech.pdf_tech.engine.client.InputSource
-import com.pdftech.pdf_tech.engine.client.RenderCalls
 import com.pdftech.pdf_tech.engine.client.RenderMark
 import com.pdftech.pdf_tech.engine.client.RenderReply
+import com.pdftech.pdf_tech.engine.client.SessionCalls
 import com.pdftech.pdf_tech.engine.client.SessionListener
 import com.pdftech.pdf_tech.engine.client.SessionOpening
 import com.pdftech.pdf_tech.engine.client.SessionRequest
@@ -84,17 +84,18 @@ internal abstract class SessionHarness(
         openOutcome(opener(file), workspace)
 
     /**
-     * L'ouverture de ce que donne [source] dans [workspace], par [client], avec l'analyse si [analysis] la demande ; une
-     * session ouverte sera fermée à la fin du test. Seuls les tests de l'analyse la demandent : les rendus et les places
-     * des autres n'en dépendent pas.
+     * L'ouverture de ce que donne [source] dans [workspace], par [client], avec l'analyse si [analysis] la demande, et
+     * [password] ; une session ouverte sera fermée à la fin du test. Seuls les tests de l'analyse la demandent : les
+     * rendus et les places des autres n'en dépendent pas.
      */
     protected fun openOutcome(
         source: InputOpener,
         workspace: WorkspaceRef = newWorkspace(),
         client: EngineSessions = sessions,
         analysis: Boolean = false,
+        password: Password? = null,
     ): Outcome<Session> = runBlocking {
-        withTimeout(TIMEOUT_MILLIS) { client.open(InputRef(0), null, workspace, analysis, source) }
+        withTimeout(TIMEOUT_MILLIS) { client.open(InputRef(0), password, workspace, analysis, source) }
     }.also { if (it is Outcome.Done) opened += it.value }
 
     protected fun open(
@@ -102,7 +103,8 @@ internal abstract class SessionHarness(
         workspace: WorkspaceRef = newWorkspace(),
         client: EngineSessions = sessions,
         analysis: Boolean = false,
-    ): Session = (openOutcome(opener(file), workspace, client, analysis) as Outcome.Done).value
+        password: Password? = null,
+    ): Session = (openOutcome(opener(file), workspace, client, analysis, password) as Outcome.Done).value
 
     protected fun render(session: Session, page: Int, frame: PageFrame): Rendering =
         runBlocking { withTimeout(TIMEOUT_MILLIS) { session.render(page, frame) } }
@@ -204,7 +206,7 @@ internal abstract class SessionHarness(
         link,
         listener,
         RenderMark(directoryOf(newWorkspace())),
-        RenderCalls(Dispatchers.IO, scope, Frontier.RENDER_MILLIS),
+        SessionCalls(Dispatchers.IO, scope, Frontier.RENDER_MILLIS, GRACE_MILLIS),
         use,
     )
 

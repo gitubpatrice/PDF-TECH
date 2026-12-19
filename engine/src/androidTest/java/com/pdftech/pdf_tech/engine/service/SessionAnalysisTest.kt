@@ -18,6 +18,7 @@ import com.pdftech.pdf_tech.engine.contract.PageSize
 import com.pdftech.pdf_tech.engine.contract.Password
 import com.pdftech.pdf_tech.engine.contract.RenderOnlyReason
 import com.pdftech.pdf_tech.engine.contract.Session
+import com.pdftech.pdf_tech.engine.contract.SessionLoss
 import com.pdftech.pdf_tech.engine.contract.SessionState
 import com.pdftech.pdf_tech.engine.document.Corpus
 import com.pdftech.pdf_tech.engine.document.HandWrittenPdf
@@ -52,6 +53,9 @@ import java.util.concurrent.atomic.AtomicInteger
  * Sa place (point 3) : une session analysée à la fois par processus, d'un processus à l'autre ; et, dans ce processus,
  * avec un tenant de test dans sa place analysée, l'attente derrière une session qui se ferme, le refus immédiat
  * derrière une qui reste, l'attente qui cesse à la fermeture.
+ *
+ * Son chien de garde (point 6), par une analyse que `:probe` bloque ([ProbeAnalysis]) : un rendu servi pendant ce
+ * temps ; fermée, la session libérée si l'analyse lit son point d'annulation, `:probe` arrêté sinon.
  */
 internal class SessionAnalysisTest : SessionHarness() {
     // Les sessions servies ici par [openedHere], fermées et libérées après chaque test, même échoué : la place analysée
@@ -290,6 +294,52 @@ internal class SessionAnalysisTest : SessionHarness() {
             assertThat(recorder.calls).containsExactly(OPENED, RELEASED).inOrder()
             assertThat(waited).isLessThan(AT_ONCE_MILLIS)
         }
+    }
+
+    /**
+     * Une analyse en cours ne prend pas le verrou de rendu (point 1) : pendant qu'elle boucle sur son point d'annulation,
+     * la session reste `Analysing`, et ses pages se rendent.
+     */
+    @Test
+    fun aPageRendersWhileTheAnalysisRuns() {
+        val session = openWhileAnalysing(ProbeAnalysis.LOOPS)
+
+        assertRendersAsPdfRenderer(session)
+        assertThat(session.state.value).isEqualTo(SessionState.Analysing)
+    }
+
+    /** Fermée pendant que son analyse boucle sur son point d'annulation, la session est libérée, sans chien de garde. */
+    @Test
+    fun aSessionClosedDuringItsAnalysisIsReleased() {
+        val session = openWhileAnalysing(ProbeAnalysis.LOOPS)
+
+        session.close()
+
+        assertThat(ended(session)).isEqualTo(SessionState.Ended(null))
+    }
+
+    /**
+     * Fermée pendant que son analyse dort sans lire son point d'annulation, la session garderait ses places sans fin : le
+     * chien de garde arrête `:probe` (point 6), la session finit `EngineStopped`, et une suivante est analysée par un
+     * `:probe` neuf.
+     */
+    @Test
+    fun aSessionWhoseAnalysisIgnoresItsCloseGetsTheEngineStopped() {
+        val session = openWhileAnalysing(ProbeAnalysis.DEAF)
+
+        session.close()
+
+        assertThat(ended(session)).isEqualTo(SessionState.Ended(SessionLoss.EngineStopped))
+        assertThat(analysed(open(analysis = true))).isEqualTo(SessionState.Analysed)
+    }
+
+    /** Une session analysée par `:probe` avec [password], une fois son analyse entrée dans sa boucle ([ProbeAnalysis]). */
+    private fun openWhileAnalysing(password: Password): Session {
+        val workspace = newWorkspace()
+        val session = open(workspace = workspace, analysis = true, password = password)
+        val blocked = { directoryOf(workspace).walk().any { it.name == ProbeAnalysis.BLOCKED } }
+        assertThat(waitUntil(TIMEOUT_MILLIS, blocked)).isTrue()
+        return session
     }
 
     /** L'issue de l'analyse de [session], qui doit venir. */

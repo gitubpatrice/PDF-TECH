@@ -82,7 +82,8 @@ Suites :
     l'analyse, sous ses plafonds, ses refus, ses rangs reliés à un arbre régulier, le document de PdfBox tenu jusqu'à
     la libération s'il est analysé, et ses fins avant terme (`AnalysisEndTest`) ; la place analysée, une à la fois par
     processus, attendue derrière une session qui se ferme, refusée sur-le-champ derrière une qui reste, rendue par son
-    seul tenant (`AnalysedPlaceTest`).
+    seul tenant (`AnalysedPlaceTest`) ; le chien de garde d'une session fermée, par une analyse que la sonde bloque : un
+    rendu servi pendant l'analyse, la session libérée si l'analyse lit son point d'annulation, `:probe` arrêté sinon.
 
 Un test des mesures (`PartEMeasuresTest`, `RelaunchMeasuresTest`) se joue dans l'APK des mesures, non debuggable
 (`-Ppdftech.mesures=true`), avec `-e mesures 1`. Une méthode nommée qui se saute (un corpus absent de l'émulateur) ne
@@ -2876,27 +2877,27 @@ SESSIONS = [Sabotage(*entry) for entry in [
      "                outcome is Outcome.Done -> use.close()",
      "SessionLossTest#aJobThatComesAndGoesLeavesTheSessionItsEngine"),
     # B.3.2 : l'échéance d'un rendu, tenue par le client, qui arrête `:pdf` ; les marques disent à qui l'imputer.
-    ("échéance jamais posée", "client/RenderCalls.kt",
+    ("échéance jamais posée", "client/SessionCalls.kt",
      "if (inFlight.compareAndSet(true, false)) link.stop(StopCause.RenderDeadline)",
      "inFlight.set(false)",
      "SessionLossTest#aRenderThatDoesNotReturnIsStoppedAtItsDeadline"),
     ("échéance des sessions faussée", "client/EngineSessions.kt",
-     "RenderCalls(io, scope, renderMillis)",
-     "RenderCalls(io, scope, renderMillis * 4)",
+     "SessionCalls(io, scope, renderMillis, graceMillis)",
+     "SessionCalls(io, scope, renderMillis * 4, graceMillis)",
      "SessionLossTest#aRenderThatDoesNotReturnIsStoppedAtItsDeadline"),
-    ("échéance arrivée trop tôt", "client/RenderCalls.kt",
-     "delay(deadlineMillis)",
-     "delay(deadlineMillis / 4)",
+    ("échéance arrivée trop tôt", "client/SessionCalls.kt",
+     "delay(renderMillis)",
+     "delay(renderMillis / 4)",
      "SessionLossTest#aRenderThatDoesNotReturnIsStoppedAtItsDeadline"),
-    ("échéance d'une autre cause", "client/RenderCalls.kt",
+    ("échéance d'une autre cause", "client/SessionCalls.kt",
      "link.stop(StopCause.RenderDeadline)",
      "link.stop(StopCause.Watchdog)",
      "SessionLossTest#aRenderThatDoesNotReturnIsStoppedAtItsDeadline"),
-    ("échéance jamais levée", "client/RenderCalls.kt",
+    ("échéance jamais levée", "client/SessionCalls.kt",
      "                inFlight.set(false)" + NL + "                deadline.cancel()" + NL,
      "",
      "SessionLossTest#aRenderThatReturnsInTimeLeavesTheEngine"),
-    ("échéance levée au retour seulement", "client/RenderCalls.kt",
+    ("échéance levée au retour seulement", "client/SessionCalls.kt",
      "            try {" + NL + "                call()" + NL + "            } finally {" + NL,
      "            call().also {" + NL,
      "SessionLossTest#aCallThatThrowsLiftsItsDeadline"),
@@ -2905,7 +2906,7 @@ SESSIONS = [Sabotage(*entry) for entry in [
      "        engineWatch?.dispose()" + NL + "        use.close()" + NL + "        current.value = ended" + NL,
      "        current.value = ended" + NL + "        engineWatch?.dispose()" + NL + "        use.close()" + NL,
      "SessionTest#aSessionLeavesTheEngineBeforeItsEndIsSeen"),
-    ("échéance liée à l'appelant", "client/RenderCalls.kt",
+    ("échéance liée à l'appelant", "client/SessionCalls.kt",
      "val deadline = scope.launch {",
      "val deadline = launch {",
      "SessionLossTest#aDeadlineOutlivesItsCancelledCaller"),
@@ -3088,6 +3089,28 @@ SESSIONS = [Sabotage(*entry) for entry in [
      "    override val leaving: Boolean get() = !open()",
      "    override val leaving: Boolean get() = true",
      "SessionAnalysisTest#aPlaceHeldByASessionThatLeavesIsAwaited"),
+    # B.4, point 6 : le chien de garde d'une session fermée, par une analyse que `:probe` bloque.
+    ("analyse sous le verrou de rendu", "service/ServedSession.kt",
+     "if (told && !cancelled.get()) analysis.run(opening.file, opening.workspace, opening.pages) else close()",
+     "if (told && !cancelled.get()) EngineRuntime.renderLock.withLock { "
+     + "analysis.run(opening.file, opening.workspace, opening.pages) } else close()",
+     "SessionAnalysisTest#aPageRendersWhileTheAnalysisRuns"),
+    ("point d'annulation de l'analyse muet", "service/SessionAnalysis.kt",
+     "        if (!open()) throw JobCancelledException()" + NL,
+     "",
+     "SessionAnalysisTest#aSessionClosedDuringItsAnalysisIsReleased"),
+    ("analyse qui ouvre PdfBox sans l'ouvreur des règles", "service/SessionAnalysis.kt",
+     "opened(rules.pdfBox.open(channel,",
+     "opened(DocumentOpener.open(channel,",
+     "SessionAnalysisTest#aSessionClosedDuringItsAnalysisIsReleased"),
+    ("fermeture sans chien de garde", "client/ClientSession.kt",
+     "        calls.closed(link) { current.first { it is SessionState.Ended } }" + NL,
+     "",
+     "SessionAnalysisTest#aSessionWhoseAnalysisIgnoresItsCloseGetsTheEngineStopped"),
+    ("libération attendue la grâce seule", "client/SessionCalls.kt",
+     "    private val releaseMillis = graceMillis + renderMillis",
+     "    private val releaseMillis = graceMillis",
+     "aSessionClosedDuringASlowRenderWaitsForItThenGivesItsPlace"),
 ]]
 
 SUITES = {

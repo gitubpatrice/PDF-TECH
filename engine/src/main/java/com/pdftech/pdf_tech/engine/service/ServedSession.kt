@@ -20,6 +20,7 @@ import com.pdftech.pdf_tech.engine.contract.Failure
 import com.pdftech.pdf_tech.engine.contract.PageFrame
 import com.pdftech.pdf_tech.engine.contract.PageSize
 import com.pdftech.pdf_tech.engine.contract.Refusal
+import com.pdftech.pdf_tech.engine.document.DocumentOpener
 import com.pdftech.pdf_tech.engine.document.ToolLimits
 import com.pdftech.pdf_tech.engine.job.JobCancelledException
 import com.pdftech.pdf_tech.engine.raster.RasterDocument
@@ -36,14 +37,15 @@ import kotlin.concurrent.withLock
 /**
  * Les règles des sessions de la visionneuse, que le service reçoit (D-062, B) : l'ouvreur de leurs documents ; les
  * plafonds d'une entrée que PdfRenderer ne sait pas lire telle quelle, et que la session copie (B5.1), dont seule la
- * taille compte ici ; les plafonds de son analyse (B.4, point 4) ; l'attente d'une place quand deux sessions sont
- * ouvertes (B3).
+ * taille compte ici ; les plafonds de son analyse (B.4, point 4) ; l'attente d'une place tenue par une session qui se
+ * ferme (B3 ; B.4, points 3 et 6) ; l'ouverture de PdfBox de son analyse ([PdfBoxOpener]).
  */
 internal class SessionRules(
     val raster: RasterOpener,
     val inputLimits: ToolLimits,
     val analysisLimits: ToolLimits,
-    val placeWaitMillis: Long = Frontier.RENDER_MILLIS,
+    val placeWaitMillis: Long = Frontier.RELEASE_MILLIS,
+    val pdfBox: PdfBoxOpener = PdfBoxOpener(DocumentOpener::open),
 )
 
 /** Ce que le service donne à chacune de ses sessions : les espaces de travail de l'appli, et ses règles. */

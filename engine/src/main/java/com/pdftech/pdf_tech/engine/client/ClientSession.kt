@@ -10,6 +10,7 @@ import com.pdftech.pdf_tech.engine.contract.SessionState
 import kotlinx.coroutines.DisposableHandle
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -21,15 +22,16 @@ import java.util.concurrent.atomic.AtomicBoolean
  *
  * Son état est celui que tient l'écouteur ([SessionListener.state]) : l'issue de l'analyse y est déjà si elle est
  * arrivée avant elle (B.4, point 9). Sa fin vient de `:pdf` : l'accusé de sa libération qui suit [close]
- * ([SessionListener.released]), ou sa mort ([link]) ; la première compte. Une mort que personne n'a demandée, ou une
- * échéance passée, pendant que PdfRenderer rendait l'une de ses pages, lui est imputée ([mark]).
+ * ([SessionListener.released]), attendu à temps (B.4, point 6), ou sa mort ([link]) ; la première compte.
+ * Une mort que personne n'a demandée, ou une échéance passée, pendant que PdfRenderer rendait l'une de ses pages, lui
+ * est imputée ([mark]).
  */
 internal class ClientSession(
     opened: SessionOpening.Opened,
     private val link: EngineConnection,
     listener: SessionListener,
     private val mark: RenderMark,
-    private val calls: RenderCalls,
+    private val calls: SessionCalls,
     private val use: AutoCloseable,
 ) : Session {
     private val remote = opened.remote
@@ -61,8 +63,11 @@ internal class ClientSession(
         }
     }
 
+    /** Ferme la session ; sa fin doit venir dans [Frontier.RELEASE_MILLIS], sinon `:pdf` est arrêté (B.4, point 6). */
     override fun close() {
-        if (moveTo(SessionState.Closing) { it.isOpen }) remote.closeQuietly()
+        if (!moveTo(SessionState.Closing) { it.isOpen }) return
+        remote.closeQuietly()
+        calls.closed(link) { current.first { it is SessionState.Ended } }
     }
 
     /** Le rendu par `:pdf`, un appel Binder qui attend l'image. */

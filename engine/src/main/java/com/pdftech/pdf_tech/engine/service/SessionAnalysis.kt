@@ -6,6 +6,7 @@ import com.pdftech.pdf_tech.engine.client.JobEnd
 import com.pdftech.pdf_tech.engine.client.SessionRequest
 import com.pdftech.pdf_tech.engine.client.wire
 import com.pdftech.pdf_tech.engine.contract.Failure
+import com.pdftech.pdf_tech.engine.contract.Password
 import com.pdftech.pdf_tech.engine.contract.RenderOnlyReason
 import com.pdftech.pdf_tech.engine.document.Admission
 import com.pdftech.pdf_tech.engine.document.ChannelBytes
@@ -16,9 +17,11 @@ import com.pdftech.pdf_tech.engine.document.DocumentOpener
 import com.pdftech.pdf_tech.engine.document.InputReadException
 import com.pdftech.pdf_tech.engine.document.OpenedDocument
 import com.pdftech.pdf_tech.engine.document.Opening
+import com.pdftech.pdf_tech.engine.document.PdfMemory
 import com.pdftech.pdf_tech.engine.document.TooLargeException
 import com.pdftech.pdf_tech.engine.job.JobCancelledException
 import com.pdftech.pdf_tech.engine.write.Workspace
+import java.nio.channels.FileChannel
 
 /**
  * L'analyse d'une session (D-062, B.4), sur le fil de la session, une fois `opened` envoyé : la première page se montre
@@ -109,7 +112,7 @@ internal class SessionAnalysis(
             if (admission !is Admission.Admitted) return AnalysisEnd.RenderOnly(RenderOnlyReason.TOO_LARGE)
             val memory = workspace.memory(admission.working)
             given = true
-            return opened(DocumentOpener.open(channel, request.password, memory, slot::check), rasterPages)
+            return opened(rules.pdfBox.open(channel, request.password, memory, slot::check), rasterPages)
         } finally {
             if (!given) channel.close()
         }
@@ -150,6 +153,15 @@ internal class SessionAnalysis(
         /** Le point de la fermeture du document : rien à annuler. */
         val NOTHING_TO_CANCEL: () -> Unit = {}
     }
+}
+
+/**
+ * L'ouverture de PdfBox d'une analyse de session, que les règles choisissent ([SessionRules.pdfBox]) : l'ouverture
+ * unique ([DocumentOpener.open]) en production, une sonde qui bloque l'analyse dans les tests (D-062, B.4, point 6).
+ * Comme elle, elle prend [channel], et le ferme sur un refus.
+ */
+internal fun interface PdfBoxOpener {
+    fun open(channel: FileChannel, password: Password?, memory: PdfMemory, checkpoint: () -> Unit): Opening
 }
 
 /** Ce que l'analyse d'une session dit au client, ou fait à sa place (D-062, B.4). */
