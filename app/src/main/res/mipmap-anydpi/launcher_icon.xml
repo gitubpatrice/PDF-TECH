@@ -1,12 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- L'icône adaptative de la 1.13.7, à l'identique (fond, dessin, marge de 15 %) : l'icône ne change pas à la
-     bascule. Ses images viennent du tag v1.13.7 (android/app/src/main/res/drawable-*). Avec un minSdk 26, elle sert
-     toujours : les PNG de repli de la 1.13.7 (mipmap-*/launcher_icon.png) ne sont pas repris. -->
+<!-- L'icône de la 2.0 (2026-12-19, Patrice) : la feuille blanche au mot « PDF » et au pli rouges, sur le damier
+     Files Tech, comme les autres applis. Avec un minSdk 26, l'icône adaptative sert toujours : pas de PNG de repli.
+     - Le calque avant porte déjà le dessin à sa taille dans le canevas de 108 dp : aucune marge (<inset>) autour,
+       elle le rapetisserait (le piège de Notes Tech).
+     - L'icône à thème d'Android 13+ ne lit que l'alpha : elle prend le dessin évidé (ic_launcher_monochrome), le
+       calque avant ayant ses lettres et son pli remplis de rouge.
+     Images tirées de Files-Tech-icones/pdf-tech (outils/generer_icones.py : ft_foreground, ft_monochrome,
+     ft_background). -->
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
-  <background android:drawable="@color/ic_launcher_background"/>
-  <foreground>
-      <inset
-          android:drawable="@drawable/ic_launcher_foreground"
-          android:inset="15%" />
-  </foreground>
+    <background android:drawable="@drawable/ic_launcher_background" />
+    <foreground android:drawable="@drawable/ic_launcher_foreground" />
+    <monochrome android:drawable="@drawable/ic_launcher_monochrome" />
 </adaptive-icon>
