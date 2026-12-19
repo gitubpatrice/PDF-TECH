@@ -13,6 +13,10 @@ oneway interface ISessionListener {
     void opened(ISession session, int pages, in PageSize firstPage);
     // L'ouverture a fini sans session : refusée, en échec ou annulée. Le dernier appel.
     void notOpened(in JobResult result);
+    // L'analyse a fini, le document lu (D-062, B.4). Elle, ou `renderOnly`, une fois, entre `opened` et `released`.
+    void analysed();
+    // La session n'est ouverte que pour le rendu : `reason` est le rang d'un `RenderOnlyReason` (`SessionWire.kt`).
+    void renderOnly(int reason);
     // La session fermée, `:pdf` a rendu ce qu'elle tenait : son espace de travail est à l'appli. Le dernier appel.
     void released();
 }

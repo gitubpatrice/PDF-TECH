@@ -7,10 +7,21 @@ import android.graphics.Matrix
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
 import com.google.common.truth.Truth.assertThat
+import com.pdftech.pdf_tech.engine.client.ClientSession
+import com.pdftech.pdf_tech.engine.client.EngineConnection
 import com.pdftech.pdf_tech.engine.client.EngineProcess
 import com.pdftech.pdf_tech.engine.client.EngineSessions
 import com.pdftech.pdf_tech.engine.client.Frontier
+import com.pdftech.pdf_tech.engine.client.ISession
+import com.pdftech.pdf_tech.engine.client.ISessionListener
 import com.pdftech.pdf_tech.engine.client.InputOpener
+import com.pdftech.pdf_tech.engine.client.InputSource
+import com.pdftech.pdf_tech.engine.client.RenderCalls
+import com.pdftech.pdf_tech.engine.client.RenderMark
+import com.pdftech.pdf_tech.engine.client.RenderReply
+import com.pdftech.pdf_tech.engine.client.SessionListener
+import com.pdftech.pdf_tech.engine.client.SessionOpening
+import com.pdftech.pdf_tech.engine.client.SessionRequest
 import com.pdftech.pdf_tech.engine.contract.InputRef
 import com.pdftech.pdf_tech.engine.contract.Outcome
 import com.pdftech.pdf_tech.engine.contract.PageFit
@@ -21,6 +32,10 @@ import com.pdftech.pdf_tech.engine.contract.Rendering
 import com.pdftech.pdf_tech.engine.contract.Session
 import com.pdftech.pdf_tech.engine.contract.SessionState
 import com.pdftech.pdf_tech.engine.contract.WorkspaceRef
+import com.pdftech.pdf_tech.engine.document.Limits
+import com.pdftech.pdf_tech.engine.raster.PdfRendererOpener
+import com.pdftech.pdf_tech.engine.write.DiskSpace
+import com.pdftech.pdf_tech.engine.write.Workspaces
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -37,9 +52,9 @@ import java.util.concurrent.CopyOnWriteArrayList
  * Les places des sessions valent pour `:probe` entier : ce qu'un test ouvre, [closeAll] le ferme et en attend la fin,
  * pour que le suivant les trouve libres.
  *
- * Trois classes s'en servent : [SessionTest] (l'ouverture, le rendu, les refus, la fermeture), [SessionLossTest] (les
- * morts de `:probe`, et ce que chaque session en perd), et [RenderMeasuresTest], sur le vrai service ([serviceClass]),
- * dans `:pdf`.
+ * Quatre classes s'en servent : [SessionTest] (l'ouverture, le rendu, les refus, la fermeture), [SessionAnalysisTest]
+ * (l'analyse, B.4), [SessionLossTest] (les morts de `:probe`, et ce que chaque session en perd), et
+ * [RenderMeasuresTest], sur le vrai service ([serviceClass]), dans `:pdf`.
  */
 internal abstract class SessionHarness(
     serviceClass: Class<out Service> = ProbeService::class.java,
@@ -66,22 +81,25 @@ internal abstract class SessionHarness(
         openOutcome(opener(file), workspace)
 
     /**
-     * L'ouverture de ce que donne [source] dans [workspace], par [client] ; une session ouverte sera fermée à la fin du
-     * test.
+     * L'ouverture de ce que donne [source] dans [workspace], par [client], avec l'analyse si [analysis] la demande ; une
+     * session ouverte sera fermée à la fin du test. Seuls les tests de l'analyse la demandent : les rendus et les places
+     * des autres n'en dépendent pas.
      */
     protected fun openOutcome(
         source: InputOpener,
         workspace: WorkspaceRef = newWorkspace(),
         client: EngineSessions = sessions,
+        analysis: Boolean = false,
     ): Outcome<Session> = runBlocking {
-        withTimeout(TIMEOUT_MILLIS) { client.open(InputRef(0), null, workspace, source) }
+        withTimeout(TIMEOUT_MILLIS) { client.open(InputRef(0), null, workspace, analysis, source) }
     }.also { if (it is Outcome.Done) opened += it.value }
 
     protected fun open(
         file: File = document,
         workspace: WorkspaceRef = newWorkspace(),
         client: EngineSessions = sessions,
-    ): Session = (openOutcome(opener(file), workspace, client) as Outcome.Done).value
+        analysis: Boolean = false,
+    ): Session = (openOutcome(opener(file), workspace, client, analysis) as Outcome.Done).value
 
     protected fun render(session: Session, page: Int, frame: PageFrame): Rendering =
         runBlocking { withTimeout(TIMEOUT_MILLIS) { session.render(page, frame) } }
@@ -127,7 +145,63 @@ internal abstract class SessionHarness(
         postTranslate(plan.dx, plan.dy)
     }
 
+    /** Une demande d'ouverture par le binder du service, sans le client des sessions, dans un espace neuf. */
+    protected fun rawRequest(id: Long = RAW_SESSION_ID, input: InputRef = InputRef(0), analysis: Boolean = false) =
+        SessionRequest(id, input, null, newWorkspace(), analysis)
+
+    /**
+     * Une session de [document] ouverte dans ce processus, hors du service, selon [request], que [listener] écoute
+     * comme l'appli : ses appels lui arrivent sur le fil de la session, sans le Binder.
+     */
+    protected fun servedInThisProcess(listener: ISessionListener, request: SessionRequest = rawRequest()) = ServedSession(
+        request,
+        InputSource(listOf(InputRef(0)), readsDocument),
+        listener,
+        SessionSupport(
+            Workspaces(WorkspaceRef.rootIn(context), DiskSpace.of(context)),
+            SessionRules(PdfRendererOpener, Limits.ROTATE, placeWaitMillis = 0),
+        ),
+        forget = {},
+        stopAfterGrace = {},
+    ).also { check(it.start()) { "session non démarrée" } }
+
+    /** [test] sur un lien du service de la sonde, délié à la fin. */
+    protected fun withLink(test: (EngineConnection) -> Unit) {
+        val link = EngineConnection(context, service)
+        try {
+            test(link)
+        } finally {
+            link.close()
+        }
+    }
+
+    /**
+     * Une session de l'appli servie par un binder qui ne rend rien (une réponse vide), qu'écoute [listener] ; [use] est
+     * l'usage de `:pdf` qu'elle rend à sa fin.
+     */
+    protected fun clientSession(link: EngineConnection, listener: SessionListener, use: AutoCloseable) = ClientSession(
+        SessionOpening.Opened(EMPTY, 1, PageSize(1f, 1f)),
+        link,
+        listener,
+        RenderMark(directoryOf(newWorkspace())),
+        RenderCalls(Dispatchers.IO, scope, Frontier.RENDER_MILLIS),
+        use,
+    )
+
     protected companion object {
+        /** L'identifiant d'une session ouverte par le binder seul ; [EngineProcess] tire les siens au hasard. */
+        const val RAW_SESSION_ID = 1L
+
+        /**
+         * Le binder d'une session dont chaque rendu donne une réponse vide (l'image qui n'a pas pu s'écrire dans la
+         * réponse), et qui se ferme sans rien faire.
+         */
+        val EMPTY = object : ISession.Stub() {
+            override fun render(page: Int, frame: PageFrame): RenderReply? = null
+
+            override fun close() = Unit
+        }
+
         const val COLUMN = 300
         val FRAME = PageFrame(COLUMN, maxPixels = COLUMN * COLUMN * PageFit.MAX_ASPECT.toLong())
 

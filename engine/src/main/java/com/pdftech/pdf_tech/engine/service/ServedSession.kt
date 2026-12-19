@@ -75,6 +75,7 @@ internal class ServedSession(
     private val rendering = AtomicBoolean(false)
     private val thread: ExecutorService = Executors.newSingleThreadExecutor { Thread(it, "pdf-session") }
     private val binder = SessionBinder(this)
+    private val analysis = SessionAnalysis(request.analysis, listener) { state.get() == State.OPEN }
     private val clientDeath = IBinder.DeathRecipient {
         cancel()
         close()
@@ -154,9 +155,9 @@ internal class ServedSession(
     }
 
     /**
-     * L'ouverture (B5), sur le fil de la session. Prête et pas annulée, la session est `OPEN`, et le client l'apprend
-     * (`opened`) ; annulée pendant qu'elle le lui disait (la mort du client, un abandon), elle se ferme aussitôt. Sinon
-     * elle se libère, et le client apprend pourquoi (`notOpened`).
+     * L'ouverture (B5), sur le fil de la session. Prête et pas annulée, la session est `OPEN`, le client l'apprend
+     * (`opened`), et l'analyse suit ; annulée pendant qu'elle le lui disait (la mort du client, un abandon), elle se
+     * ferme aussitôt. Sinon elle se libère, et le client apprend pourquoi (`notOpened`).
      */
     private fun open() {
         val opening = endingIn(::NotOpened) { opening() }
@@ -164,7 +165,7 @@ internal class ServedSession(
         // qu'il a abandonnée en fermant la session.
         forget(this)
         if (opening is Ready && !cancelled.get() && state.compareAndSet(State.OPENING, State.OPEN)) {
-            if (!sent { listener.opened(binder, opening.pages, opening.firstPage) } || cancelled.get()) close()
+            if (!sent { listener.opened(binder, opening.pages, opening.firstPage) } || cancelled.get()) close() else analysis.run()
         } else {
             val notOpened = opening as? NotOpened ?: NotOpened(JobEnd.Cancelled)
             val end = notOpened.end

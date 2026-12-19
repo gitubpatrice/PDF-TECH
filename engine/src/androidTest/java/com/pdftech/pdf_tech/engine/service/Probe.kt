@@ -672,7 +672,7 @@ class OrphanService : Service() {
 
     /** La session ne se ferme pas : elle dure jusqu'à ce qu'on tue ce processus. */
     private suspend fun holdASession(process: EngineProcess, workspace: WorkspaceRef, inputs: InputOpener) {
-        val opened = EngineSessions(this, process, Dispatchers.IO, scope).open(InputRef(0), null, workspace, inputs)
+        val opened = EngineSessions(this, process, Dispatchers.IO, scope).open(InputRef(0), null, workspace, analysis = false, inputs)
         if (opened is Outcome.Done) startedMarker(this).createNewFile()
     }
 

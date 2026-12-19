@@ -33,6 +33,10 @@ internal class EngineSessions(
      * (B4) : la session, ou ce qui l'a refusée (deux sessions déjà ouvertes, un document illisible…), ou ce qui l'a
      * empêchée (`:pdf` arrêté, l'entrée indisponible…). [inputs] ouvre l'entrée quand `:pdf` la demande.
      *
+     * [analysis] demande l'analyse du document (B.4, point 2) : la visionneuse la veut, un écran de vignettes ou un
+     * compte de pages non, et ne prend pas la place analysée. Sans elle, la session est aussitôt
+     * [com.pdftech.pdf_tech.engine.contract.SessionState.RenderOnly].
+     *
      * Une coroutine annulée pendant l'ouverture l'annule ; une session qui s'ouvre quand même se ferme aussitôt.
      * L'espace de travail revient à l'appli, qui l'efface, après un refus ou un échec, ou à la fin de la session
      * ([com.pdftech.pdf_tech.engine.contract.SessionState.Ended]).
@@ -41,6 +45,7 @@ internal class EngineSessions(
         input: InputRef,
         password: Password?,
         workspace: WorkspaceRef,
+        analysis: Boolean,
         inputs: InputOpener,
     ): Outcome<Session> {
         val use = process.acquire()
@@ -55,7 +60,8 @@ internal class EngineSessions(
         try {
             // Assigné dans le bloc : une coroutine annulée au retour de l'appel sait qu'il est parti.
             withContext(io) {
-                started = link.submit { it.openSession(SessionRequest(id, input, password, workspace), source, listener) }
+                val request = SessionRequest(id, input, password, workspace, analysis)
+                started = link.submit { it.openSession(request, source, listener) }
             }
             if (!started) listener.engineStopped { false }
             outcome = when (val opening = listener.opening.await()) {

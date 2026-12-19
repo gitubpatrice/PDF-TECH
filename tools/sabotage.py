@@ -76,7 +76,9 @@ Suites :
     fois, sous le verrou du processus ; la fermeture en barrière, qui attend le rendu en cours et rend la place à
     l'ouverture qui l'attendait ; la mort du client, l'abandon d'une ouverture et `:pdf` arrêté ; le rendu de la page
     comme PdfRenderer la dessine, sur fond blanc, une région à sa place ; le point d'annulation redirigeable d'un
-    document de session (`CheckpointSlotTest`).
+    document de session (`CheckpointSlotTest`) ; l'issue de l'analyse, dite une fois entre l'ouverture et la
+    libération, jamais à une session fermée, premier état de la session de l'appli même arrivée avant elle, qui ne
+    recouvre ni la fermeture ni la fin, et son rang sur le fil (`SessionAnalysisTest`, `SessionWireTest`).
 
 Un test des mesures (`PartEMeasuresTest`, `RelaunchMeasuresTest`) se joue dans l'APK des mesures, non debuggable
 (`-Ppdftech.mesures=true`), avec `-e mesures 1`. Une méthode nommée qui se saute (un corpus absent de l'émulateur) ne
@@ -204,6 +206,8 @@ TESTS = {
     "SessionLossTest": ("service.SessionLossTest", INSTRUMENTED),
     "RenderMarkTest": ("client.RenderMarkTest", JVM),
     "SessionSlotsTest": ("service.SessionSlotsTest", JVM),
+    "SessionAnalysisTest": ("service.SessionAnalysisTest", INSTRUMENTED),
+    "SessionWireTest": ("client.SessionWireTest", JVM),
 }
 
 
@@ -2935,6 +2939,41 @@ SESSIONS = [Sabotage(*entry) for entry in [
      "        if (current != null) error(\"une opération pendant une autre\")" + NL,
      "",
      "CheckpointSlotTest#an operation during another is refused, and the first keeps its checkpoint"),
+    # B.4, points 2 et 9 : le contrat de l'analyse (« Conception du contrat de l'analyse »).
+    ("issue jamais dite", "service/SessionAnalysis.kt",
+     "        if (!asked) renderOnly(RenderOnlyReason.NOT_ASKED)",
+     "        if (asked) renderOnly(RenderOnlyReason.NOT_ASKED)",
+     "SessionAnalysisTest#aSessionOpenedWithoutAnalysisIsRenderOnlyAndRenders"),
+    ("issue dite deux fois", "service/SessionAnalysis.kt",
+     "        if (!asked) renderOnly(RenderOnlyReason.NOT_ASKED)",
+     "        if (!asked) repeat(2) { renderOnly(RenderOnlyReason.NOT_ASKED) }",
+     "SessionAnalysisTest#theOutcomeComesOnceBetweenOpenedAndReleased"),
+    ("issue dite avant l'ouverture", "service/ServedSession.kt",
+     "            if (!sent { listener.opened(binder, opening.pages, opening.firstPage) } || cancelled.get()) close()"
+     " else analysis.run()",
+     "            analysis.run()" + NL
+     + "            if (!sent { listener.opened(binder, opening.pages, opening.firstPage) } || cancelled.get()) close()",
+     "SessionAnalysisTest#theOutcomeComesOnceBetweenOpenedAndReleased"),
+    ("issue dite à une session fermée", "service/SessionAnalysis.kt",
+     "        if (open()) sent { listener.renderOnly(reason.wire) }",
+     "        sent { listener.renderOnly(reason.wire) }",
+     "SessionAnalysisTest#aSessionClosedBeforeItsAnalysisSaysNoOutcome"),
+    ("session de l'appli qui tient son propre état", "client/ClientSession.kt",
+     "    private val current = listener.state",
+     "    private val current = kotlinx.coroutines.flow.MutableStateFlow<SessionState>(SessionState.Analysing)",
+     "SessionAnalysisTest#anOutcomeArrivedBeforeTheSessionIsItsFirstState"),
+    ("issue qui recouvre l'état", "client/SessionListener.kt",
+     "        state.compareAndSet(SessionState.Analysing, outcome)",
+     "        state.value = outcome",
+     "SessionAnalysisTest#anOutcomeCoversNeitherClosingNorTheEndNorAnotherOutcome"),
+    ("rang inconnu lu comme une autre raison", "client/SessionWire.kt",
+     "getOrElse(wire) { RenderOnlyReason.INTERNAL }",
+     "getOrElse(wire) { RenderOnlyReason.NOT_ASKED }",
+     "SessionWireTest#an unknown rank is read as an error of the engine"),
+    ("rang décalé sur le fil", "client/SessionWire.kt",
+     "internal val RenderOnlyReason.wire: Int get() = ordinal",
+     "internal val RenderOnlyReason.wire: Int get() = ordinal + 1",
+     "SessionWireTest#each reason comes back from the wire as it left"),
 ]]
 
 SUITES = {

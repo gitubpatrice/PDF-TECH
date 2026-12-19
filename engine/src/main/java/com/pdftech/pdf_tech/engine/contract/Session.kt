@@ -34,10 +34,22 @@ public interface Session : AutoCloseable {
     override fun close()
 }
 
-/** Où en est une [Session]. */
+/**
+ * Où en est une [Session] : `Analysing`, puis [Analysed] ou [RenderOnly], une fois ; puis [Closing] et [Ended]. L'issue
+ * de l'analyse ne recouvre jamais la fermeture ni la fin.
+ */
 public sealed interface SessionState {
     /** Ouverte : les pages se rendent ; l'analyse du document n'est pas finie (B1). */
     public data object Analysing : SessionState
+
+    /**
+     * Ouverte et analysée : les pages se rendent, et le moteur tient le document lu, ses pages reliées à celles que l'on
+     * voit (B1, B5.5).
+     */
+    public data object Analysed : SessionState
+
+    /** Ouverte pour le rendu seul : les pages se rendent, et c'est tout, pour [reason] (B1, D-062 B.4). */
+    public data class RenderOnly(val reason: RenderOnlyReason) : SessionState
 
     /** Fermée par l'appli ; `:pdf` n'a pas fini de rendre ce qu'elle tenait (B8). */
     public data object Closing : SessionState
@@ -47,6 +59,27 @@ public sealed interface SessionState {
      * travail est à l'appli, qui l'efface (B4).
      */
     public data class Ended(val loss: SessionLoss?) : SessionState
+}
+
+/** Pourquoi une session n'est ouverte que pour le rendu (D-062, B.4). Aucune ne la ferme : ses pages se rendent. */
+public enum class RenderOnlyReason {
+    /** L'analyse n'a pas été demandée : un écran de vignettes, un compte de pages. */
+    NOT_ASKED,
+
+    /** Une autre session ouverte tient la seule place analysée du moteur (C1). */
+    PLACE_TAKEN,
+
+    /** Le document dépasse les plafonds de la visionneuse (C1). */
+    TOO_LARGE,
+
+    /** Le moteur ne le lit pas (mot de passe, fichier abîmé), alors que PdfRenderer le montre (B1). */
+    UNREADABLE,
+
+    /** L'arbre de ses pages est irrégulier : les pages montrées ne se relient pas à celles du moteur (B5.5). */
+    RANKS,
+
+    /** Une erreur du moteur, jamais un refus du document. */
+    INTERNAL,
 }
 
 /**

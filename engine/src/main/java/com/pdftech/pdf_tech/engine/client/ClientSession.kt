@@ -8,7 +8,6 @@ import com.pdftech.pdf_tech.engine.contract.Session
 import com.pdftech.pdf_tech.engine.contract.SessionLoss
 import com.pdftech.pdf_tech.engine.contract.SessionState
 import kotlinx.coroutines.DisposableHandle
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -20,9 +19,10 @@ import java.util.concurrent.atomic.AtomicBoolean
  * Une [Session] côté appli (D-062, B) : le binder de la session dans `:pdf`, son état, et ses rendus, l'un après
  * l'autre et sous leur échéance ([calls], B7). Elle est un usager de `:pdf` ([use]) jusqu'à sa fin.
  *
- * Sa fin vient de `:pdf` : l'accusé de sa libération qui suit [close] ([SessionListener.released]), ou sa mort ([link]) ;
- * la première compte. Une mort que personne n'a demandée, ou une échéance passée, pendant que PdfRenderer rendait l'une
- * de ses pages, lui est imputée ([mark]).
+ * Son état est celui que tient l'écouteur ([SessionListener.state]) : l'issue de l'analyse y est déjà si elle est
+ * arrivée avant elle (B.4, point 9). Sa fin vient de `:pdf` : l'accusé de sa libération qui suit [close]
+ * ([SessionListener.released]), ou sa mort ([link]) ; la première compte. Une mort que personne n'a demandée, ou une
+ * échéance passée, pendant que PdfRenderer rendait l'une de ses pages, lui est imputée ([mark]).
  */
 internal class ClientSession(
     opened: SessionOpening.Opened,
@@ -33,7 +33,7 @@ internal class ClientSession(
     private val use: AutoCloseable,
 ) : Session {
     private val remote = opened.remote
-    private val current = MutableStateFlow<SessionState>(SessionState.Analysing)
+    private val current = listener.state
     private val renders = Mutex()
     private val ending = AtomicBoolean(false)
 

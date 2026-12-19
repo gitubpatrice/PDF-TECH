@@ -117,7 +117,7 @@ internal class SessionLossTest : SessionHarness() {
     @Test
     fun aDeathOutsidePdfRendererIsImputedToNoOne() {
         val held = List(2) { open() }
-        val waiting = scope.async { sessions.open(InputRef(0), null, newWorkspace(), readsDocument) }
+        val waiting = scope.async { sessions.open(InputRef(0), null, newWorkspace(), analysis = false, readsDocument) }
         Thread.sleep(IN_FLIGHT_MILLIS)
 
         Process.killProcess(checkNotNull(pidOf(PROBE)))
@@ -148,7 +148,9 @@ internal class SessionLossTest : SessionHarness() {
     fun aStopAskedDuringAnOpeningIsNotImputedToTheDocument() {
         val slowProcess = probeProcess(SlowOpeningProbeService::class.java)
         val workspace = newWorkspace()
-        val opening = scope.async { sessionsOf(slowProcess).open(InputRef(0), null, workspace, readsDocument) }
+        val opening = scope.async {
+            sessionsOf(slowProcess).open(InputRef(0), null, workspace, analysis = false, readsDocument)
+        }
         assertMarked(markIn(workspace), RenderMark.OPENING)
 
         slowProcess.acquire().use { slowProcess.link().stop(StopCause.Watchdog) }
@@ -258,7 +260,9 @@ internal class SessionLossTest : SessionHarness() {
         val stuckProcess = probeProcess(StuckOpeningProbeService::class.java)
         val waiting = open(Corpus.file(ONE_PAGE), client = sessionsOf(stuckProcess, DEADLINE_MILLIS))
         val workspace = newWorkspace()
-        val opening = scope.async { sessionsOf(stuckProcess).open(InputRef(0), null, workspace, opener(pages)) }
+        val opening = scope.async {
+            sessionsOf(stuckProcess).open(InputRef(0), null, workspace, analysis = false, opener(pages))
+        }
         assertMarked(markIn(workspace), RenderMark.OPENING)
 
         assertEndsAtTheDeadline { assertThat(render(waiting, 0, FRAME)).isEqualTo(Rendering.Ended) }

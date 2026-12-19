@@ -6,6 +6,7 @@ import android.os.Parcelable
 import com.pdftech.pdf_tech.engine.contract.InputRef
 import com.pdftech.pdf_tech.engine.contract.PageSize
 import com.pdftech.pdf_tech.engine.contract.Password
+import com.pdftech.pdf_tech.engine.contract.RenderOnlyReason
 import com.pdftech.pdf_tech.engine.contract.WorkspaceRef
 import kotlinx.parcelize.Parceler
 import kotlinx.parcelize.Parcelize
@@ -14,8 +15,8 @@ import kotlinx.parcelize.Parcelize
 
 /**
  * La demande d'ouverture d'une session : l'entrée, que `:pdf` demande à la source comme pour une tâche, son mot de
- * passe, et l'espace de travail que l'appli a créé pour elle (B4). [id] vient du client : l'ouverture s'annule par
- * `IEngineService.cancel(id)`, comme une tâche.
+ * passe, l'espace de travail que l'appli a créé pour elle (B4), et si l'analyse est voulue ([analysis], B.4 point 2).
+ * [id] vient du client : l'ouverture s'annule par `IEngineService.cancel(id)`, comme une tâche.
  */
 @Parcelize
 internal class SessionRequest(
@@ -23,7 +24,17 @@ internal class SessionRequest(
     val input: InputRef,
     val password: Password?,
     val workspace: WorkspaceRef,
+    val analysis: Boolean,
 ) : Parcelable
+
+/**
+ * [RenderOnlyReason] sur le fil (`ISessionListener.renderOnly`) : son rang. `:pdf` et l'appli sont le même APK ; un
+ * rang inconnu se lit [RenderOnlyReason.INTERNAL], sans lever sur un fil du Binder.
+ */
+internal val RenderOnlyReason.wire: Int get() = ordinal
+
+internal fun renderOnlyReasonOf(wire: Int): RenderOnlyReason =
+    RenderOnlyReason.entries.getOrElse(wire) { RenderOnlyReason.INTERNAL }
 
 /** L'enveloppe de la réponse d'un rendu : la souche AIDL lit son `CREATOR` (voir [JobRequest]). */
 @Parcelize

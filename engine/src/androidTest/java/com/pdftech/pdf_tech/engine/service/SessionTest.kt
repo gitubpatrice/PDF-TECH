@@ -12,8 +12,6 @@ import android.system.Os
 import com.google.common.truth.Truth.assertThat
 import com.pdftech.pdf_tech.engine.client.ClientSession
 import com.pdftech.pdf_tech.engine.client.EngineConnection
-import com.pdftech.pdf_tech.engine.client.EngineProcess
-import com.pdftech.pdf_tech.engine.client.Frontier
 import com.pdftech.pdf_tech.engine.client.IEngineService
 import com.pdftech.pdf_tech.engine.client.ISession
 import com.pdftech.pdf_tech.engine.client.ISessionListener
@@ -22,13 +20,8 @@ import com.pdftech.pdf_tech.engine.client.InputOpening
 import com.pdftech.pdf_tech.engine.client.InputSource
 import com.pdftech.pdf_tech.engine.client.JobEnd
 import com.pdftech.pdf_tech.engine.client.JobResult
-import com.pdftech.pdf_tech.engine.client.RenderCalls
-import com.pdftech.pdf_tech.engine.client.RenderMark
-import com.pdftech.pdf_tech.engine.client.RenderReply
 import com.pdftech.pdf_tech.engine.client.RenderResult
 import com.pdftech.pdf_tech.engine.client.SessionListener
-import com.pdftech.pdf_tech.engine.client.SessionOpening
-import com.pdftech.pdf_tech.engine.client.SessionRequest
 import com.pdftech.pdf_tech.engine.client.StopCause
 import com.pdftech.pdf_tech.engine.contract.Failure
 import com.pdftech.pdf_tech.engine.contract.InputProblem
@@ -42,13 +35,8 @@ import com.pdftech.pdf_tech.engine.contract.Refusal
 import com.pdftech.pdf_tech.engine.contract.Rendering
 import com.pdftech.pdf_tech.engine.contract.SessionLoss
 import com.pdftech.pdf_tech.engine.contract.SessionState
-import com.pdftech.pdf_tech.engine.contract.WorkspaceRef
 import com.pdftech.pdf_tech.engine.document.Corpus
-import com.pdftech.pdf_tech.engine.document.Limits
-import com.pdftech.pdf_tech.engine.raster.PdfRendererOpener
-import com.pdftech.pdf_tech.engine.write.DiskSpace
 import com.pdftech.pdf_tech.engine.write.Workspace
-import com.pdftech.pdf_tech.engine.write.Workspaces
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.cos.COSInteger
 import com.tom_roush.pdfbox.cos.COSName
@@ -231,29 +219,6 @@ internal class SessionTest : SessionHarness() {
         assertThat(seenAtRelease).containsExactly(SessionState.Analysing)
     }
 
-    /** [test] sur un lien du service de la sonde, délié à la fin. */
-    private fun withLink(test: (EngineConnection) -> Unit) {
-        val link = EngineConnection(context, service)
-        try {
-            test(link)
-        } finally {
-            link.close()
-        }
-    }
-
-    /**
-     * Une session de l'appli servie par un binder qui ne rend rien (une réponse vide) ; [use] est l'usage de `:pdf`
-     * qu'elle rend à sa fin.
-     */
-    private fun clientSession(link: EngineConnection, listener: SessionListener, use: AutoCloseable) = ClientSession(
-        SessionOpening.Opened(EMPTY, 1, PageSize(1f, 1f)),
-        link,
-        listener,
-        RenderMark(directoryOf(newWorkspace())),
-        RenderCalls(Dispatchers.IO, scope, Frontier.RENDER_MILLIS),
-        use,
-    )
-
     /**
      * Un seul rendu en vol par session (B7) : un second, pendant le premier, est refusé sans attendre, et le premier
      * finit entier. Le client des sessions les fait l'un après l'autre : le binder seul peut en lancer deux.
@@ -292,7 +257,7 @@ internal class SessionTest : SessionHarness() {
         spoilable(service) { engine, source, probePid ->
             val refused = HeldListener()
 
-            engine.openSession(SessionRequest(RAW_SESSION_ID, NOT_A_PDF_INPUT, null, newWorkspace()), source, refused)
+            engine.openSession(rawRequest(input = NOT_A_PDF_INPUT), source, refused)
 
             val result = awaited(refused.notOpened)
             assertThat(result.end).isEqualTo(JobEnd.Refused(listOf(Refusal.Unreadable)))
@@ -313,13 +278,13 @@ internal class SessionTest : SessionHarness() {
             val open = HeldListener()
             val refused = HeldListener()
             val late = HeldListener()
-            engine.openSession(SessionRequest(RAW_SESSION_ID, InputRef(0), null, newWorkspace()), source, open)
+            engine.openSession(rawRequest(), source, open)
             val remote = awaited(open.opened)
-            engine.openSession(SessionRequest(RAW_SESSION_ID + 1, NOT_A_PDF_INPUT, null, newWorkspace()), source, refused)
+            engine.openSession(rawRequest(RAW_SESSION_ID + 1, NOT_A_PDF_INPUT), source, refused)
             assertThat(awaited(refused.notOpened).spoilsRenderer).isTrue()
 
             assertThat(remote.render(0, FRAME).result).isEqualTo(RenderResult.Ended)
-            engine.openSession(SessionRequest(RAW_SESSION_ID + 2, InputRef(0), null, newWorkspace()), source, late)
+            engine.openSession(rawRequest(RAW_SESSION_ID + 2), source, late)
             assertThat(awaited(late.notOpened).end).isEqualTo(JobEnd.Failed(Failure.EngineStopped))
             remote.close()
             awaited(open.released)
@@ -371,14 +336,14 @@ internal class SessionTest : SessionHarness() {
             val a = HeldListener()
             val b = HeldListener()
             val c = HeldListener()
-            engine.openSession(SessionRequest(RAW_SESSION_ID, InputRef(0), null, newWorkspace()), source, a)
+            engine.openSession(rawRequest(), source, a)
             val remote = awaited(a.opened)
             val slow = scope.async(Dispatchers.IO) { remote.render(0, SLOW).result }
             Thread.sleep(IN_FLIGHT_MILLIS)
-            engine.openSession(SessionRequest(RAW_SESSION_ID + 1, NOT_A_PDF_INPUT, null, newWorkspace()), source, b)
+            engine.openSession(rawRequest(RAW_SESSION_ID + 1, NOT_A_PDF_INPUT), source, b)
             Thread.sleep(IN_FLIGHT_MILLIS)
             remote.close()
-            engine.openSession(SessionRequest(RAW_SESSION_ID + 2, InputRef(0), null, newWorkspace()), source, c)
+            engine.openSession(rawRequest(RAW_SESSION_ID + 2), source, c)
             assertThat(b.notOpened.isCompleted).isFalse()
 
             assertThat(awaited(b.notOpened).spoilsRenderer).isTrue()
@@ -434,7 +399,7 @@ internal class SessionTest : SessionHarness() {
             Os.write(write.fileDescriptor, document.readBytes(), 0, PIPE_START_BYTES)
             val unfinished = InputOpener { _, _ -> InputOpening.Opened(read) }
             val workspace = newWorkspace()
-            val opening = scope.launch { sessions.open(InputRef(0), null, workspace, unfinished) }
+            val opening = scope.launch { sessions.open(InputRef(0), null, workspace, analysis = false, unfinished) }
             Thread.sleep(OPENED_MILLIS)
             val probePid = checkNotNull(pidOf(PROBE))
 
@@ -479,7 +444,7 @@ internal class SessionTest : SessionHarness() {
         }
         try {
             val opening = scope.launch(executor.asCoroutineDispatcher()) {
-                sessions.open(InputRef(0), null, newWorkspace(), holding)
+                sessions.open(InputRef(0), null, newWorkspace(), analysis = false, holding)
             }
             Thread.sleep(OPENED_MILLIS)
             val probePid = checkNotNull(pidOf(PROBE))
@@ -505,7 +470,7 @@ internal class SessionTest : SessionHarness() {
         val first = open()
         open()
         val probePid = checkNotNull(pidOf(PROBE))
-        val waiting = scope.launch { sessions.open(InputRef(0), null, newWorkspace(), readsDocument) }
+        val waiting = scope.launch { sessions.open(InputRef(0), null, newWorkspace(), analysis = false, readsDocument) }
         Thread.sleep(IN_FLIGHT_MILLIS)
 
         runBlocking { waiting.cancelAndJoin() }
@@ -522,7 +487,7 @@ internal class SessionTest : SessionHarness() {
             Thread.sleep(STUCK_MILLIS)
             InputOpening.Unavailable(InputProblem.OPEN_FAILED)
         }
-        val opening = scope.launch { sessions.open(InputRef(0), null, newWorkspace(), stuck) }
+        val opening = scope.launch { sessions.open(InputRef(0), null, newWorkspace(), analysis = false, stuck) }
         assertThat(waitUntil(TIMEOUT_MILLIS) { asked.get() > 0 }).isTrue()
         val probePid = checkNotNull(pidOf(PROBE))
 
@@ -623,7 +588,7 @@ internal class SessionTest : SessionHarness() {
         try {
             val engine = runBlocking { withTimeout(TIMEOUT_MILLIS) { checkNotNull(link.ready()) } }
             val probePid = checkNotNull(pidOf(PROBE))
-            engine.openSession(SessionRequest(RAW_SESSION_ID, InputRef(0), null, newWorkspace()), source, listener)
+            engine.openSession(rawRequest(), source, listener)
             val remote = awaited(listener.opened)
             try {
                 use(remote)
@@ -646,18 +611,7 @@ internal class SessionTest : SessionHarness() {
      * garde, comme l'appli ; sa libération attendue. Rend la session, sans la retenir.
      */
     private fun releasedInThisProcess(listener: HeldListener): WeakReference<ServedSession> {
-        val session = ServedSession(
-            SessionRequest(RAW_SESSION_ID, InputRef(0), null, newWorkspace()),
-            InputSource(listOf(InputRef(0)), readsDocument),
-            listener,
-            SessionSupport(
-                Workspaces(WorkspaceRef.rootIn(context), DiskSpace.of(context)),
-                SessionRules(PdfRendererOpener, Limits.ROTATE, placeWaitMillis = 0),
-            ),
-            forget = {},
-            stopAfterGrace = {},
-        )
-        check(session.start()) { "session non démarrée" }
+        val session = servedInThisProcess(listener)
         awaited(listener.opened).close()
         awaited(listener.released)
         return WeakReference(session)
@@ -688,6 +642,11 @@ internal class SessionTest : SessionHarness() {
             opened.completeExceptionally(IllegalStateException("session non ouverte : ${result.end}"))
         }
 
+        // L'issue de l'analyse : `SessionAnalysisTest` la regarde.
+        override fun analysed() = Unit
+
+        override fun renderOnly(reason: Int) = Unit
+
         override fun released() {
             releases.incrementAndGet()
             released.complete(Unit)
@@ -705,16 +664,6 @@ internal class SessionTest : SessionHarness() {
     }
 
     private companion object {
-        /**
-         * Le binder d'une session dont chaque rendu donne une réponse vide (l'image qui n'a pas pu s'écrire dans la
-         * réponse), et qui se ferme sans rien faire.
-         */
-        val EMPTY = object : ISession.Stub() {
-            override fun render(page: Int, frame: PageFrame): RenderReply? = null
-
-            override fun close() = Unit
-        }
-
         /**
          * Le milieu du haut d'une page A4 posée dans une colonne de 1 000 pixels : le texte du document y est (lignes 130
          * à 263, colonnes 107 à 856 ; relu par PDFium), et le haut de la page, sans décalage, serait une autre image.
@@ -748,8 +697,5 @@ internal class SessionTest : SessionHarness() {
         const val OPENED_MILLIS = 3_000L
         const val STUCK_MILLIS = 10_000L
         const val INK_LEVEL = 128
-
-        /** L'identifiant de la session ouverte par le binder seul ; [EngineProcess] tire les siens au hasard. */
-        const val RAW_SESSION_ID = 1L
     }
 }

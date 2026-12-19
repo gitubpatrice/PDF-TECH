@@ -6,11 +6,14 @@ import com.pdftech.pdf_tech.engine.contract.Failure
 import com.pdftech.pdf_tech.engine.contract.Outcome
 import com.pdftech.pdf_tech.engine.contract.PageSize
 import com.pdftech.pdf_tech.engine.contract.Refusal
+import com.pdftech.pdf_tech.engine.contract.SessionState
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
- * L'écouteur d'une session, côté appli (D-062, B2) : comment son ouverture a fini ([opening]), puis l'accusé de sa
- * libération ([released]). C'est aussi le jeton du client : `:pdf` voit sa mort, et ferme la session.
+ * L'écouteur d'une session, côté appli (D-062, B2) : comment son ouverture a fini ([opening]), l'état de la session
+ * ([state]), puis l'accusé de sa libération ([released]). C'est aussi le jeton du client : `:pdf` voit sa mort, et
+ * ferme la session.
  *
  * L'ouverture finit une fois : par `:pdf` (`opened`, `notOpened`), ou par son arrêt, que le client constate
  * ([engineStopped]) ; la première compte. Une session ouverte quand l'ouverture avait déjà fini autrement se ferme
@@ -18,6 +21,13 @@ import kotlinx.coroutines.CompletableDeferred
  */
 internal class SessionListener(private val link: EngineConnection) : ISessionListener.Stub() {
     val opening = CompletableDeferred<SessionOpening>()
+
+    /**
+     * L'état de la session, tenu ici dès l'ouverture, que la `ClientSession` prend pour le sien : l'issue de l'analyse,
+     * `Analysed` ou `RenderOnly` (B.4, point 9), arrive souvent avant qu'elle existe. Cette issue ne passe que depuis
+     * `Analysing`, une fois : jamais sur `Closing` ni sur `Ended`.
+     */
+    val state = MutableStateFlow<SessionState>(SessionState.Analysing)
     val released = CompletableDeferred<Unit>()
 
     override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean =
@@ -36,6 +46,14 @@ internal class SessionListener(private val link: EngineConnection) : ISessionLis
         // pour une ouverture qu'il a abandonnée (§3, B6).
         if (result.end.exhaustsEngine) link.stop(StopCause.Exhausted)
         if (result.spoilsRenderer) link.stop(StopCause.RendererSpoiled)
+    }
+
+    override fun analysed() = analysisEnded(SessionState.Analysed)
+
+    override fun renderOnly(reason: Int) = analysisEnded(SessionState.RenderOnly(renderOnlyReasonOf(reason)))
+
+    private fun analysisEnded(outcome: SessionState) {
+        state.compareAndSet(SessionState.Analysing, outcome)
     }
 
     override fun released() {
