@@ -36,15 +36,17 @@ import java.nio.channels.FileChannel
  * l'attente d'une place ([SessionRules.placeWaitMillis]).
  *
  * Analysé, le document reste ouvert, et la place tenue, jusqu'à la libération ([close]) ; sinon, l'un et l'autre se
- * rendent avant l'issue. Le tas épuisé pendant l'analyse épuise le processus ([exhausted]) : à la place de l'issue, le
- * client l'apprend (`exhausted`), et arrête `:pdf` (point 10).
+ * rendent avant l'issue. Le tas épuisé pendant l'analyse épuise le processus ([exhausted], vrai au premier épuisement) :
+ * à la place de l'issue, le client l'apprend (`exhausted`), arrête `:pdf` (point 10), et la session finit
+ * `OutOfMemory` (C.1, point 3). Après un premier épuisement, par une tâche ou une autre session, rien n'est dit : le
+ * client arrête déjà `:pdf`, et la session finit `EngineStopped`.
  */
 internal class SessionAnalysis(
     private val request: SessionRequest,
     private val rules: SessionRules,
     private val listener: ISessionListener,
     private val open: () -> Boolean,
-    private val exhausted: () -> Unit,
+    private val exhausted: () -> Boolean,
 ) : AnalysedPlace.Holder {
     private val limits = rules.analysisLimits
     private val slot = CheckpointSlot()
@@ -68,10 +70,7 @@ internal class SessionAnalysis(
             is AnalysisEnd.RenderOnly -> say { listener.renderOnly(end.reason.wire) }
             AnalysisEnd.Cancelled -> Unit
             // Dit même à une session fermée : le client arrête un `:pdf` épuisé (point 10).
-            AnalysisEnd.Exhausted -> {
-                sent { listener.exhausted() }
-                exhausted()
-            }
+            AnalysisEnd.Exhausted -> if (exhausted()) sent { listener.exhausted() }
         }
     }
 

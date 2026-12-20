@@ -29,7 +29,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 internal class ClientSession(
     opened: SessionOpening.Opened,
     private val link: EngineConnection,
-    listener: SessionListener,
+    private val listener: SessionListener,
     private val mark: RenderMark,
     private val calls: SessionCalls,
     private val use: AutoCloseable,
@@ -90,9 +90,14 @@ internal class ClientSession(
         Rendering.Ended
     }
 
-    /** Ce que la mort de `:pdf`, arrêté pour [cause], fait perdre à la session (B.3) : sa page, si elle lui est imputée. */
-    private fun lossAt(cause: StopCause?): SessionLoss =
-        mark.blamedFor(cause)?.let(SessionLoss::PageStopped) ?: SessionLoss.EngineStopped
+    /**
+     * Ce que la mort de `:pdf`, arrêté pour [cause], fait perdre à la session : le tas que son analyse a épuisé, d'abord
+     * (C.1, point 3) ; sinon sa page, si elle lui est imputée (B.3).
+     */
+    private fun lossAt(cause: StopCause?): SessionLoss = when {
+        listener.exhaustedByItsAnalysis -> SessionLoss.OutOfMemory
+        else -> mark.blamedFor(cause)?.let(SessionLoss::PageStopped) ?: SessionLoss.EngineStopped
+    }
 
     /**
      * La session a fini, par sa libération (une perte nulle) ou par une perte : elle cesse d'être un usager de `:pdf`,

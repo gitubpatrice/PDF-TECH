@@ -373,17 +373,26 @@ internal class SessionAnalysisTest : SessionHarness() {
     }
 
     /**
-     * Le tas épuisé pendant l'analyse (point 10) : le client l'apprend, à la place de l'issue, et arrête `:probe`, que la
-     * sonde patiente ne quitterait jamais d'elle-même ; la session finit `EngineStopped`, et une suivante est analysée
-     * par un `:probe` neuf.
+     * Le tas épuisé pendant l'analyse (point 10), sous ses deux formes : le client l'apprend, à la place de l'issue, et
+     * arrête `:probe`, que la sonde patiente ne quitterait jamais d'elle-même. La session finit `OutOfMemory`, perte
+     * imputée à elle seule (C.1, point 3) : l'autre session ouverte finit `EngineStopped`. Une suivante est analysée
+     * par un `:probe` neuf, puis fermée : la sonde patiente partage `:probe`, et ses deux places (`MAX_SESSIONS`). Que
+     * `exhausted` arrive avant ou après la `ClientSession`, l'ordre se joue de lui-même.
      */
     @Test
     fun anAnalysisThatExhaustsTheHeapGetsTheEngineStoppedByTheClient() {
         val patient = sessionsOf(EngineProcess(context, ComponentName(context, PatientProbeService::class.java)))
-        val session = open(client = patient, analysis = true, password = ProbeAnalysis.EXHAUSTS)
+        for (form in listOf(ProbeAnalysis.EXHAUSTS, ProbeAnalysis.EXHAUSTS_DISGUISED)) {
+            val other = open(client = patient)
+            val session = open(client = patient, analysis = true, password = form)
 
-        assertThat(ended(session)).isEqualTo(SessionState.Ended(SessionLoss.EngineStopped))
-        assertThat(analysed(open(analysis = true))).isEqualTo(SessionState.Analysed)
+            assertWithMessage(form.text).that(ended(session)).isEqualTo(SessionState.Ended(SessionLoss.OutOfMemory))
+            assertWithMessage(form.text).that(ended(other)).isEqualTo(SessionState.Ended(SessionLoss.EngineStopped))
+            val next = open(analysis = true)
+            assertThat(analysed(next)).isEqualTo(SessionState.Analysed)
+            next.close()
+            ended(next)
+        }
     }
 
     /**

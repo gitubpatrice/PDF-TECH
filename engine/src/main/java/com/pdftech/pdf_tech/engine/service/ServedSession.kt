@@ -84,7 +84,7 @@ internal class ServedSession(
     private val binder = SessionBinder(this)
     private val source = RenderSource(request, support.rules, cancelled::get)
     private val analysis = SessionAnalysis(request, support.rules, listener, { state.get() == State.OPEN }) {
-        if (EngineRuntime.exhaust()) stopAfterGrace { true }
+        EngineRuntime.exhaust().also { first -> if (first) stopAfterGrace { true } }
     }
     private val clientDeath = IBinder.DeathRecipient {
         cancel()

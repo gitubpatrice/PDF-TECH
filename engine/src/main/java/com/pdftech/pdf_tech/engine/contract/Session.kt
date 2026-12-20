@@ -115,6 +115,12 @@ public sealed interface SessionLoss {
      * l'appareil) ne se distingue pas d'un plantage sur la page.
      */
     public data class PageStopped(val page: Int) : SessionLoss
+
+    /**
+     * Le tas de `:pdf` s'est épuisé pendant l'analyse de ce document (C.1, point 3) : rouvrir entame le budget. Rouvert
+     * sans analyse, il se rend encore ; la visionneuse en décide.
+     */
+    public data object OutOfMemory : SessionLoss
 }
 
 /** L'issue d'un rendu de page. */

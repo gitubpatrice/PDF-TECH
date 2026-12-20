@@ -56,8 +56,19 @@ internal class SessionListener(private val link: EngineConnection) : ISessionLis
         state.compareAndSet(SessionState.Analysing, outcome)
     }
 
+    /**
+     * Le tas de `:pdf` épuisé par l'analyse de cette session, rangé avant que le client l'arrête (C.1, point 3) : la mort
+     * qui suit en vient, et la `ClientSession`, qui n'existe peut-être pas encore, le lit d'abord.
+     */
+    @Volatile
+    var exhaustedByItsAnalysis = false
+        private set
+
     /** Le tas de `:pdf` épuisé pendant l'analyse (B.4, point 10) : le client l'arrête, et ses sessions finissent. */
-    override fun exhausted() = link.stop(StopCause.Exhausted)
+    override fun exhausted() {
+        exhaustedByItsAnalysis = true
+        link.stop(StopCause.Exhausted)
+    }
 
     override fun released() {
         released.complete(Unit)
