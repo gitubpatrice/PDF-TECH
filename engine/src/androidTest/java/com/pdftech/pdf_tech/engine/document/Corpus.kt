@@ -71,6 +71,14 @@ internal object Corpus {
      */
     fun file(name: String): File = PushedCorpus.fileIn(external, name) ?: copied(name)
 
+    /**
+     * Le jumeau en clair du chiffré [name] de [standardEncrypted] (`corpus/jumeaux/`, D-062, B.5.3, point 9) : le même
+     * document, enregistré sans chiffrement par pikepdf (`tools/make_corpus_jumeaux.py`), l'oracle de la copie réécrite.
+     */
+    fun twinOf(name: String): File = file("$TWINS/$name")
+
+    private const val TWINS = "jumeaux"
+
     @Synchronized
     private fun copied(name: String): File = File(copies, name).also { copy ->
         if (copied.add(name)) {

@@ -6,9 +6,12 @@ Usage :
     python -I -X utf8 tools/make_oracle_analyse.py corpus corpus-reel
 
 Il lit corpus/pivoter.json (tools/make_oracle_pivoter.py) : de l'ouverture sans mot de passe, la seule que fasse une
-session, il reprend ce que PdfRenderer ouvre et si PdfBox ouvre, sans en réécrire la règle. Il lit ensuite les fichiers
-eux-mêmes, le corpus réel dans son dossier, vérifié par ses empreintes (corpus/reel.json), et pour ceux que
-PdfRenderer ouvre :
+session, il reprend ce que PdfRenderer ouvre et si PdfBox ouvre, sans en réécrire la règle. Une session s'ouvre si
+PdfRenderer ouvre le fichier, ou si la copie réécrite le montre (D-062, B.5.3) : un chiffré que PdfBox ouvre, par le
+mot de passe utilisateur vide, que qpdf reconnaît aussi (la sonde ne compte le vide que comme mot de passe
+utilisateur). Les plafonds de la copie ne s'y modélisent pas : les fichiers qu'elle montre en sont loin. Il lit
+ensuite les fichiers eux-mêmes, le corpus réel dans son dossier, vérifié par ses empreintes (corpus/reel.json), et
+pour ceux qu'une session montre :
 - leur taille, et le chiffrement que nomme leur trailer ;
 - les bornes du compte d'objets de la passe d'avant PdfBox (`ObjectCount` : le plus grand du `/Size` de la dernière
   section, des entrées en usage de toute la chaîne, et des `/N` des flux d'objets qu'elle désigne). La basse est ce
@@ -132,9 +135,21 @@ def is_lone_page(root: pikepdf.Dictionary) -> bool:
     return "/Kids" not in root or 1 <= number < PDFIUM_PAGE_LIMIT
 
 
+def shown_by_the_copy(path: Path, case: dict) -> bool:
+    """[path], que PdfRenderer n'ouvre pas, se montre par la copie réécrite : un chiffré que PdfBox ouvre sans mot de
+    passe, le mot de passe utilisateur vide (voir plus haut)."""
+    if not pdfbox_opens(case):
+        return False
+    try:
+        with pikepdf.open(path) as pdf:
+            return "/Encrypt" in pdf.trailer and pdf.user_password_matched
+    except pikepdf.PasswordError:
+        return False
+
+
 def facts_of(path: Path, case: dict) -> dict:
-    """Ce qui décide l'issue de l'analyse de [path] ; seulement « session » si PdfRenderer ne l'ouvre pas."""
-    if not case["pdfium"]["input"]:
+    """Ce qui décide l'issue de l'analyse de [path] ; seulement « session » si aucune session ne le montre."""
+    if not case["pdfium"]["input"] and not shown_by_the_copy(path, case):
         return {"session": False}
     data = path.read_bytes()
     with pikepdf.open(path) as pdf:

@@ -193,10 +193,28 @@
    "session": false
   },
   "limites/chiffre-r6-p-reecrit.pdf": {
-   "session": false
+   "session": true,
+   "bytes": 2450,
+   "encrypted": true,
+   "objects": [
+    9,
+    9
+   ],
+   "pdfbox": true,
+   "regular": true,
+   "pages": 1
   },
   "limites/chiffre-r6-perms-sans-adb.pdf": {
-   "session": false
+   "session": true,
+   "bytes": 2450,
+   "encrypted": true,
+   "objects": [
+    9,
+    9
+   ],
+   "pdfbox": true,
+   "regular": true,
+   "pages": 1
   },
   "limites/chiffre-r6-sans-perms.pdf": {
    "session": false

@@ -49,9 +49,9 @@ import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Les chiffrés des sessions (D-062, B.5.2) : la sonde de chiffrement et le choix du rendu (points 1 et 2), ce que
- * chaque chiffré ouvre et par où ; la place de la sonde en tête de la voie « outil » (point 4), et son annulation
- * (point 5), en file, en cours, ou jamais lue ; son tas épuisé, celui qu'une tâche d'outil épuise pendant qu'elle
- * attend, et ce qu'elle laisse à PdfBox ([ProbeEncryption]).
+ * chaque chiffré ouvre et par où (la copie réécrite elle-même : [SessionCopyTest]) ; la place de la sonde en tête de
+ * la voie « outil » (point 4), et son annulation (point 5), en file, en cours, ou jamais lue ; son tas épuisé, celui
+ * qu'une tâche d'outil épuise pendant qu'elle attend, et ce qu'elle laisse à PdfBox ([ProbeEncryption]).
  * Les refus de la sonde, qui ne vont jamais à PdfRenderer, sont dans [SessionTest].
  */
 internal class SessionEncryptionTest : SessionHarness() {
@@ -74,27 +74,27 @@ internal class SessionEncryptionTest : SessionHarness() {
 
     /**
      * Un chiffré qui exige un mot de passe s'ouvre avec le sien, utilisateur ou propriétaire, sous un propriétaire vide
-     * aussi : à partir d'Android 15, l'original, le mot de passe passé à PdfRenderer (`LoadParams`, point 7). Avant,
-     * refusé sans aller à PdfRenderer, jusqu'à la copie de B.5.3 : une session ouverte rend toujours, dans le même
-     * `:probe`.
+     * aussi : à partir d'Android 15, l'original, le mot de passe passé à PdfRenderer (`LoadParams`, point 7) ; avant,
+     * la copie réécrite (B.5.3), qui se rend comme son jumeau en clair. Une session ouverte rend toujours, dans le même
+     * `:probe` : PdfRenderer n'a rien refusé.
      */
     @Test
-    fun aFileThatNeedsAPasswordOpensWithItsOwnFromAndroid15() {
+    fun aFileThatNeedsAPasswordOpensWithItsOwn() {
         val witness = open()
         val probePid = checkNotNull(pidOf(PROBE))
 
         for (name in listOf(ENCRYPTED, EMPTY_OWNER)) {
             val file = Corpus.file(name)
             for (password in passwordsOf(name).toList().filter { it.text.isNotEmpty() }) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
-                    val session = open(file, password = password)
-                    val rendered = render(session, 0, FRAME) as Rendering.Rendered
-                    assertWithMessage(name).that(rendered.image.sameAs(referenceWith(file, password))).isTrue()
-                    closed(session)
+                val session = open(file, password = password)
+                val rendered = render(session, 0, FRAME) as Rendering.Rendered
+                val expected = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+                    referenceWith(file, password)
                 } else {
-                    assertWithMessage(name).that(openOutcome(opener(file), password = password))
-                        .isEqualTo(Outcome.Refused(listOf(Refusal.PasswordRequired)))
+                    reference(Corpus.twinOf(name), 0, FRAME)
                 }
+                assertWithMessage(name).that(rendered.image.sameAs(expected)).isTrue()
+                closed(session)
             }
         }
 

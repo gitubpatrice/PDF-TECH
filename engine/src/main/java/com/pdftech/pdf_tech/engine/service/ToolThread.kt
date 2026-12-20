@@ -11,8 +11,10 @@ import kotlin.concurrent.withLock
  * n'attend ainsi que la tâche en cours, que la priorité ne préempte pas. Chaque file sert dans l'ordre d'arrivée.
  *
  * Une ouverture de session tient la voie de sa première tâche à sa fin ([hold] ; B.5.3, point 3) : aucune tâche d'outil
- * n'y commence entre sa sonde et sa copie. Un outil n'attend donc, de plus qu'avant, que les ouvertures en cours : au
- * plus deux sessions (`Frontier.MAX_SESSIONS`), dont chacune attend la fin de sa tâche avant d'en donner une autre.
+ * n'y commence entre sa sonde et sa copie. Un outil attend donc, de plus qu'avant, les ouvertures qui tiennent la voie :
+ * jamais plus de deux à la fois (`Frontier.MAX_SESSIONS`), chacune bornée par le chien de garde d'une ouverture
+ * abandonnée. Des ouvertures qui se chevaucheraient sans fin le feraient attendre d'autant : la visionneuse n'en ouvre qu'à
+ * la demande de l'utilisateur ; une appli qui en ouvrirait d'elle-même (des vignettes) devrait borner cette attente.
  */
 internal class ToolThread(name: String) {
     private val lock = ReentrantLock()

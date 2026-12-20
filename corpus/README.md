@@ -232,8 +232,9 @@ La matrice et les familles (tube, annulations) jouent chacune les deux parts du 
 
 ## Oracle de l'analyse d'une session (`analyse.json`, D-062, B.4, point 12)
 
-`tools/make_oracle_analyse.py` le tire de `pivoter.json` (ce que PdfRenderer et PdfBox ouvrent sans mot de passe) et
-des fichiers des deux parts, le corpus réel vérifié par ses empreintes : taille, chiffrement nommé, bornes du compte
+`tools/make_oracle_analyse.py` le tire de `pivoter.json` (ce que PdfRenderer et PdfBox ouvrent sans mot de passe ;
+une session montre aussi, par la copie réécrite de B.5.3, un chiffré que PdfRenderer refuse et que PdfBox ouvre par
+le mot de passe utilisateur vide) et des fichiers des deux parts, le corpus réel vérifié par ses empreintes : taille, chiffrement nommé, bornes du compte
 d'objets de la passe d'avant PdfBox, régularité et places de l'arbre des pages, par la règle du moteur réécrite en
 Python. `SessionAnalysisCorpusTest` en calcule l'issue de chaque analyse sous les plafonds de l'appareil. À régénérer
 après `pivoter.json`, donc après tout changement du corpus.

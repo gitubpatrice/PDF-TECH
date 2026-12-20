@@ -22,7 +22,7 @@ internal object AnalysisOracle {
 
 /** Ce que l'oracle dit d'un fichier ; hors de [session], rien d'autre. */
 internal class AnalysisFacts(json: JSONObject) {
-    /** PdfRenderer l'ouvre sans mot de passe : une session s'ouvre. */
+    /** Une session s'ouvre sans mot de passe : PdfRenderer ouvre le fichier, ou la copie réécrite le montre (B.5.3). */
     private val session = json.getBoolean("session")
     private val bytes = json.optLong("bytes")
     private val encrypted = json.optBoolean("encrypted")

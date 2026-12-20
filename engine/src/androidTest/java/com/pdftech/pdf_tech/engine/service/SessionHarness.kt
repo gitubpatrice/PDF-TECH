@@ -64,9 +64,11 @@ import java.util.concurrent.atomic.AtomicInteger
  * Les places des sessions valent pour `:probe` entier : ce qu'un test ouvre, [closeAll] le ferme et en attend la fin,
  * pour que le suivant les trouve libres.
  *
- * Cinq classes s'en servent : [SessionTest] (l'ouverture, le rendu, les refus, la fermeture), [SessionAnalysisTest]
- * (l'analyse, B.4), [SessionRanksTest] (l'identité des rangs, B.4), [SessionLossTest] (les morts de `:probe`, et ce
- * que chaque session en perd), et [RenderMeasuresTest], sur le vrai service ([serviceClass]), dans `:pdf`.
+ * Les tests des sessions s'en servent : [SessionTest] (l'ouverture, le rendu, les refus, la fermeture), ceux de
+ * l'analyse (B.4 : [SessionAnalysisTest], [SessionAnalysisCorpusTest], [SessionRanksTest]), du chiffrement et des
+ * révisions (B.5 : [SessionEncryptionTest], [SessionRevisionsTest], [SessionCopyTest]), [SessionLossTest] (les morts
+ * de `:probe`, et ce que chaque session en perd), et [RenderMeasuresTest], sur le vrai service ([serviceClass]), dans
+ * `:pdf`.
  */
 internal abstract class SessionHarness(
     serviceClass: Class<out Service> = ProbeService::class.java,
@@ -103,9 +105,11 @@ internal abstract class SessionHarness(
         client: EngineSessions = sessions,
         analysis: Boolean = false,
         password: Password? = null,
-    ): Outcome<Session> = runBlocking {
-        withTimeout(TIMEOUT_MILLIS) { client.open(InputRef(0), password, workspace, analysis, source) }
-    }.also { if (it is Outcome.Done) opened += it.value }
+    ): Outcome<Session> = tracked(TIMEOUT_MILLIS) { client.open(InputRef(0), password, workspace, analysis, source) }
+
+    /** L'issue de [opening], qui doit venir dans [millis] ; une session ouverte sera fermée à la fin du test. */
+    private fun tracked(millis: Long, opening: suspend () -> Outcome<Session>): Outcome<Session> =
+        runBlocking { withTimeout(millis) { opening() } }.also { if (it is Outcome.Done) opened += it.value }
 
     protected fun open(
         file: File = document,
@@ -128,10 +132,13 @@ internal abstract class SessionHarness(
 
     /**
      * L'issue de l'analyse d'une session de [file], fermée et libérée avant la suivante : sa place analysée est libre
-     * pour elle ; nulle si la session ne s'ouvre pas.
+     * pour elle ; nulle si la session ne s'ouvre pas. Son ouverture a le délai de sa taille ([timeoutFor]) : sous
+     * Android 8, un chiffré se copie en entier avant de se montrer (B.5.3, la copie de précaution).
      */
     protected fun analysisOf(file: File): SessionState? {
-        val opening = openOutcome(opener(file), analysis = true)
+        val opening = tracked(timeoutFor(file)) {
+            sessions.open(InputRef(0), null, newWorkspace(), analysis = true, opener(file))
+        }
         if (opening !is Outcome.Done) return null
         val outcome = analysed(opening.value)
         opening.value.close()
@@ -206,15 +213,19 @@ internal abstract class SessionHarness(
     /**
      * Les règles des sessions de ce processus : PdfRenderer, ou [raster] ; les plafonds de Pivoter avant PdfRenderer,
      * ou [inputLimits] ; ceux de l'analyse de la production sur son tas, ou [analysisLimits] ; aucune attente d'une
-     * place, ou [placeWaitMillis] ; la sonde de chiffrement de la production, ou [prober].
+     * place, ou [placeWaitMillis] ; l'ouverture de PdfBox de la production (l'analyse, la copie réécrite), ou [pdfBox] ;
+     * la sonde de chiffrement de la production, ou [prober].
      */
+    // LongParameterList : un paramètre par règle de `SessionRules`, chacun à sa valeur de production par défaut.
+    @Suppress("LongParameterList")
     protected fun rulesInThisProcess(
         raster: RasterOpener = PdfRendererOpener,
         inputLimits: ToolLimits = Limits.ROTATE,
         analysisLimits: ToolLimits = Tools.ofThisProcess().analysisLimits,
         placeWaitMillis: Long = 0,
+        pdfBox: PdfBoxOpener = PdfBoxOpener(DocumentOpener::open),
         prober: EncryptionProber = EncryptionProber(DocumentOpener::probe),
-    ) = SessionRules(raster, inputLimits, analysisLimits, placeWaitMillis, prober = prober)
+    ) = SessionRules(raster, inputLimits, analysisLimits, placeWaitMillis, pdfBox, prober)
 
     /** [test] sur un lien du service de la sonde, délié à la fin. */
     protected fun withLink(test: (EngineConnection) -> Unit) {
@@ -271,14 +282,27 @@ internal abstract class SessionHarness(
         use,
     )
 
-    /** L'écouteur d'une session ouverte par son binder : il garde le binder de la session, et compte ses accusés. */
+    /**
+     * L'écouteur d'une session ouverte par son binder : il garde le binder de la session, ses rangs ([pages]) et ce
+     * qu'elle dit de ses révisions ([hidesRevisions]), et compte ses accusés.
+     */
     protected class HeldListener : ISessionListener.Stub() {
         val opened = CompletableDeferred<ISession>()
         val notOpened = CompletableDeferred<JobResult>()
         val released = CompletableDeferred<Unit>()
         val releases = AtomicInteger()
 
+        @Volatile
+        var pages = 0
+            private set
+
+        @Volatile
+        var hidesRevisions = false
+            private set
+
         override fun opened(session: ISession, pages: Int, firstPage: PageSize, hidesRevisions: Boolean) {
+            this.pages = pages
+            this.hidesRevisions = hidesRevisions
             opened.complete(session)
         }
 
