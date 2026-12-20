@@ -8,8 +8,8 @@ import java.io.File
 
 /**
  * La marque des passages dans PdfRenderer (D-062, A3 ; B.3), sur la JVM : ce qu'elle dit pendant un passage, après, et
- * à une mort que le client a demandée ou non, dont l'échéance d'un rendu. Les tests de `SessionLossTest` l'éprouvent
- * d'un processus à l'autre.
+ * à une mort que le client a demandée ou non, dont l'échéance d'un rendu ; la place qu'elle garde dès l'ouverture
+ * (C.1, point 5). Les tests de `SessionLossTest` l'éprouvent d'un processus à l'autre, et sur un disque plein.
  */
 class RenderMarkTest {
     @TempDir
@@ -50,13 +50,28 @@ class RenderMarkTest {
     @Test
     fun `a mark written in part blames no page`() {
         val during = mark.around(LONG_PAGE) {
-            val file = workspace.listFiles().orEmpty().single()
-            // Ce qu'une écriture interrompue laisserait : le début du numéro, sans sa fin.
-            file.writeText(file.readText().dropLast(2))
+            val file = markFile()
+            val written = file.readText()
+            // Ce qu'une écriture lue en partie montrerait : le début du numéro sur le blanc, sans sa fin.
+            file.writeText(written.take(2).padEnd(written.length, RenderMark.BLANK))
             mark.blamedFor(cause = null)
         }
 
         assertThat(during).isNull()
+    }
+
+    @Test
+    fun `the mark keeps its room from the opening on`() {
+        mark.around(RenderMark.OPENING) {}
+        val file = markFile()
+        assertThat(file.length()).isEqualTo(RenderMark.SIZE.toLong())
+
+        val during = mark.around(LONG_PAGE) { markFile().length() to mark.blamedFor(cause = null) }
+
+        assertThat(during).isEqualTo(RenderMark.SIZE.toLong() to LONG_PAGE)
+        assertThat(markFile()).isEqualTo(file)
+        assertThat(file.length()).isEqualTo(RenderMark.SIZE.toLong())
+        assertThat(mark.blamedFor(cause = null)).isNull()
     }
 
     @Test
@@ -66,6 +81,9 @@ class RenderMarkTest {
         assertThat(gone.around(PAGE) { PAGE }).isEqualTo(PAGE)
         assertThat(gone.blamedFor(cause = null)).isNull()
     }
+
+    /** Le seul fichier de l'espace de travail : celui de la marque, là depuis le premier passage. */
+    private fun markFile(): File = workspace.listFiles().orEmpty().single()
 
     private companion object {
         const val PAGE = 7

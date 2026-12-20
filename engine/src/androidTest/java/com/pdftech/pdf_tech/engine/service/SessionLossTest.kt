@@ -21,11 +21,14 @@ import com.pdftech.pdf_tech.engine.contract.SessionLoss
 import com.pdftech.pdf_tech.engine.contract.SessionState
 import com.pdftech.pdf_tech.engine.contract.WorkspaceRef
 import com.pdftech.pdf_tech.engine.document.Corpus
+import com.pdftech.pdf_tech.engine.write.Ballast
+import com.pdftech.pdf_tech.engine.write.onEmulator
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertThrows
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 /**
@@ -74,6 +77,23 @@ internal class SessionLossTest : SessionHarness() {
         assertThat(ended(other)).isEqualTo(SessionState.Ended(SessionLoss.EngineStopped))
         assertRendersAsPdfRenderer(open())
         assertThat(pidOf(PROBE)).isNotEqualTo(probePid)
+    }
+
+    /**
+     * La marque d'un rendu garde la place que celle de l'ouverture a prise (C.1, point 5) : le disque rempli après
+     * l'ouverture, la page qui tue PdfRenderer est encore imputée à sa session. Sur un émulateur seulement.
+     */
+    @Test
+    fun aDiskFilledAfterTheOpeningStillBlamesThePage() {
+        assumeTrue("disque rempli sur un émulateur seulement", onEmulator())
+        val dying = open(pages)
+
+        Ballast(context).use { ballast ->
+            ballast.fill()
+            assertThat(render(dying, PAGE, DYING)).isEqualTo(Rendering.Ended)
+        }
+
+        assertThat(ended(dying)).isEqualTo(SessionState.Ended(SessionLoss.PageStopped(PAGE)))
     }
 
     /**

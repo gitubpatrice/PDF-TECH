@@ -2,6 +2,7 @@ package com.pdftech.pdf_tech.engine.client
 
 import java.io.File
 import java.io.IOException
+import java.io.RandomAccessFile
 
 /**
  * La marque des passages d'une session dans le natif de PdfRenderer (D-062, A3 ; B.3), dans son espace de travail
@@ -12,6 +13,10 @@ import java.io.IOException
  * Ce que la marque ne distingue pas : un arrêt par le système (le manque de mémoire de l'appareil) pendant un passage,
  * imputé à sa page, le prix accepté par A3. `:pdf` qui s'arrête de lui-même attend la fin du passage en cours.
  *
+ * La marque garde sa place (D-062, C.1, point 5) : un fichier de [SIZE] octets, récrit en place, ni tronqué ni effacé,
+ * dont la première marque, celle de l'ouverture, prend la place. Un disque plein après l'ouverture ne l'empêche plus de
+ * s'écrire, et une page qui tue PdfRenderer reste imputée.
+ *
  * Pas de `fsync` (A3) : la marque doit survivre à `:pdf`, pas au système, et le noyau la garde dans son cache. La lire
  * est l'ouverture d'un fichier de quelques octets, que le client fait sur le fil qui apprend la mort de `:pdf`, parfois
  * le fil principal.
@@ -20,20 +25,28 @@ internal class RenderMark(directory: File) {
     private val file = File(directory, NAME)
 
     /**
-     * [block], un passage dans le natif pour la page [page], sous sa marque. Une marque qui ne s'écrit pas (le disque
-     * plein) ne l'empêche pas : la mort qui suivrait ne serait imputée à personne. Une marque écrite en partie ne se
-     * lit pas : elle finit par [END], écrit en dernier.
+     * [block], un passage dans le natif pour la page [page], sous sa marque, que le blanc remplace au retour. Une marque
+     * qui ne s'écrit pas (le disque plein dès l'ouverture) ne l'empêche pas : la mort qui suivrait ne serait imputée à
+     * personne.
      */
     fun <T> around(page: Int, block: () -> T): T {
-        try {
-            file.writeText("$page$END")
-        } catch (expected: IOException) {
-            // Voir plus haut : sans marque, le passage a lieu quand même.
-        }
+        write("$page$END")
         try {
             return block()
         } finally {
-            file.delete()
+            write("")
+        }
+    }
+
+    /**
+     * [mark] complétée de blancs jusqu'à [SIZE], en une écriture au début du fichier : toujours sur le blanc qu'a laissé
+     * la précédente, si bien qu'une marque lue en partie a un blanc avant [END], ou pas de [END], et ne se lit pas.
+     */
+    private fun write(mark: String) {
+        try {
+            RandomAccessFile(file, "rw").use { it.write(mark.padEnd(SIZE, BLANK).toByteArray(Charsets.US_ASCII)) }
+        } catch (expected: IOException) {
+            // Voir plus haut : sans marque, le passage a lieu quand même.
         }
     }
 
@@ -48,7 +61,7 @@ internal class RenderMark(directory: File) {
     }
 
     private fun read(): Int? = try {
-        file.readText().takeIf { it.endsWith(END) }?.removeSuffix(END)?.toIntOrNull()
+        file.readText().trimEnd(BLANK).takeIf { it.endsWith(END) }?.removeSuffix(END)?.toIntOrNull()
     } catch (expected: IOException) {
         null
     }
@@ -56,6 +69,12 @@ internal class RenderMark(directory: File) {
     companion object {
         /** La page de la marque de l'ouverture : PdfRenderer y lit aussi la taille de la première page. */
         const val OPENING = 0
+
+        /** La taille du fichier de la marque : le plus long numéro de page (dix chiffres), [END], et de la marge. */
+        const val SIZE = 16
+
+        /** Ce qui complète une marque, et le fichier quand aucun passage n'a lieu. */
+        const val BLANK = ' '
 
         private const val NAME = "rendering"
         private const val END = "\n"
