@@ -15,6 +15,7 @@ import com.pdftech.pdf_tech.engine.document.HiddenRevision
 import com.pdftech.pdf_tech.engine.document.HiddenRevisions
 import com.pdftech.pdf_tech.engine.document.PdfMemory
 import com.pdftech.pdf_tech.engine.document.StructureCheck
+import com.pdftech.pdf_tech.engine.document.ToolLimits
 import com.pdftech.pdf_tech.engine.job.JobCancelledException
 import com.pdftech.pdf_tech.engine.raster.RasterOpening
 import com.pdftech.pdf_tech.engine.write.Workspace
@@ -28,8 +29,9 @@ import kotlin.concurrent.withLock
  *
  * Le choix d'abord ([RenderChoice], B.5 point 1), sur la chaîne des références croisées de l'entrée : la sonde d'un
  * fichier qui nomme un chiffrement ([SessionRules.prober], point 2), en tête de la voie « outil » ([PriorityTask],
- * point 4), sous l'admission des plafonds de la session ; là où PdfRenderer en a le défaut
- * ([HiddenRevisions.AFFECTED_APIS]), la détection d'une révision cachée (point 3), sur ce fil, sous les mêmes plafonds.
+ * point 4), sous l'admission des plafonds de la session, sans celui des chiffrés : elle ne charge aucun flux
+ * ([ToolLimits.withoutStreams]) ; là où PdfRenderer en a le défaut ([HiddenRevisions.AFFECTED_APIS]), la détection
+ * d'une révision cachée (point 3), sur ce fil, sous les plafonds de la session.
  * Une passe qui ne lit pas le fichier ne conclut rien : PdfRenderer en juge, comme avant B.5. Puis PdfRenderer, sous le
  * verrou de rendu et sous la marque de l'ouverture (A3), sur une copie du descripteur (B5.3) : il ferme le sien, et
  * PdfBox lira l'autre (B.4).
@@ -41,6 +43,9 @@ internal class RenderSource(
     private val rules: SessionRules,
     private val cancelled: () -> Boolean,
 ) {
+    // Un mot de passe vide n'en est pas un : PdfRenderer le prend pour aucun, où PdfBox l'essaierait en propriétaire.
+    private val password = request.password?.takeIf { it.text.isNotEmpty() }
+
     // La tâche de la voie « outil » qu'attend l'ouverture : écrite sur le fil de la session, lue par [cancel].
     @Volatile
     private var pending: PriorityTask<*>? = null
@@ -73,20 +78,20 @@ internal class RenderSource(
                 val encryption = if (StructureCheck.namesEncryption(bytes, chain)) probed(file, workspace) else null
                 val judged = affected && encryption !is EncryptionProbe.Refused
                 val revision = if (judged) rules.inputLimits.hiddenRevision(bytes, chain, ::checkpoint) else HiddenRevision.NONE
-                RenderChoice.of(encryption, request.password, revision, rules.raster.takesPassword)
+                RenderChoice.of(encryption, password, revision, rules.raster.takesPassword)
             }
         } catch (expected: IOException) {
             // Une lecture qui échoue, ou une mémoire de travail qui manque à la sonde : rien ne se conclut.
             val revision = if (affected) HiddenRevision.UNKNOWN else HiddenRevision.NONE
-            RenderChoice.of(EncryptionProbe.Unread, request.password, revision, rules.raster.takesPassword)
+            RenderChoice.of(EncryptionProbe.Unread, password, revision, rules.raster.takesPassword)
         }
     }
 
     /** La sonde de [file] (point 2), en tête de la voie « outil », attendue jusqu'à sa fin. */
     private fun probed(file: ParcelFileDescriptor, workspace: Workspace): EncryptionProbe {
         val task = PriorityTask {
-            admittedRead(file, rules.inputLimits, workspace, ::checkpoint) { channel, memory ->
-                rules.prober.probe(channel, request.password, memory, ::checkpoint)
+            admittedRead(file, rules.inputLimits.withoutStreams(), workspace, ::checkpoint) { channel, memory ->
+                rules.prober.probe(channel, password, memory, ::checkpoint)
             } ?: EncryptionProbe.Unread
         }
         pending = task
@@ -102,6 +107,8 @@ internal class RenderSource(
 
     /** PdfRenderer sur une copie du descripteur [file], comme [shown] le veut. */
     private fun rendered(file: ParcelFileDescriptor, workspace: Workspace, shown: RenderChoice.Original): ServedOpening {
+        // Une annulation venue pendant la sonde, passé son dernier point d'annulation, ne va pas jusqu'à PdfRenderer.
+        checkpoint()
         val copy = file.dup()
         var kept = false
         try {
@@ -114,7 +121,7 @@ internal class RenderSource(
                     }
                     // La sonde n'a pas conclu : le mot de passe donné ne l'ouvre pas, ou il en faut un (point 1).
                     RasterOpening.Encrypted ->
-                        refused(if (request.password != null) Refusal.WrongPassword else Refusal.PasswordRequired)
+                        refused(if (password != null) Refusal.WrongPassword else Refusal.PasswordRequired)
                     RasterOpening.Unreadable -> refused(Refusal.Unreadable)
                     RasterOpening.Lost -> ServedOpening.NotOpened(JobEnd.Failed(Failure.EngineStopped))
                 }

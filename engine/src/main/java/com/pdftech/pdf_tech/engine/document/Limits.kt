@@ -132,6 +132,13 @@ internal class ToolLimits(
         HiddenRevisions.of(source, chain, objects.ceiling, DecodingBudget(largestWorking(source.length).ceiling), checkpoint)
 
     /**
+     * Ces plafonds pour une lecture qui ne charge aucun flux, comme la sonde de chiffrement d'une session (D-062,
+     * B.5.2) : sans celui des chiffrés, qui borne les flux chiffrés que PdfBox lit entiers dans le tas.
+     */
+    fun withoutStreams(): ToolLimits =
+        ToolLimits(inputBytes.ceiling, inputBytes.ceiling, objects.ceiling, pages.ceiling, revisionBytes.ceiling, working)
+
+    /**
      * Le plus grand plafond de mémoire de travail d'un document de [size] octets : admis, il a au plus le plafond
      * d'objets d'entrées de type 1.
      */

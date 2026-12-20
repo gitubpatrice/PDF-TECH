@@ -188,9 +188,10 @@ internal class ServedSession(
         } else {
             val notOpened = opening as? NotOpened ?: NotOpened(JobEnd.Cancelled)
             val end = notOpened.end
-            // Le client arrête `:pdf` à la réception ; s'il ne le fait pas, `:pdf` s'arrête lui-même (§3, B6).
-            if (end.exhaustsEngine && EngineRuntime.exhaust()) stopAfterGrace { true }
-            if (notOpened.spoilsRenderer) stopAfterGrace { true }
+            // Le client arrête `:pdf` à la réception ; s'il ne le fait pas, `:pdf` s'arrête lui-même (§3, B6). Un tas
+            // épuisé dans la sonde a déjà épuisé le processus, sur la voie ([PriorityTask]).
+            if (end.exhaustsEngine) EngineRuntime.exhaust()
+            if (end.exhaustsEngine || notOpened.spoilsRenderer) stopAfterGrace { true }
             release { listener.notOpened(JobResult(end, notOpened.spoilsRenderer)) }
         }
     }

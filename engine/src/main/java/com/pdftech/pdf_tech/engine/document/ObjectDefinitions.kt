@@ -40,7 +40,7 @@ internal object ObjectDefinitions {
     /**
      * L'objet [number], membre du flux d'objets écrit en [stream] de [source] : en tête de ses données décodées, `/N`
      * paires « numéro, position », la position comptée depuis `/First`. Les données se décodent comme celles d'un flux
-     * de références ([XrefStreamEntries.decoded]), au plus ce qui reste à [budget].
+     * de références ([XrefStreamEntries.decoded]), au plus ce qui reste à [budget], et [STREAM_HEAP_BYTES].
      *
      * @throws java.io.IOException les octets de [source] ne se lisent pas.
      */
@@ -54,7 +54,7 @@ internal object ObjectDefinitions {
         val members = (dictionary[N] as? PdfValue.Integer)?.value ?: return Definition.Unreadable
         val first = (dictionary[FIRST] as? PdfValue.Integer)?.value ?: return Definition.Unreadable
         val data = scanner.streamData() ?: return Definition.Unreadable
-        return when (val decoded = XrefStreamEntries.decoded(source, dictionary, data, budget)) {
+        return when (val decoded = XrefStreamEntries.decoded(source, dictionary, data, budget, STREAM_HEAP_BYTES)) {
             is DecodedData.Decoded -> member(ArrayBytes(decoded.bytes), members, first, number)
             DecodedData.NotFollowed -> Definition.Unreadable
             DecodedData.DecodesTooMuch -> Definition.TooCostly
@@ -78,6 +78,13 @@ internal object ObjectDefinitions {
         }
         return Definition.Unreadable
     }
+
+    /**
+     * Ce qu'un flux d'objets peut tenir dans le tas, décodé : au-delà, la définition coûte trop. La borne de décodage de
+     * la chaîne est celle de la mémoire de travail, sur le disque : des centaines de Mio, qu'un flux d'objets piégé
+     * remplirait. Le plus gros du corpus et du corpus réel décode 34 Kio (un Word hybride, mesuré le 2026-12-20).
+     */
+    const val STREAM_HEAP_BYTES = 1024 * 1024
 
     private const val TYPE = "Type"
     private const val OBJECT_STREAM = "ObjStm"

@@ -53,11 +53,18 @@ internal object XrefStreamEntries {
 
     /**
      * Les données décodées du flux de dictionnaire [dictionary], qui commencent en [data] dans [source], au plus ce qui
-     * reste à [budget] : un flux d'objets se décode comme un flux de références (D-062, B.5, point 3).
+     * reste à [budget] : un flux d'objets se décode comme un flux de références (D-062, B.5, point 3). Elles se tiennent
+     * dans le tas : au-delà de [heapBytes], elles se décodent trop.
      *
      * @throws java.io.IOException les octets de [source] ne se lisent pas.
      */
-    fun decoded(source: ByteSource, dictionary: Map<String, PdfValue>, data: Long, budget: DecodingBudget): DecodedData {
+    fun decoded(
+        source: ByteSource,
+        dictionary: Map<String, PdfValue>,
+        data: Long,
+        budget: DecodingBudget,
+        heapBytes: Int,
+    ): DecodedData {
         val length = (dictionary[LENGTH] as? PdfValue.Integer)?.value?.takeIf { it >= 0 }
             ?: return DecodedData.NotFollowed
         val decoding = decoding(dictionary) ?: return DecodedData.NotFollowed
@@ -67,7 +74,7 @@ internal object XrefStreamEntries {
             while (true) {
                 val count = decoded.read(block)
                 if (count < 0) break
-                if (!budget.spend(count)) return DecodedData.DecodesTooMuch
+                if (!budget.spend(count) || count > heapBytes - bytes.size()) return DecodedData.DecodesTooMuch
                 bytes.write(block, 0, count)
             }
         }

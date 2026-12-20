@@ -200,16 +200,17 @@ internal abstract class SessionHarness(
     ).also { check(it.start()) { "session non démarrée" } }
 
     /**
-     * Les règles des sessions de ce processus : PdfRenderer, ou [raster] ; les plafonds de l'analyse de la production
-     * sur son tas, ou [analysisLimits] ; aucune attente d'une place, ou [placeWaitMillis] ; la sonde de chiffrement de
-     * la production, ou [prober].
+     * Les règles des sessions de ce processus : PdfRenderer, ou [raster] ; les plafonds de Pivoter avant PdfRenderer,
+     * ou [inputLimits] ; ceux de l'analyse de la production sur son tas, ou [analysisLimits] ; aucune attente d'une
+     * place, ou [placeWaitMillis] ; la sonde de chiffrement de la production, ou [prober].
      */
     protected fun rulesInThisProcess(
         raster: RasterOpener = PdfRendererOpener,
+        inputLimits: ToolLimits = Limits.ROTATE,
         analysisLimits: ToolLimits = Tools.ofThisProcess().analysisLimits,
         placeWaitMillis: Long = 0,
         prober: EncryptionProber = EncryptionProber(DocumentOpener::probe),
-    ) = SessionRules(raster, Limits.ROTATE, analysisLimits, placeWaitMillis, prober = prober)
+    ) = SessionRules(raster, inputLimits, analysisLimits, placeWaitMillis, prober = prober)
 
     /** [test] sur un lien du service de la sonde, délié à la fin. */
     protected fun withLink(test: (EngineConnection) -> Unit) {

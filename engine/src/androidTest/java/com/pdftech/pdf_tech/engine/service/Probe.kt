@@ -469,8 +469,11 @@ internal fun tightened(
 
 private fun seen(workspace: File, lines: List<String>) = File(workspace, ProbeTools.SEEN).writeText(lines.joinToString("\n"))
 
-/** Le nom que [Probe.LEAVES_A_NAME] laisse à PdfBox : aucun document du corpus ne l'emploie. */
-private const val LEFT_NAME = "PdfTechNomLaisseParUneTache"
+/**
+ * Le nom que [Probe.LEAVES_A_NAME] et [ProbeEncryption.NAMING] laissent à PdfBox : aucun document du corpus ne
+ * l'emploie.
+ */
+internal const val LEFT_NAME = "PdfTechNomLaisseParUneTache"
 
 /** « gardé » si la table des noms de PdfBox (`COSName.nameMap`, statique et privée) garde [name], « oublié » sinon. */
 private fun whetherPdfBoxKeeps(name: String): String {

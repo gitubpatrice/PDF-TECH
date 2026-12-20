@@ -83,6 +83,21 @@ class ObjectDefinitionsTest {
             .isInstanceOf(Definition.Dictionary::class.java)
     }
 
+    /**
+     * Un flux d'objets se décode dans le tas : au-delà de sa borne, il coûte trop, même sous un budget sans fin. Des
+     * blancs après le dernier membre, que le Flate réduit à presque rien : un flux piégé de la même façon.
+     */
+    @Test
+    fun `an object stream that decodes beyond what the heap holds is too costly`() {
+        val held = ObjectDefinitions.STREAM_HEAP_BYTES - members().length
+        val budget = DecodingBudget(Long.MAX_VALUE)
+        val (fits, fitsAt) = objectStream(compressed = true, blanks = held)
+        val (over, overAt) = objectStream(compressed = true, blanks = held + 1)
+
+        assertThat(ObjectDefinitions.stored(bytes(fits), fitsAt, 4, budget)).isInstanceOf(Definition.Dictionary::class.java)
+        assertThat(ObjectDefinitions.stored(bytes(over), overAt, 4, budget)).isEqualTo(Definition.TooCostly)
+    }
+
     private companion object {
         const val PAGE = "<< /MediaBox [0 0 612 792] /Contents 5 0 R /Rotate 90 /T (a b) /H <00ff> /R 1.5 " +
             "/D << /K true >> >>"
@@ -100,9 +115,9 @@ class ObjectDefinitionsTest {
             return header + first + PAGE
         }
 
-        /** Un fichier qui porte le flux d'objets 10 ; sa position. */
-        fun objectStream(compressed: Boolean): Pair<String, Long> {
-            val members = members()
+        /** Un fichier qui porte le flux d'objets 10, ses membres suivis de [blanks] espaces ; sa position. */
+        fun objectStream(compressed: Boolean, blanks: Int = 0): Pair<String, Long> {
+            val members = members() + " ".repeat(blanks)
             val first = members.indexOf("<<")
             val data = if (compressed) deflated(members) else members
             val filter = if (compressed) "/Filter /FlateDecode " else ""
