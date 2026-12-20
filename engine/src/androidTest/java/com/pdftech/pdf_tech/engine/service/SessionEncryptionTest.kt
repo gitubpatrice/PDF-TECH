@@ -171,10 +171,12 @@ internal class SessionEncryptionTest : SessionHarness() {
     }
 
     /**
-     * Le tas épuisé dans la sonde épuise `:probe` avant que la voie reprenne : derrière A, qui tourne, la sonde passe
-     * avant B, en file ; A annulée, la sonde manque de mémoire ([ProbeEncryption.STARVED]), et B finit sans avoir
-     * tourné, comme derrière une tâche d'outil épuisée. Sur une sonde patiente, par son binder seul : aucun client
-     * n'arrête `:probe` à la fin de la sonde, et B ne finit que par la voie.
+     * Le tas épuisé dans la sonde épuise `:probe` : derrière A, qui tourne, la sonde passe avant B, en file ; A annulée,
+     * la sonde manque de mémoire ([ProbeEncryption.STARVED]), et B finit sans avoir tourné, comme derrière une tâche
+     * d'outil épuisée. Sur une sonde patiente, par son binder seul : aucun client n'arrête `:probe` à la fin de la
+     * sonde, et B ne finit que par la voie. Le fil de la session épuise aussi le processus, après la sonde : que la
+     * voie ne reprenne qu'épuisée, sans course avec lui, [aStarvedSessionTaskExhaustsTheProcessBeforeTheLaneGoesOn]
+     * l'éprouve.
      */
     @Test
     fun aProbeThatRunsOutOfMemoryLetsNoToolJobWaitingBehindItStart() = onAPatientProbe { engine, patient ->
@@ -196,6 +198,26 @@ internal class SessionEncryptionTest : SessionHarness() {
                     assertThat(ranIn(queuedWorkspace)).isFalse()
                 }
             }
+        }
+    }
+
+    /**
+     * Un travail de session qui manque de mémoire épuise le processus sur le fil de la voie, avant qu'elle reprenne la
+     * tâche suivante ([Probe.STARVES_A_SESSION_TASK]). Aucun fil de session ne l'attend, qui l'épuiserait à son tour :
+     * aucune course ne cache un travail qui laisserait la voie reprendre.
+     */
+    @Test
+    fun aStarvedSessionTaskExhaustsTheProcessBeforeTheLaneGoesOn() {
+        val workspace = workspaceOf(Probe.STARVES_A_SESSION_TASK)
+        val seen = File(directoryOf(workspace), ProbeTools.SEEN)
+
+        try {
+            assertThat(outcome(Probe.STARVES_A_SESSION_TASK.request(workspace))).isInstanceOf(Outcome.Done::class.java)
+            assertThat(waitUntil(TIMEOUT_MILLIS) { seen.length() > 0 }).isTrue()
+            assertThat(seenIn(workspace)).containsExactly("épuisé")
+        } finally {
+            // Épuisé, `:probe` ne commence plus rien, et personne ne l'arrête : le test suivant en trouve un neuf.
+            pidOf(PROBE)?.let(::stopped)
         }
     }
 

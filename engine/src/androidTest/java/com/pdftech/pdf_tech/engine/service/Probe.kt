@@ -199,6 +199,20 @@ internal enum class Probe {
     },
 
     /**
+     * Met derrière elle, en tête de la voie, un travail de session qui manque de mémoire ([PriorityTask]), puis au bout
+     * une tâche qui note si le processus est alors épuisé. Aucun fil de session n'attend ce travail : rien d'autre que
+     * lui n'épuise le processus (D-062, B.5.2).
+     */
+    STARVES_A_SESSION_TASK {
+        override fun act(scope: ModifyScope, workspace: File) {
+            PriorityTask<Unit> { throw OutOfMemoryError("travail de session affamé") }.submit()
+            EngineRuntime.toolThread.execute {
+                seen(workspace, listOf(if (EngineRuntime.isExhausted) "épuisé" else "pas épuisé"))
+            }
+        }
+    },
+
+    /**
      * Écrit des milliers de champs aux noms longs : sur un document dont une signature verrouille tous les champs
      * (`limites/verrous-multiples.pdf`), la garde les refuse tous, et ce refus pèse plus que n'en porte un appel
      * `oneway`. La sonde ne tourne jamais.

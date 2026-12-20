@@ -3319,7 +3319,7 @@ SESSIONS = [Sabotage(*entry) for entry in [
     ("sonde affamée qui laisse la voie reprendre", "service/PriorityTask.kt",
      "                .onFailure { if (it.meansOutOfMemory()) EngineRuntime.exhaust() }" + NL,
      "",
-     "SessionEncryptionTest#aProbeThatRunsOutOfMemoryLetsNoToolJobWaitingBehindItStart"),
+     "SessionEncryptionTest#aStarvedSessionTaskExhaustsTheProcessBeforeTheLaneGoesOn"),
     ("mot de passe vide pris pour un mot de passe", "service/RenderSource.kt",
      "    private val password = request.password?.takeIf { it.text.isNotEmpty() }",
      "    private val password = request.password",
