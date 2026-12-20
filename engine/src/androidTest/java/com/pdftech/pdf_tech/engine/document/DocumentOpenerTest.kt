@@ -129,8 +129,8 @@ class DocumentOpenerTest {
         for (name in locked.keys) {
             assertWithMessage(name).that(refusal(name, null)).isEqualTo(Refusal.PasswordRequired)
             assertWithMessage(name).that(refusal(name, Password("pas-le-bon"))).isEqualTo(Refusal.WrongPassword)
-            // Une tabulation, que SASLprep refuse : en R5 et R6, PdfBox ne peut pas même l'essayer. Un producteur
-            // conforme ne l'aurait pas acceptée : ce n'est pas le mot de passe du fichier.
+            // Une tabulation, que SASLprep refuse : en R6, PdfBox ne peut pas même l'essayer, et un producteur conforme
+            // ne l'aurait pas acceptée, ce n'est pas le mot de passe du fichier ; avant, il l'essaie, et elle est fausse.
             assertWithMessage(name).that(refusal(name, Password("pas\tle-bon"))).isEqualTo(Refusal.WrongPassword)
         }
     }

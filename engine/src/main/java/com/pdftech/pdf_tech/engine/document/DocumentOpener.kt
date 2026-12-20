@@ -5,6 +5,7 @@ import com.pdftech.pdf_tech.engine.contract.Refusal
 import com.tom_roush.pdfbox.cos.COSDictionary
 import com.tom_roush.pdfbox.cos.COSDocument
 import com.tom_roush.pdfbox.cos.COSName
+import com.tom_roush.pdfbox.cos.COSString
 import com.tom_roush.pdfbox.io.RandomAccessRead
 import com.tom_roush.pdfbox.pdfparser.PDFParser
 import com.tom_roush.pdfbox.pdmodel.PDDocument
@@ -125,8 +126,11 @@ internal object DocumentOpener {
     private const val STANDARD = "Standard"
     private const val PUBLIC_KEY = "Adobe.PubSec"
 
-    /** Les révisions du gestionnaire standard qui passent le mot de passe par SASLprep (ISO 32000-2 §7.6.4.3.3). */
-    private const val SASLPREP_REVISION = 5
+    /**
+     * La seule révision du gestionnaire standard où PdfBox passe le mot de passe par SASLprep (ISO 32000-2 §7.6.4.3.3 ;
+     * `bipush 6` dans le bytecode de PdfBox-Android 2.0.27.0) : pas la 5, qui l'ignore.
+     */
+    private const val SASLPREP_REVISION = 6
 
     /** Les refus du seul mot de passe : le dictionnaire de chiffrement a été lu. */
     private val PASSWORD_REFUSALS = setOf(Refusal.PasswordRequired, Refusal.WrongPassword)
@@ -245,7 +249,7 @@ internal object DocumentOpener {
             } catch (expected: InvalidPasswordException) {
                 if (password == null) Refusal.PasswordRequired else Refusal.WrongPassword
             } catch (failure: IOException) {
-                refusalOf(parser.filter, parser.revision, passwordGiven = password != null, failure.cause)
+                refusalOf(parser.filter, parser.revision, parser.hasPerms, passwordGiven = password != null, failure.cause)
             }
         }
 
@@ -253,18 +257,21 @@ internal object DocumentOpener {
      * Le motif d'une analyse qui a levé une `IOException` de cause [cause] : le gestionnaire de chiffrement que demande
      * le fichier, [filter] (nul s'il n'en demande pas, ou s'il ne se lit pas), de révision [revision], le dit.
      *
-     * Révision 5 et au-delà, PdfBox passe le mot de passe donné par SASLprep, qui refuse certains caractères (de
-     * contrôle, par exemple) par une `IllegalArgumentException`, enveloppée dans l'`IOException` de l'ouverture
-     * (bytecode de PdfBox-Android 2.0.27.0, `COSParser.prepareDecryption`). Un producteur conforme applique SASLprep à
-     * ses mots de passe : celui-là n'est donc pas celui du fichier. Un fichier mal formé dont la clé lèverait la même
-     * exception donnerait le même motif : un mot de passe redemandé, jamais un document ouvert. Avant la révision 5,
-     * PdfBox n'applique pas SASLprep : la même cause y est un fichier illisible.
+     * En révision 6, PdfBox passe le mot de passe donné par SASLprep, qui refuse certains caractères (de contrôle, par
+     * exemple) par une `IllegalArgumentException`, enveloppée dans l'`IOException` de l'ouverture (bytecode de
+     * PdfBox-Android 2.0.27.0, `COSParser.prepareDecryption`). Un producteur conforme applique SASLprep à ses mots de
+     * passe : celui-là n'est donc pas celui du fichier. Mais en révisions 5 et 6, `validatePerms` lève la même exception
+     * quand `/Perms` manque (`Cipher.doFinal(null)` ; il n'attrape que `GeneralSecurityException`) : même le bon mot de
+     * passe échoue alors, et le fichier est illisible. La cause n'est donc un refus de SASLprep qu'en révision 6, un mot
+     * de passe donné, et `/Perms` présent ([hasPerms] : une chaîne, que lit `getPerms` ; D-062, précisions de B.5.3,
+     * point 8). Un fichier mal formé dont la clé lèverait la même exception donnerait le même motif : un mot de passe
+     * redemandé, jamais un document ouvert.
      */
-    internal fun refusalOf(filter: String?, revision: Int, passwordGiven: Boolean, cause: Throwable?): Refusal =
+    internal fun refusalOf(filter: String?, revision: Int, hasPerms: Boolean, passwordGiven: Boolean, cause: Throwable?): Refusal =
         when (filter) {
             null -> Refusal.Unreadable
             STANDARD -> {
-                val refusedBySaslPrep = passwordGiven && revision >= SASLPREP_REVISION &&
+                val refusedBySaslPrep = passwordGiven && revision == SASLPREP_REVISION && hasPerms &&
                     cause is IllegalArgumentException
                 if (refusedBySaslPrep) Refusal.WrongPassword else Refusal.Unreadable
             }
@@ -351,6 +358,10 @@ private class FilterRecordingParser(
     var revision: Int = 0
         private set
 
+    /** Le dictionnaire de chiffrement lu a un `/Perms` que `getPerms` rend : une chaîne ([DocumentOpener.refusalOf]). */
+    var hasPerms: Boolean = false
+        private set
+
     /**
      * Sonde seule : le chiffrement lu s'ouvre avec le mot de passe utilisateur vide, vérifié pendant l'analyse, que
      * l'échec ferme ; nul si aucun chiffrement ne s'est lu, ou ne s'est calculé.
@@ -395,6 +406,8 @@ private class FilterRecordingParser(
             }
             filter = recorded?.filter
             revision = recorded?.revision ?: 0
+            // Pas `getPerms`, qui lève sur un `/Perms` d'un autre type : rien ne doit lever ici.
+            hasPerms = recorded?.cosObject?.getDictionaryObject(COSName.PERMS) is COSString
             if (decryptionOnly) emptyUserPassword = recorded?.let(::opensWithTheEmptyUserPassword)
         }
     }

@@ -5,8 +5,9 @@ l'issue attendue, et ce que PdfRenderer peut ouvrir.
 Usage :
     python -I -X utf8 tools/make_oracle_pivoter.py corpus
 
-Il ne lit que des faits, relus par qpdf : corpus/FACTS.json, et corpus/reel-facts.json, qu'écrit
-tools/fetch_corpus_reel.py (D-061, E2) ; il n'écrit que corpus/pivoter.json. Régénérer le corpus refait les
+Il lit des faits, relus par qpdf : corpus/FACTS.json, et corpus/reel-facts.json, qu'écrit
+tools/fetch_corpus_reel.py (D-061, E2) ; il relit par PDFium (pypdfium2) ce qu'il dit que PdfRenderer ouvre, sur
+chaque fichier versionné ; il n'écrit que corpus/pivoter.json. Régénérer le corpus refait les
 signatures avec une clé jetable, donc d'autres octets. Un fichier réel chiffré ne s'essaie qu'en utilisateur : son
 propriétaire n'est pas connu. La règle de choix est celle de
 tools/make_corpus_p6.py (`expected`, D-049, D-056), écrite une seule fois et reprise ici ; ce script y ajoute ce
@@ -35,7 +36,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))  # -I retire le dossier
 from fetch_corpus_reel import FACTS as REAL_FACTS  # noqa: E402
 from fetch_corpus_reel import MANIFEST as REAL_MANIFEST  # noqa: E402
 from fetch_corpus_reel import PREFIX as REAL_PREFIX  # noqa: E402
-from make_corpus import RIGHTS  # noqa: E402
+from make_corpus import RIGHTS, pdfium_opens  # noqa: E402
 from make_corpus_p6 import Case, Encryption, Facts, Kind, Source, expected  # noqa: E402
 
 ROTATIONS = ("QUARTER", "HALF", "THREE_QUARTERS")
@@ -90,17 +91,40 @@ DAMAGED = {
         "la pile. Illisible, jamais un débordement de pile qui arrêterait `:pdf`."),
 }
 
-# Un chiffré abîmé n'est jamais lu comme en clair (DocumentOpenerTest) : qpdf, lui, le répare en perdant son
-# chiffrement, et PDFium le refuse.
+@dataclass(frozen=True)
+class DamagedEncrypted:
+    """Un chiffré abîmé, jamais lu comme en clair, et dont le mot de passe, le bon, n'est jamais dit faux
+    (DocumentOpenerTest) : illisible avec lui ; `without_password` : l'issue sans mot de passe. PDFium le refuse."""
+
+    without_password: dict
+    why: str
+
+
 DAMAGED_ENCRYPTED = {
-    "limites/chiffre-xref-flux-tronque.pdf": (
-        "R6 à table des références en flux, sans ses 40 derniers octets : la réparation perd le chiffrement. Illisible "
-        "avec son mot de passe ; sans lui aussi, plutôt que la demande d'un mot de passe qui ne le rendrait pas "
-        "lisible."),
-    "limites/chiffre-xref-flux-abime.pdf": (
+    "limites/chiffre-xref-flux-tronque.pdf": DamagedEncrypted(
+        UNREADABLE,
+        "R6 à table des références en flux, sans ses 40 derniers octets : la réparation perd le chiffrement, que qpdf "
+        "perd aussi. Illisible avec son mot de passe ; sans lui aussi, plutôt que la demande d'un mot de passe qui ne "
+        "le rendrait pas lisible."),
+    "limites/chiffre-xref-flux-abime.pdf": DamagedEncrypted(
+        UNREADABLE,
         "R6 à table des références en flux, chaîne saine, dont la table ne se décode plus : la reconstruction de PdfBox "
         "perd le chiffrement (D-061, E4). Illisible avec son mot de passe comme sans lui."),
+    "limites/chiffre-r5-sans-perms.pdf": DamagedEncrypted(
+        PASSWORD_REQUIRED,
+        "R5 privé de /Perms : PdfBox vérifie le mot de passe, puis lève sur le /Perms absent (`validatePerms`). Sans "
+        "mot de passe, le vide n'est pas le sien : il le demande ; avec le sien, illisible, jamais dit faux (D-062, "
+        "précisions de B.5.3, point 8). qpdf le refuse aussi."),
+    "limites/chiffre-r6-sans-perms.pdf": DamagedEncrypted(
+        UNREADABLE,
+        "R6 « propriétaire seul » privé de /Perms : le mot de passe vide est le sien, puis PdfBox lève sur le /Perms "
+        "absent. Illisible, jamais un mot de passe dit faux (D-062, précisions de B.5.3, point 8). qpdf le refuse "
+        "aussi."),
 }
+
+# Des chiffrés au mot de passe utilisateur vide que PDFium refuse pourtant : /Perms ne s'y accorde plus au reste du
+# dictionnaire, ce que PdfBox ne vérifie pas (D-062, précisions de B.5.3, point 1). PdfRenderer ne les ouvre pas.
+PDFIUM_REFUSES = {"limites/chiffre-r6-p-reecrit.pdf", "limites/chiffre-r6-perms-sans-adb.pdf"}
 
 # Un cas par famille : la matrice les annule à chaque phase, et les fait passer par un tube. Celle du corpus réel est
 # le fichier qu'un utilisateur fera le plus tourner, de taille moyenne : un Word à table hybride.
@@ -169,8 +193,9 @@ def cases_of(name: str, entry: dict) -> list[dict]:
         damaged = DAMAGED[name]
         return [case(name, None, None, damaged.expected, damaged.pages, damaged.why, damaged.pdfium_opens)]
     if name in DAMAGED_ENCRYPTED:
-        why, user = DAMAGED_ENCRYPTED[name], entry["user"]
-        return [case(name, password, None, UNREADABLE, None, why, False) for password in (None, user)]
+        damaged, user = DAMAGED_ENCRYPTED[name], entry["user"]
+        tried = [(None, damaged.without_password)] + ([(user, UNREADABLE)] if user else [])
+        return [case(name, password, None, outcome, None, damaged.why, False) for password, outcome in tried]
     if entry.get("damaged"):
         raise SystemExit(f"{name} : abîmé, sans issue écrite à la main dans DAMAGED")
     encryption = entry["encryption"]
@@ -180,8 +205,9 @@ def cases_of(name: str, entry: dict) -> list[dict]:
     source = Source(name, facts_of(entry), producer="", purpose="")
     tried = [Opening(None, None)] if encryption is None else openings(encryption)
     # PdfRenderer ne reçoit aucun mot de passe avant l'API 35 : il n'ouvre un chiffré qu'au mot de passe utilisateur
-    # vide, l'entrée comme la sortie, qui garde le chiffrement de l'entrée ou le refait avec les mêmes mots de passe.
-    readable = encryption is None or encryption["user"] == ""
+    # vide, l'entrée comme la sortie, qui garde le chiffrement de l'entrée ou le refait avec les mêmes mots de passe ;
+    # et pas même alors s'il refuse son /Perms. Relu par PDFium ([pdfium_checked]).
+    readable = (encryption is None or encryption["user"] == "") and name not in PDFIUM_REFUSES
     return [case(name, o.password, o.opened_as,
                  o.refusal or expected(Case(source, (Kind.ROTATE,), opening=o.opened_as)),
                  None if o.refusal else entry["pages"], None, readable)
@@ -221,6 +247,16 @@ def oracle(facts: dict[str, dict], real: dict[str, dict]) -> dict:
             "cases": cases}
 
 
+def pdfium_checked(cases: list[dict], root: Path) -> None:
+    """Ce que l'oracle dit que PdfRenderer ouvre sans mot de passe, relu par PDFium (pypdfium2) sur chaque fichier
+    versionné : ni la règle de [cases_of], ni les issues écrites à la main ne lui prêtent ce qu'il ne fait pas. Le
+    corpus réel n'est pas dans le dépôt ; ses fichiers, en clair ou à l'utilisateur inconnu, suivent la règle."""
+    wrong = sorted({c["input"] for c in cases if not c["input"].startswith(REAL_PREFIX)
+                    and c["pdfium"]["input"] != pdfium_opens((root / c["input"]).read_bytes(), None)})
+    if wrong:
+        raise SystemExit(f"PDFium ne fait pas ce que dit l'oracle : {wrong}")
+
+
 def family_case(cases: list[dict], choice: str | tuple[str, str]) -> str:
     name, opened_as = (choice, None) if isinstance(choice, str) else choice
     found = [c["id"] for c in cases if c["input"] == name and c["opening"] == opened_as]
@@ -237,6 +273,7 @@ def main() -> int:
     if set(real) != listed:
         raise SystemExit(f"{REAL_FACTS} ne suit pas {REAL_MANIFEST} : relancer tools/fetch_corpus_reel.py")
     result = oracle(facts, real)
+    pdfium_checked(result["cases"], root)
     # LF partout, comme le veut .gitattributes (sous Windows, write_text écrirait CRLF).
     (root / "pivoter.json").write_text(json.dumps(result, ensure_ascii=False, indent=1) + "\n", encoding="utf-8",
                                        newline="\n")

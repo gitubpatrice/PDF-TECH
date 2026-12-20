@@ -183,10 +183,22 @@
   "limites/chiffre-proprietaire-vide.pdf": {
    "session": false
   },
+  "limites/chiffre-r5-sans-perms.pdf": {
+   "session": false
+  },
   "limites/chiffre-r6-id-vide.pdf": {
    "session": false
   },
   "limites/chiffre-r6-meme-mot-de-passe.pdf": {
+   "session": false
+  },
+  "limites/chiffre-r6-p-reecrit.pdf": {
+   "session": false
+  },
+  "limites/chiffre-r6-perms-sans-adb.pdf": {
+   "session": false
+  },
+  "limites/chiffre-r6-sans-perms.pdf": {
    "session": false
   },
   "limites/chiffre-tabulations.pdf": {
