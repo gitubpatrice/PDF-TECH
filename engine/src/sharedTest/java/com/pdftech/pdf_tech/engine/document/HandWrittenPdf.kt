@@ -136,12 +136,6 @@ internal class HandWrittenPdf {
         return ascii(table.toString())
     }
 
-    /** La fin d'une section : la position de sa table, [start] (aucune : pas de `startxref`), puis `%%EOF`. */
-    private fun ByteArrayOutputStream.endSection(start: Int?) {
-        start?.let { write(ascii("startxref\n$it\n")) }
-        write(ascii("%%EOF\n"))
-    }
-
     /** Une entrée de la table en flux, `/W [1 4 2]`, en gros-boutiste. */
     private fun ByteArrayOutputStream.row(type: Int, field: Long, second: Int) {
         write(type)
@@ -150,15 +144,48 @@ internal class HandWrittenPdf {
         write(second and BYTE)
     }
 
-    private companion object {
-        const val FREE_GENERATION = 0xFFFF
-        const val BYTE = 0xFF
+    companion object {
+        private const val FREE_GENERATION = 0xFFFF
+        private const val BYTE = 0xFF
+        private val STARTXREF = Regex("""startxref\s+(\d+)""")
+        private val SIZE = Regex("""/Size\s+(\d+)""")
 
-        fun stream(dictionary: String, content: ByteArray) =
+        /**
+         * [file] complété sous [output] d'un ajout en table classique, comme l'écrit un enregistrement incrémental : les
+         * objets de [objects] (numéro et corps) redéfinis en clair, le trailer de l'ajout désignant par `/Prev` la
+         * dernière section de [file]. Après un fichier hybride dont ils sont membres d'un flux d'objets, c'est la
+         * révision que le PdfRenderer d'Android 11 à 15 ne voit pas (D-061, E4).
+         */
+        fun updated(file: File, objects: Map<Int, String>, output: File): File {
+            val pdf = ByteArrayOutputStream()
+            val original = file.readBytes()
+            pdf.write(original)
+            val text = String(original, Charsets.ISO_8859_1)
+            val previous = STARTXREF.findAll(text).last().groupValues[1]
+            val size = maxOf(SIZE.findAll(text).last().groupValues[1].toInt(), objects.keys.max() + 1)
+            val offsets = objects.toSortedMap().mapValues { (number, body) ->
+                pdf.size().also { pdf.write(indirect(number, ascii(body))) }
+            }
+            val start = pdf.size()
+            val table = StringBuilder("xref\n")
+            offsets.forEach { (number, offset) -> table.append("$number 1\n%010d 00000 n\r\n".format(offset)) }
+            pdf.write(ascii("${table}trailer\n<< /Size $size /Root 1 0 R /Prev $previous >>\n"))
+            pdf.endSection(start)
+            output.writeBytes(pdf.toByteArray())
+            return output
+        }
+
+        private fun stream(dictionary: String, content: ByteArray) =
             ascii("$dictionary\nstream\n") + content + ascii("\nendstream")
 
-        fun indirect(number: Int, body: ByteArray) = ascii("$number 0 obj\n") + body + ascii("\nendobj\n")
+        private fun indirect(number: Int, body: ByteArray) = ascii("$number 0 obj\n") + body + ascii("\nendobj\n")
 
-        fun ascii(text: String) = text.toByteArray(Charsets.US_ASCII)
+        private fun ascii(text: String) = text.toByteArray(Charsets.US_ASCII)
+
+        /** La fin d'une section : la position de sa table, [start] (aucune : pas de `startxref`), puis `%%EOF`. */
+        private fun ByteArrayOutputStream.endSection(start: Int?) {
+            start?.let { write(ascii("startxref\n$it\n")) }
+            write(ascii("%%EOF\n"))
+        }
     }
 }

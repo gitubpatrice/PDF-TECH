@@ -242,9 +242,10 @@ private class SectionDeclarations {
 /**
  * Ce qui change l'image d'une redéfinition (D-062, B.5, point 3). Une annotation, un champ, une signature ne la
  * changent pas : PdfRenderer ne les dessine pas (D-028). Une page, un nœud de pages ou le catalogue la changent si une
- * clé hors de leur liste fermée de clés neutres diffère ; tout autre objet la change.
+ * clé hors de leur liste fermée de clés neutres diffère ; tout autre objet la change. Les deux listes se lisent dans
+ * les tests, qui éprouvent chacune de leurs clés sur l'appareil (B.5.4.2).
  */
-private object ImageKeys {
+internal object ImageKeys {
     fun changed(older: Map<String, List<String>>, newest: Map<String, List<String>>): Boolean {
         if (drawsNothing(newest)) return false
         val type = newest[TYPE]
@@ -267,11 +268,14 @@ private object ImageKeys {
     private const val FIELD_TYPE = "FT"
     private const val BYTE_RANGE = "ByteRange"
 
-    private val PAGE_NEUTRAL = setOf(
+    /** Les clés neutres d'une page ou d'un nœud de pages. */
+    val PAGE_NEUTRAL = setOf(
         "Annots", "StructParents", "Tabs", "Metadata", "PieceInfo", "LastModified", "AA", "B", "Thumb", "Trans", "Dur",
         "ID", "PZ", "SeparationInfo", "VP", "TrimBox", "BleedBox", "ArtBox", "BoxColorInfo", "AF",
     )
-    private val CATALOG_NEUTRAL = setOf(
+
+    /** Les clés neutres du catalogue. */
+    val CATALOG_NEUTRAL = setOf(
         "AcroForm", "Perms", "Names", "Dests", "Outlines", "Threads", "OpenAction", "AA", "URI", "Metadata",
         "StructTreeRoot", "MarkInfo", "Lang", "SpiderInfo", "OutputIntents", "PieceInfo", "Legal", "Requirements",
         "Collection", "ViewerPreferences", "PageLayout", "PageMode", "PageLabels", "DSS", "Extensions", "Version", "AF",

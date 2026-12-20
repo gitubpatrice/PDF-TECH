@@ -230,6 +230,8 @@ TESTS = {
     "ViewCopyTest": ("write.ViewCopyTest", INSTRUMENTED),
     "RewrittenCopyTest": ("service.RewrittenCopyTest", INSTRUMENTED),
     "SessionCopyTest": ("service.SessionCopyTest", INSTRUMENTED),
+    "RevisionKeysTest": ("pages.RevisionKeysTest", INSTRUMENTED),
+    "RevisionTruthTest": ("service.RevisionTruthTest", INSTRUMENTED),
 }
 
 
@@ -3528,6 +3530,27 @@ SESSIONS = [Sabotage(*entry) for entry in [
      "        held?.close()" + NL,
      "",
      "SessionCopyTest#anOpeningCancelledWhileItsProbeRunsGivesTheLaneBack"),
+    # B.5.4.2 : la règle de la détection éprouvée par l'appareil, clé par clé puis sur le corpus.
+    ("révision cachée : /Contents dite neutre", "document/HiddenRevisions.kt",
+     "\"ArtBox\", \"BoxColorInfo\", \"AF\",\n    )",
+     "\"ArtBox\", \"BoxColorInfo\", \"AF\", \"Contents\",\n    )",
+     "RevisionKeysTest#aKeyOfTheImageHidesTheRevisionWherePdfRendererShowsTheOldObject"),
+    ("révision cachée : /Resources dite neutre", "document/HiddenRevisions.kt",
+     "\"ArtBox\", \"BoxColorInfo\", \"AF\",\n    )",
+     "\"ArtBox\", \"BoxColorInfo\", \"AF\", \"Resources\",\n    )",
+     "RevisionKeysTest#aKeyOfTheImageHidesTheRevisionWherePdfRendererShowsTheOldObject"),
+    ("révision cachée : /OCProperties dite neutre", "document/HiddenRevisions.kt",
+     "\"Extensions\", \"Version\", \"AF\",\n    )",
+     "\"Extensions\", \"Version\", \"AF\", \"OCProperties\",\n    )",
+     "RevisionKeysTest#aKeyOfTheImageHidesTheRevisionWherePdfRendererShowsTheOldObject"),
+    ("révision cachée : état graphique pris pour une annotation", "document/HiddenRevisions.kt",
+     "val annotation = type == \"/Annot\" ||",
+     "val annotation = type == \"/Annot\" || type == \"/ExtGState\" ||",
+     "RevisionKeysTest#aKeyOfTheImageHidesTheRevisionWherePdfRendererShowsTheOldObject"),
+    ("révision cachée : aucun candidat retenu", "document/HiddenRevisions.kt",
+     "if (newest != null && newest != place) candidates += Candidate(number, stream)",
+     "if (newest != null && newest != place && candidates.size < 0) candidates += Candidate(number, stream)",
+     "RevisionTruthTest#theVersionedCorpusAndItsRevisionsShowWhatTheRuleSays", SOURCES, 35, 30),
 ]]
 
 SUITES = {

@@ -111,6 +111,9 @@ internal class OracleCase(
     /** Le chiffrement attendu de la sortie (`none`, `kept`, `reencrypted`) ; nul pour un refus. */
     val encryption: String? = expected.stringOrNull("encryption")
 
+    /** La sortie attendue est chiffrée, gardée ou rechiffrée. */
+    val encryptsOutput: Boolean get() = encryption != null && encryption != NO_ENCRYPTION
+
     /**
      * [first] et [second], deux sorties de ce cas, sont la même : égales au `/ID` près, que PdfBox tire de l'heure
      * quand l'entrée n'en a pas ; chiffrées, de même taille seulement, leurs vecteurs (et leurs clés, rechiffrées)
