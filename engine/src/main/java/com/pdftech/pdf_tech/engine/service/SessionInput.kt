@@ -21,29 +21,45 @@ import java.nio.channels.FileChannel
 /**
  * [read] sur un canal à PdfBox seul, ouvert sur un `dup` de [file], si les plafonds [limits] admettent le fichier
  * ([ToolLimits.admission]) : [read] prend le canal, qu'il ferme sur tout chemin comme `DocumentOpener` le fait, avec la
- * mémoire de travail que l'admission lui accorde dans [workspace]. Nul si [limits] refusent le fichier, le canal fermé.
- * [file] reste à la session (D-062, B.4, point 5) : son analyse et sa sonde de chiffrement le lisent ainsi.
+ * mémoire de travail que l'admission lui accorde dans [workspace]. Si [limits] refusent le fichier, ses refus, le canal
+ * fermé ([AdmittedRead.orIfRefused]). [file] reste à la session (D-062, B.4, point 5) : son analyse, sa sonde de
+ * chiffrement et sa copie réécrite le lisent ainsi.
  *
  * @throws java.io.IOException les octets du fichier ne se lisent pas, ou le dossier de la mémoire ne s'emploie pas.
  */
-internal fun <T : Any> admittedRead(
+internal fun <T> admittedRead(
     file: ParcelFileDescriptor,
     limits: ToolLimits,
     workspace: Workspace,
     checkpoint: () -> Unit,
     read: (FileChannel, PdfMemory) -> T,
-): T? {
+): AdmittedRead<T> {
     val channel = ParcelFileDescriptor.AutoCloseInputStream(file.dup()).channel
     var given = false
     try {
-        val admission = limits.admission(ChannelBytes(channel, ChannelReads(), checkpoint), checkpoint)
-        if (admission !is Admission.Admitted) return null
-        val memory = workspace.memory(admission.working)
+        val working = when (val admission = limits.admission(ChannelBytes(channel, ChannelReads(), checkpoint), checkpoint)) {
+            is Admission.Refused -> return AdmittedRead.Refused(admission.reasons)
+            is Admission.Admitted -> admission.working
+        }
+        val memory = workspace.memory(working)
         given = true
-        return read(channel, memory)
+        return AdmittedRead.Read(read(channel, memory))
     } finally {
         if (!given) channel.close()
     }
+}
+
+/** Ce que rend [admittedRead] : ce qu'a lu `read`, ou les refus de l'admission (R-11, tous à la fois). */
+internal sealed interface AdmittedRead<out T> {
+    class Read<T>(val value: T) : AdmittedRead<T>
+
+    class Refused(val reasons: List<Refusal.TooLarge>) : AdmittedRead<Nothing>
+}
+
+/** Ce qu'a lu `read` ([admittedRead]), ou ce que [refused] fait des refus de l'admission. */
+internal inline fun <T> AdmittedRead<T>.orIfRefused(refused: (List<Refusal.TooLarge>) -> T): T = when (this) {
+    is AdmittedRead.Read -> value
+    is AdmittedRead.Refused -> refused(reasons)
 }
 
 /** L'entrée d'une session telle que PdfRenderer la lit (D-062, B5.1), ou ce qui la refuse. */

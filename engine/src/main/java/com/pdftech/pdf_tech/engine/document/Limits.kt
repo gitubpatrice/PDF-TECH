@@ -80,6 +80,13 @@ internal class ToolLimits(
     val pages = Limit(LimitKind.PAGES, pages)
     val revisionBytes = Limit(LimitKind.REVISION_BYTES, revisionBytes)
 
+    /**
+     * Ce qu'écrirait au plus la copie réécrite d'une session (D-062, B.5.3, point 7) : trois fois le plafond d'entrée
+     * de tout fichier, la borne pouvant valoir trois fois l'écrit (`SavePlan`). Dérivé de [inputBytes], [forHeap] et
+     * [withoutStreams] le portent. Provisoire : C le mesure.
+     */
+    val rewrittenBytes = Limit(LimitKind.REWRITTEN_BYTES, inputBytes timesSaturated REWRITTEN_PER_INPUT_BYTE)
+
     /** Les plafonds que porte le tas, ceux qu'abaisse [forHeap] : tous, sauf la mémoire de travail. */
     val heapBound: List<Limit> get() = listOf(inputBytes, encryptedInputBytes, objects, pages, revisionBytes)
 
@@ -174,6 +181,11 @@ internal class ToolLimits(
             revisionBytes.scaled(),
             working,
         )
+    }
+
+    private companion object {
+        /** La copie réécrite, au plus, par octet du plafond d'entrée ([rewrittenBytes]). */
+        const val REWRITTEN_PER_INPUT_BYTE = 3L
     }
 }
 

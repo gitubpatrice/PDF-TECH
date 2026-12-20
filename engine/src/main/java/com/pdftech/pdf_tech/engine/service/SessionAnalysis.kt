@@ -110,7 +110,7 @@ internal class SessionAnalysis(
     private fun judged(file: ParcelFileDescriptor, workspace: Workspace, rasterPages: Int): AnalysisEnd =
         admittedRead(file, limits, workspace, slot::check) { channel, memory ->
             opened(rules.pdfBox.open(channel, request.password, memory, slot::check), rasterPages)
-        } ?: AnalysisEnd.RenderOnly(RenderOnlyReason.TOO_LARGE)
+        }.orIfRefused { AnalysisEnd.RenderOnly(RenderOnlyReason.TOO_LARGE) }
 
     /**
      * Le verdict sur ce qu'a donné l'ouverture : un refus de PdfBox (mot de passe, illisible) laisse le document se

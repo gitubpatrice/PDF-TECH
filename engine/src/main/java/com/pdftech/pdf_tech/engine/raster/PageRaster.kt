@@ -38,6 +38,12 @@ internal fun interface RasterOpener {
      * rendu.
      */
     val isSpoiled: Boolean get() = false
+
+    /**
+     * Un refus le perd pour le processus ([isSpoiled]) : PdfRenderer sous Android 8.0 et 8.1 (D-062, B6). Une session
+     * ne lui donne alors aucun chiffré que PdfBox lit (B.5.3, point 1).
+     */
+    val refusalSpoils: Boolean get() = false
 }
 
 /** Ce que rend l'ouverture d'un document à rendre. */
@@ -97,6 +103,8 @@ internal object PdfRendererOpener : RasterOpener {
 
     override val takesPassword: Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM
 
+    override val refusalSpoils: Boolean = Build.VERSION.SDK_INT <= Build.VERSION_CODES.O_MR1
+
     override fun open(file: ParcelFileDescriptor, password: Password?): RasterOpening {
         require(password == null || takesPassword) { "un mot de passe que PdfRenderer ne prend pas" }
         if (spoiled) return RasterOpening.Lost
@@ -123,9 +131,9 @@ internal object PdfRendererOpener : RasterOpener {
             PdfRenderer(file)
         }
 
-    /** [refusal], le refus de PDFium, qui perd PdfRenderer pour le processus sous Android 8. */
+    /** [refusal], le refus de PDFium, qui perd PdfRenderer pour le processus sous Android 8 ([refusalSpoils]). */
     private fun refused(refusal: RasterOpening): RasterOpening {
-        if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.O_MR1) spoiled = true
+        if (refusalSpoils) spoiled = true
         return refusal
     }
 }

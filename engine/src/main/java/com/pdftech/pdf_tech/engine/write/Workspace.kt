@@ -18,7 +18,7 @@ import java.nio.file.LinkOption
  * Il y crée `scratch/`, le dossier d'appoint de PdfBox, qu'il vide au début et à la fin de chaque étape, quelle qu'en
  * soit l'issue, `input/`, où `check` copie l'entrée jugée, et `out/`, où il écrit ses sorties (D-057). Une session de
  * la visionneuse y laisse aussi la marque du passage dans PdfRenderer en cours quand `:pdf` s'est arrêté
- * ([com.pdftech.pdf_tech.engine.client.RenderMark]).
+ * ([com.pdftech.pdf_tech.engine.client.RenderMark]), et y crée sa copie réécrite, dans `view/`, sans nom ([viewCopy]).
  *
  * @throws IllegalStateException l'appli n'a pas créé l'espace.
  * @throws IOException `scratch/` ne se crée pas, ou c'est un lien : il n'est pas au moteur.
@@ -32,6 +32,7 @@ internal class Workspace(
     private val scratch = File(directory, SCRATCH)
     private val input = File(directory, INPUT)
     private val outputs = File(directory, OUT)
+    private val view = File(directory, VIEW)
 
     init {
         check(directory.isDirectory) { "espace de travail absent" }
@@ -115,6 +116,18 @@ internal class Workspace(
     }
 
     /**
+     * La copie réécrite d'une session de la visionneuse, sans nom ([ViewCopy] ; D-062, B.5.3, point 5), dans `view/`,
+     * créé au besoin et vidé de ce qu'un plantage y a laissé : une session à la fois par espace, une copie à la fois.
+     *
+     * @throws IOException `view/` ne se crée pas, ou c'est un lien ; la copie ne se crée pas sans nom.
+     */
+    fun viewCopy(): ViewCopy {
+        if (!view.isRealDirectory() && !view.mkdir()) throw IOException("dossier de la copie à montrer impossible à créer")
+        view.listFiles()?.forEach(::deleteTree)
+        return ViewCopy.createIn(view)
+    }
+
+    /**
      * Vide `out/` : le début de `run`. Une sortie restée d'un essai précédent du même plan (mort de `:pdf`, annulation
      * arrivée après le renommage) ne fait donc pas échouer sa relance.
      */
@@ -147,6 +160,9 @@ internal class Workspace(
 
         /** Le dossier des sorties, dans l'espace : la porte les y lit (D-053, D-057). */
         const val OUT = "out"
+
+        /** Le dossier de la copie réécrite d'une session, le temps de la créer sans nom (D-062, B.5.3). */
+        const val VIEW = "view"
 
         /** Le suffixe d'un fichier pas encore fini : une sortie, la copie de l'entrée. */
         const val PART = ".part"

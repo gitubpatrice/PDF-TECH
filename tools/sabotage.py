@@ -227,6 +227,7 @@ TESTS = {
     "SessionRevisionsTest": ("service.SessionRevisionsTest", INSTRUMENTED),
     "RenderChoiceTest": ("service.RenderChoiceTest", JVM),
     "ToolThreadTest": ("service.ToolThreadTest", JVM),
+    "ViewCopyTest": ("write.ViewCopyTest", INSTRUMENTED),
 }
 
 
@@ -337,8 +338,8 @@ FRONTIER = [Sabotage(*entry) for entry in [
      "anExhaustedEngineStartsNothingMoreAndStopsItself"),
     # D-061, E4, T3 : un débordement de pile dans l'outil vient du document.
     ("débordement de pile de l'outil dit interne", "service/Ends.kt",
-     "    ended(JobEnd.Refused(listOf(Refusal.Unreadable)))",
-     "    ended(JobEnd.Failed(Failure.Internal))",
+     "    is StackOverflowError -> JobEnd.Refused(listOf(Refusal.Unreadable))",
+     "    is StackOverflowError -> JobEnd.Failed(Failure.Internal)",
      "aStackOverflowInTheToolRefusesTheDocumentAndTheEngineLivesOn"),
     # D-061, E4, T2a : la tâche finie ou abandonnée annule l'ouverture en cours.
     ("ouverture d'entrée jamais annulée", "client/InputOpener.kt",
@@ -397,9 +398,8 @@ FRONTIER = [Sabotage(*entry) for entry in [
      "",
      "aJobLaunchedAfterCloseIsAProgrammingError"),
     ("attrape-tout retiré", "service/Ends.kt",
-     "} catch (failure: Exception) {" + NL
-     + "    ended(JobEnd.Failed(failureOf(failure)))" + NL + "}",
-     "}",
+     "    is Exception -> JobEnd.Failed(failureOf(thrown))" + NL,
+     "",
      "aToolThatThrowsFailsTheJobAndTheEngineLivesOn"),
     ("refus d'exécution changé en échec", "client/Wire.kt",
      "    is JobEnd.Planned, JobEnd.Cancelled -> Outcome.Failed(Failure.Internal)" + NL
@@ -1370,13 +1370,13 @@ PLACE = [Sabotage(*entry) for entry in [
      "        checkpoint()" + NL,
      "",
      "WrittenSizeTest#the count reads the cancellation within a single large object"),
-    ("sortie sans limite", "write/PendingOutput.kt",
-     "            if (length > limitBytes - written) throw OutputOverrunException(limitBytes)",
-     "            if (length < 0) throw OutputOverrunException(limitBytes)",
+    ("sortie sans limite", "write/BoundedOutput.kt",
+     "        if (length > limitBytes - written) throw OutputOverrunException(limitBytes)",
+     "        if (length < 0) throw OutputOverrunException(limitBytes)",
      "WorkspaceTest"),
-    ("sortie de l'outil sans limite", "write/PendingOutput.kt",
-     "            if (length > limitBytes - written) throw OutputOverrunException(limitBytes)",
-     "            if (length < 0) throw OutputOverrunException(limitBytes)",
+    ("sortie de l'outil sans limite", "write/BoundedOutput.kt",
+     "        if (length > limitBytes - written) throw OutputOverrunException(limitBytes)",
+     "        if (length < 0) throw OutputOverrunException(limitBytes)",
      "anOutputBeyondItsCountIsAnInternalFailureThatLeavesNoOutput"),
     ("sortie ouverte sans sa borne", "job/DocumentTask.kt",
      "scope.workspace.newOutput(OUTPUT, size.outputBytes, scope::checkpoint).use { output ->",
@@ -2411,8 +2411,8 @@ SERVICE = [Sabotage(*entry) for entry in [
      "    } catch (expected: VirtualMachineError) {\n        malformed",
      HEAP_BOMB),
     ("tas épuisé dit interne", "service/Ends.kt",
-     "    ended(JobEnd.Failed(Failure.OutOfMemory))",
-     "    ended(JobEnd.Failed(Failure.Internal))",
+     "    is OutOfMemoryError -> JobEnd.Failed(Failure.OutOfMemory)",
+     "    is OutOfMemoryError -> JobEnd.Failed(Failure.Internal)",
      HEAP_BOMB),
     ("tas épuisé laissé vivant, par PdfBox", "client/EngineJobs.kt",
      "                if (result.exhaustsEngine) link.stop(StopCause.Exhausted)",
@@ -2555,19 +2555,19 @@ COEUR = [Sabotage(*entry) for entry in [
      "            if (!committed) part.delete()",
      "            if (!committed) part.exists()",
      HEART),
-    ("écriture d'une réécriture complète sans point d'annulation", "write/PendingOutput.kt",
-     "            checkpoint()\n            if (length > limitBytes - written)",
-     "            if (length > limitBytes - written)",
+    ("écriture d'une réécriture complète sans point d'annulation", "write/BoundedOutput.kt",
+     "        checkpoint()\n        if (length > limitBytes - written)",
+     "        if (length > limitBytes - written)",
      HEART),
-    ("écriture d'une sortie sans point d'annulation", "write/PendingOutput.kt",
-     "            checkpoint()\n            if (length > limitBytes - written)",
-     "            if (length > limitBytes - written)",
+    ("écriture d'une sortie sans point d'annulation", "write/BoundedOutput.kt",
+     "        checkpoint()\n        if (length > limitBytes - written)",
+     "        if (length > limitBytes - written)",
      "WorkspaceTest#an output checks for cancellation before each write and its count"),
-    ("annulation d'une écriture après son compte", "write/PendingOutput.kt",
-     "            checkpoint()\n            if (length > limitBytes - written) throw OutputOverrunException(limitBytes)\n"
-     "            written += length",
-     "            if (length > limitBytes - written) throw OutputOverrunException(limitBytes)\n"
-     "            written += length\n            checkpoint()",
+    ("annulation d'une écriture après son compte", "write/BoundedOutput.kt",
+     "        checkpoint()\n        if (length > limitBytes - written) throw OutputOverrunException(limitBytes)\n"
+     "        written += length",
+     "        if (length > limitBytes - written) throw OutputOverrunException(limitBytes)\n"
+     "        written += length\n        checkpoint()",
      "WorkspaceTest#an output checks for cancellation before each write and its count"),
 ]]
 
@@ -2816,11 +2816,11 @@ SESSIONS = [Sabotage(*entry) for entry in [
      "aPageTheDocumentCountsWithoutHavingItRendersAsInPdfRenderer", SOURCES, 34),
     # B.2, B6 : sous Android 8, un refus perd PdfRenderer pour `:pdf`, que le client arrête ; sinon, `:pdf` lui-même.
     ("PdfRenderer d'Android 8 gardé après un refus", "raster/PageRaster.kt",
-     "        if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.O_MR1) spoiled = true" + NL,
+     "        if (refusalSpoils) spoiled = true" + NL,
      "",
      "aFileThatIsNotAPdfIsUnreadableAndTheOpenSessionsRenderOn", SOURCES, 27),
     ("PdfRenderer perdu sous toutes les versions", "raster/PageRaster.kt",
-     "        if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.O_MR1) spoiled = true",
+     "        if (refusalSpoils) spoiled = true",
      "        spoiled = true",
      "anEncryptedFileTheProbeCannotReadIsJudgedByPdfRendererAndTheOpenSessionsRenderOn", SOURCES, 0, 28),
     ("processus perdu que le client n'arrête pas", "client/SessionListener.kt",
@@ -3071,8 +3071,8 @@ SESSIONS = [Sabotage(*entry) for entry in [
      "    private val limits = rules.inputLimits",
      "SessionAnalysisTest#aDocumentOverThePagesOfTheAnalysisIsRenderOnlyAsTooLarge"),
     ("refus de la passe pris pour une analyse", "service/SessionAnalysis.kt",
-     "        } ?: AnalysisEnd.RenderOnly(RenderOnlyReason.TOO_LARGE)",
-     "        } ?: AnalysisEnd.Analysed",
+     "        }.orIfRefused { AnalysisEnd.RenderOnly(RenderOnlyReason.TOO_LARGE) }",
+     "        }.orIfRefused { AnalysisEnd.Analysed }",
      "SessionAnalysisTest#aDocumentOverTheSizeOfTheAnalysisIsRenderOnlyAsTooLarge"),
     ("refus de PdfBox pris pour une analyse", "service/SessionAnalysis.kt",
      "is Opening.Refused -> AnalysisEnd.RenderOnly(RenderOnlyReason.UNREADABLE)",
@@ -3295,8 +3295,8 @@ SESSIONS = [Sabotage(*entry) for entry in [
      "ToolThreadTest#session tasks pass before the tasks queued at the end, after the task in progress, "
      "each queue in its order"),
     ("file des outils servie d'abord", "service/ToolThread.kt",
-     "        var task = sessions.removeFirstOrNull() ?: tools.removeFirstOrNull()",
-     "        var task = tools.removeFirstOrNull() ?: sessions.removeFirstOrNull()",
+     "sessions.removeFirstOrNull() ?: tools.takeIf { holds == 0 }?.removeFirstOrNull()",
+     "tools.takeIf { holds == 0 }?.removeFirstOrNull() ?: sessions.removeFirstOrNull()",
      "ToolThreadTest#session tasks pass before the tasks queued at the end, after the task in progress, "
      "each queue in its order"),
     ("sonde au bout de la voie", "service/PriorityTask.kt",
@@ -3346,9 +3346,7 @@ SESSIONS = [Sabotage(*entry) for entry in [
      "work()",
      "SessionEncryptionTest#aProbeWaitingWhileAToolJobRunsOutOfMemoryNeverRuns"),
     ("processus épuisé pris pour une erreur interne", "service/Ends.kt",
-     "} catch (expected: ExhaustedEngineException) {" + NL
-     + "    // Le processus va s'arrêter : ce qui n'y a pas commencé finit comme s'il l'était déjà (D-061, E4)." + NL
-     + "    ended(JobEnd.Failed(Failure.EngineStopped))" + NL,
+     "    is ExhaustedEngineException -> JobEnd.Failed(Failure.EngineStopped)" + NL,
      "",
      "SessionEncryptionTest#aProbeWaitingWhileAToolJobRunsOutOfMemoryNeverRuns"),
     ("sonde en échec prise pour aucune révision", "service/RenderSource.kt",
@@ -3372,6 +3370,53 @@ SESSIONS = [Sabotage(*entry) for entry in [
      "val AFFECTED_APIS = API_30..API_35",
      "val AFFECTED_APIS = (API_30 - 1)..(API_35 - 1)",
      "RotationOracleTest#aRotationAddedByARevisionTurnsOnScreenWhereverPdfRendererReadsTheRevision", SOURCES, 35, 35),
+    # B.5.3.1, point 3 : la voie tenue par une ouverture, de sa première tâche à sa fin.
+    ("voie tenue ignorée", "service/ToolThread.kt",
+     "tools.takeIf { holds == 0 }?.removeFirstOrNull()",
+     "tools.takeIf { holds >= 0 }?.removeFirstOrNull()",
+     "ToolThreadTest#while an opening holds the lane no tool task starts, session tasks do, and the tools run once it "
+     "is released"),
+    ("voie rendue sans réveil", "service/ToolThread.kt",
+     "                holds--" + NL + "                queued.signal()",
+     "                holds--",
+     "ToolThreadTest#while an opening holds the lane no tool task starts, session tasks do, and the tools run once it "
+     "is released"),
+    ("deux tenues prises pour une", "service/ToolThread.kt",
+     "        lock.withLock { holds++ }",
+     "        lock.withLock { holds = 1 }",
+     "ToolThreadTest#the lane stays held until every opening that holds it releases it"),
+    ("tenue rendue deux fois acceptée", "service/ToolThread.kt",
+     '                check(!released) { "voie rendue deux fois" }' + NL,
+     "",
+     "ToolThreadTest#a hold is released once"),
+    # B.5.3.1, point 5 : la copie sans nom.
+    ("nom de la copie gardé", "write/ViewCopy.kt",
+     "                errno { Os.remove(path) }" + NL,
+     "",
+     "ViewCopyTest#aCopyHasNoNameBeforeItsFirstByteAndItsTwoDescriptorsReachTheSameFile"),
+    ("copie et réouverture qui suivent un lien", "write/ViewCopy.kt",
+     "        private val CREATE_FLAGS = OsConstants.O_CREAT or OsConstants.O_EXCL or OsConstants.O_NOFOLLOW"
+     " or OsConstants.O_RDWR" + NL + "        private val READ_FLAGS = OsConstants.O_RDONLY or OsConstants.O_NOFOLLOW",
+     "        private val CREATE_FLAGS = OsConstants.O_CREAT or OsConstants.O_RDWR" + NL
+     + "        private val READ_FLAGS = OsConstants.O_RDONLY",
+     "ViewCopyTest#aLinkInPlaceOfTheCopyIsNotFollowedAndNothingIsWrittenWhereItPoints"),
+    ("copie donnée à PdfRenderer en écriture", "write/ViewCopy.kt",
+     "        private val READ_FLAGS = OsConstants.O_RDONLY or OsConstants.O_NOFOLLOW",
+     "        private val READ_FLAGS = OsConstants.O_RDWR or OsConstants.O_NOFOLLOW",
+     "ViewCopyTest#theDescriptorGivenToPdfRendererIsReadOnly"),
+    ("reste d'un plantage gardé dans view/", "write/Workspace.kt",
+     "        view.listFiles()?.forEach(::deleteTree)" + NL,
+     "",
+     "ViewCopyTest#whatACrashLeftInViewIsClearedWithoutFollowingItsLinksAndTheCopyIsMade"),
+    ("view/ suivi quand c'est un lien", "write/Workspace.kt",
+     "        if (!view.isRealDirectory() && !view.mkdir())",
+     "        if (!view.isDirectory && !view.mkdir())",
+     "ViewCopyTest#aViewThatIsALinkIsRefusedAndNothingIsCreatedWhereItPoints"),
+    # B.5.3.1, point 7 : le plafond de la copie, dérivé de celui de l'entrée.
+    ("plafond de la copie pris sur celui des chiffrés", "document/Limits.kt",
+     "Limit(LimitKind.REWRITTEN_BYTES, inputBytes timesSaturated REWRITTEN_PER_INPUT_BYTE)",
+     "Limit(LimitKind.REWRITTEN_BYTES, encryptedInputBytes timesSaturated REWRITTEN_PER_INPUT_BYTE)",
+     "LimitsTest#the rewritten copy is bounded by three times the input ceiling, which carries it"),
 ]]
 
 SUITES = {

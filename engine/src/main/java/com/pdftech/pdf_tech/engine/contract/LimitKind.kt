@@ -26,4 +26,10 @@ public enum class LimitKind {
 
     /** La révision d'un ajout incrémental, en octets : `COSWriter` la tient en mémoire avant de l'écrire. */
     REVISION_BYTES,
+
+    /**
+     * La copie réécrite d'un document que la visionneuse montre par elle (D-062, B.5.3), en octets : ce qu'elle
+     * écrirait au plus sur le disque.
+     */
+    REWRITTEN_BYTES,
 }

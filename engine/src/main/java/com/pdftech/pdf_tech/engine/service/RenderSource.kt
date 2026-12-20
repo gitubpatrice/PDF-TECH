@@ -92,7 +92,7 @@ internal class RenderSource(
         val task = PriorityTask {
             admittedRead(file, rules.inputLimits.withoutStreams(), workspace, ::checkpoint) { channel, memory ->
                 rules.prober.probe(channel, password, memory, ::checkpoint)
-            } ?: EncryptionProbe.Unread
+            }.orIfRefused { EncryptionProbe.Unread }
         }
         pending = task
         // Une annulation venue avant que [pending] la montre à [cancel] : la sonde finit en file, sans tourner.

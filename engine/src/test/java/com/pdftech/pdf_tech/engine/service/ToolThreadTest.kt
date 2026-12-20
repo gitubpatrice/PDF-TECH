@@ -2,6 +2,7 @@ package com.pdftech.pdf_tech.engine.service
 
 import com.google.common.truth.Truth.assertThat
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -42,6 +43,52 @@ class ToolThreadTest {
         assertThat(ran).containsExactly("session", "outil").inOrder()
     }
 
+    @Test
+    fun `while an opening holds the lane no tool task starts, session tasks do, and the tools run once it is released`() {
+        val hold = thread.hold()
+        val tool = CountDownLatch(1)
+        thread.execute {
+            ran += "outil"
+            tool.countDown()
+        }
+        val session = CountDownLatch(1)
+        thread.executeFirst {
+            ran += "session"
+            session.countDown()
+        }
+
+        assertThat(session.await(WAIT_SECONDS, TimeUnit.SECONDS)).isTrue()
+        // La voie libre, l'outil commencerait aussitôt la tâche de session finie, sur le même fil.
+        assertThat(tool.await(HELD_MILLIS, TimeUnit.MILLISECONDS)).isFalse()
+        hold.close()
+
+        assertThat(tool.await(WAIT_SECONDS, TimeUnit.SECONDS)).isTrue()
+        assertThat(ran).containsExactly("session", "outil").inOrder()
+    }
+
+    @Test
+    fun `the lane stays held until every opening that holds it releases it`() {
+        val first = thread.hold()
+        val second = thread.hold()
+        val tool = CountDownLatch(1)
+        thread.execute { tool.countDown() }
+
+        first.close()
+        assertThat(tool.await(HELD_MILLIS, TimeUnit.MILLISECONDS)).isFalse()
+        second.close()
+
+        assertThat(tool.await(WAIT_SECONDS, TimeUnit.SECONDS)).isTrue()
+    }
+
+    @Test
+    fun `a hold is released once`() {
+        val hold = thread.hold()
+        hold.close()
+
+        assertThrows<IllegalStateException> { hold.close() }
+        drained()
+    }
+
     /** Attend que le fil ait fini tout ce qui est en file avant une tâche mise au bout. */
     private fun drained() {
         val done = CountDownLatch(1)
@@ -52,5 +99,8 @@ class ToolThreadTest {
     private companion object {
         const val IN_PROGRESS = "en cours"
         const val WAIT_SECONDS = 10L
+
+        /** Ce qu'un outil que rien ne retient met, au plus, à commencer sur un fil qui l'attend : largement. */
+        const val HELD_MILLIS = 300L
     }
 }

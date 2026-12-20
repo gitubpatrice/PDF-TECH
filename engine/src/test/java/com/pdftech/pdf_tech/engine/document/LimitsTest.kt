@@ -120,6 +120,22 @@ class LimitsTest {
         )
     }
 
+    /**
+     * La copie réécrite d'une session (D-062, B.5.3, point 7) : au plus trois fois le plafond d'entrée, dérivé de lui,
+     * donc porté par le tas et par la lecture sans flux ; sans dépasser un `Long`.
+     */
+    @Test
+    fun `the rewritten copy is bounded by three times the input ceiling, which carries it`() {
+        val reference = Limits.ROTATE
+        for (lowered in listOf(reference, reference.forHeap(96 * MIB), reference.withoutStreams())) {
+            assertThat(lowered.rewrittenBytes.kind).isEqualTo(LimitKind.REWRITTEN_BYTES)
+            assertThat(lowered.rewrittenBytes.ceiling).isEqualTo(3 * lowered.inputBytes.ceiling)
+        }
+        val huge = limits(inputBytes = Long.MAX_VALUE, encryptedInputBytes = Long.MAX_VALUE)
+
+        assertThat(huge.rewrittenBytes.ceiling).isEqualTo(Long.MAX_VALUE)
+    }
+
     /** Admis, un document reçoit le plafond de sa mémoire de travail, ses flux comptés par la passe. */
     @Test
     fun `an admitted document is given the ceiling of its working memory`() {
