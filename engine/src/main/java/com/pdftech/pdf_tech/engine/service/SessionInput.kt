@@ -4,7 +4,11 @@ import android.os.ParcelFileDescriptor
 import com.pdftech.pdf_tech.engine.contract.InputProblem
 import com.pdftech.pdf_tech.engine.contract.InputRef
 import com.pdftech.pdf_tech.engine.contract.Refusal
+import com.pdftech.pdf_tech.engine.document.Admission
+import com.pdftech.pdf_tech.engine.document.ChannelBytes
+import com.pdftech.pdf_tech.engine.document.ChannelReads
 import com.pdftech.pdf_tech.engine.document.InputReadException
+import com.pdftech.pdf_tech.engine.document.PdfMemory
 import com.pdftech.pdf_tech.engine.document.ToolLimits
 import com.pdftech.pdf_tech.engine.job.Copying
 import com.pdftech.pdf_tech.engine.job.InputCopy
@@ -12,6 +16,35 @@ import com.pdftech.pdf_tech.engine.job.InputUnavailableException
 import com.pdftech.pdf_tech.engine.job.JobCancelledException
 import com.pdftech.pdf_tech.engine.job.Meter
 import com.pdftech.pdf_tech.engine.write.Workspace
+import java.nio.channels.FileChannel
+
+/**
+ * [read] sur un canal à PdfBox seul, ouvert sur un `dup` de [file], si les plafonds [limits] admettent le fichier
+ * ([ToolLimits.admission]) : [read] prend le canal, qu'il ferme sur tout chemin comme `DocumentOpener` le fait, avec la
+ * mémoire de travail que l'admission lui accorde dans [workspace]. Nul si [limits] refusent le fichier, le canal fermé.
+ * [file] reste à la session (D-062, B.4, point 5) : son analyse et sa sonde de chiffrement le lisent ainsi.
+ *
+ * @throws java.io.IOException les octets du fichier ne se lisent pas, ou le dossier de la mémoire ne s'emploie pas.
+ */
+internal fun <T : Any> admittedRead(
+    file: ParcelFileDescriptor,
+    limits: ToolLimits,
+    workspace: Workspace,
+    checkpoint: () -> Unit,
+    read: (FileChannel, PdfMemory) -> T,
+): T? {
+    val channel = ParcelFileDescriptor.AutoCloseInputStream(file.dup()).channel
+    var given = false
+    try {
+        val admission = limits.admission(ChannelBytes(channel, ChannelReads(), checkpoint), checkpoint)
+        if (admission !is Admission.Admitted) return null
+        val memory = workspace.memory(admission.working)
+        given = true
+        return read(channel, memory)
+    } finally {
+        if (!given) channel.close()
+    }
+}
 
 /** L'entrée d'une session telle que PdfRenderer la lit (D-062, B5.1), ou ce qui la refuse. */
 internal sealed interface SessionInput {

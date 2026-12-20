@@ -477,10 +477,11 @@ internal class SessionAnalysisTest : SessionHarness() {
     private object OnePageMore : RasterOpener {
         override val isSpoiled: Boolean get() = PdfRendererOpener.isSpoiled
 
-        override fun open(file: ParcelFileDescriptor): RasterOpening = when (val opening = PdfRendererOpener.open(file)) {
-            is RasterOpening.Opened -> RasterOpening.Opened(Miscounted(opening.document), opening.firstPage)
-            RasterOpening.Encrypted, RasterOpening.Unreadable, RasterOpening.Lost -> opening
-        }
+        override fun open(file: ParcelFileDescriptor, password: Password?): RasterOpening =
+            when (val opening = PdfRendererOpener.open(file, password)) {
+                is RasterOpening.Opened -> RasterOpening.Opened(Miscounted(opening.document), opening.firstPage)
+                RasterOpening.Encrypted, RasterOpening.Unreadable, RasterOpening.Lost -> opening
+            }
 
         private class Miscounted(document: RasterDocument) : RasterDocument by document {
             override val pages: Int = document.pages + 1
@@ -493,7 +494,7 @@ internal class SessionAnalysisTest : SessionHarness() {
         val opened = CompletableDeferred<ISession>()
         val released = CompletableDeferred<Unit>()
 
-        override fun opened(session: ISession, pages: Int, firstPage: PageSize) {
+        override fun opened(session: ISession, pages: Int, firstPage: PageSize, hidesRevisions: Boolean) {
             calls += OPENED
             if (closesOnOpened) session.close()
             opened.complete(session)

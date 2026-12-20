@@ -577,7 +577,14 @@ open class ProbeService(private val graceMillis: Long = GRACE_MILLIS) : Service(
         EngineBinder(
             ProbeTools(root),
             Workspaces(root, space, mainMemoryBytes = 0),
-            SessionRules(raster, SESSION_LIMITS, Tools.ofThisProcess().analysisLimits, PLACE_WAIT_MILLIS, ProbeAnalysis),
+            SessionRules(
+                raster,
+                SESSION_LIMITS,
+                Tools.ofThisProcess().analysisLimits,
+                PLACE_WAIT_MILLIS,
+                ProbeAnalysis,
+                ProbeEncryption,
+            ),
             graceMillis,
         )
     }

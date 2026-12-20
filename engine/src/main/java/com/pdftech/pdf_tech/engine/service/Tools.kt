@@ -17,8 +17,9 @@ internal class Tools(heapBytes: Long) : ToolDispatcher {
     private val rotate = Limits.ROTATE.forHeap(heapBytes)
 
     /**
-     * Les plafonds d'une session de la visionneuse au même tas, dont seule compte la taille d'une entrée copiée (D-062,
-     * B5.1) : ceux de Pivoter, jusqu'à ce que la partie C fixe les siens.
+     * Les plafonds de ce qu'une session de la visionneuse lit de son entrée avant PdfRenderer, au même tas : la copie
+     * d'un tube (D-062, B5.1), la sonde de chiffrement et la détection d'une révision cachée (B.5). Ceux de Pivoter,
+     * jusqu'à ce que la partie C fixe les siens.
      */
     val sessionLimits: ToolLimits get() = rotate
 

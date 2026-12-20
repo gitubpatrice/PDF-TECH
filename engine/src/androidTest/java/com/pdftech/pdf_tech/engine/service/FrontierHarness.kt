@@ -43,11 +43,15 @@ import com.pdftech.pdf_tech.engine.job.InputCopy
 import com.pdftech.pdf_tech.engine.write.DiskSpace
 import com.pdftech.pdf_tech.engine.write.Workspace
 import com.pdftech.pdf_tech.engine.write.Workspaces
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -201,6 +205,22 @@ internal abstract class FrontierHarness(serviceClass: Class<out Service> = Probe
                 on.run(plan, readsDocument).first { it.isInTheTool() }
             }
         }
+    }
+
+    /**
+     * Exécute [plan] en arrière-plan, et rend la main quand il tourne dans `:probe`, dans l'outil ([isInTheTool]) : ses
+     * événements, jusqu'à sa fin, ou jusqu'à ce que le test l'annule.
+     */
+    protected suspend fun runningInTheTool(
+        plan: AcceptedPlan<Outputs>,
+        on: EngineJobs = jobs,
+    ): Deferred<List<JobEvent<Outputs>>> {
+        val running = CompletableDeferred<Unit>()
+        val collected = scope.async(Dispatchers.IO) {
+            on.run(plan, readsDocument).onEach { if (it.isInTheTool()) running.complete(Unit) }.toList()
+        }
+        running.await()
+        return collected
     }
 
     protected fun opener(file: File, mode: Int = ParcelFileDescriptor.MODE_READ_ONLY) = InputOpener { _, _ ->

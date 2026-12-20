@@ -3,6 +3,7 @@ package com.pdftech.pdf_tech.engine.raster
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Matrix
+import android.graphics.pdf.LoadParams
 import android.graphics.pdf.PdfRenderer
 import android.os.Build
 import android.os.ParcelFileDescriptor
@@ -10,6 +11,7 @@ import com.pdftech.pdf_tech.engine.contract.PageFit
 import com.pdftech.pdf_tech.engine.contract.PageFrame
 import com.pdftech.pdf_tech.engine.contract.PageRender
 import com.pdftech.pdf_tech.engine.contract.PageSize
+import com.pdftech.pdf_tech.engine.contract.Password
 import java.io.IOException
 
 /**
@@ -19,10 +21,16 @@ import java.io.IOException
  */
 internal fun interface RasterOpener {
     /**
-     * Ouvre [file]. Ouvert, le document en devient propriétaire, et le ferme avec lui (perdu, à la fin du processus ;
-     * [isSpoiled]) ; refusé, ou s'il lève, [file] reste à l'appelant.
+     * Ouvre [file], avec [password] s'il en prend un ([takesPassword]). Ouvert, le document en devient propriétaire, et
+     * le ferme avec lui (perdu, à la fin du processus ; [isSpoiled]) ; refusé, ou s'il lève, [file] reste à l'appelant.
      */
-    fun open(file: ParcelFileDescriptor): RasterOpening
+    fun open(file: ParcelFileDescriptor, password: Password?): RasterOpening
+
+    /**
+     * Il prend un mot de passe : PdfRenderer, à partir de l'API 35 (`LoadParams` ; D-062, B.5, point 7). Sinon,
+     * [open] n'en reçoit jamais.
+     */
+    val takesPassword: Boolean get() = false
 
     /**
      * L'ouvreur est perdu pour le reste du processus (D-062, B6) : rien ne s'y ouvre plus ([RasterOpening.Lost]) ni ne
@@ -77,6 +85,9 @@ internal class RasterImage(val image: Bitmap, val page: PageSize)
  * appel. Après un refus, aucun document ne s'ouvre plus (`nativeGetPageCount` lève l'erreur gardée), et un document
  * ouvert lève en se fermant, avant d'avoir baissé le compte d'initialisation de PDFium. Android 9 a retiré ces
  * relectures.
+ *
+ * À partir de l'API 35, il prend un mot de passe (`LoadParams`, lu dans l'`android.jar` de l'API 35 ; D-062, B.5,
+ * point 7).
  */
 internal object PdfRendererOpener : RasterOpener {
     @Volatile
@@ -84,10 +95,13 @@ internal object PdfRendererOpener : RasterOpener {
 
     override val isSpoiled: Boolean get() = spoiled
 
-    override fun open(file: ParcelFileDescriptor): RasterOpening {
+    override val takesPassword: Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM
+
+    override fun open(file: ParcelFileDescriptor, password: Password?): RasterOpening {
+        require(password == null || takesPassword) { "un mot de passe que PdfRenderer ne prend pas" }
         if (spoiled) return RasterOpening.Lost
         return try {
-            val document = PdfRendererDocument(PdfRenderer(file))
+            val document = PdfRendererDocument(rendererOf(file, password))
             document.firstPage()?.let { firstPage -> RasterOpening.Opened(document, firstPage) } ?: run {
                 // Fermer le document ferme [file] : l'appelant ne le ferme qu'une fois de plus, sans effet.
                 document.close()
@@ -100,6 +114,14 @@ internal object PdfRendererOpener : RasterOpener {
             refused(RasterOpening.Unreadable)
         }
     }
+
+    /** PdfRenderer sur [file], avec [password] s'il y en a un. */
+    private fun rendererOf(file: ParcelFileDescriptor, password: Password?): PdfRenderer =
+        if (password != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            PdfRenderer(file, LoadParams.Builder().setPassword(password.text).build())
+        } else {
+            PdfRenderer(file)
+        }
 
     /** [refusal], le refus de PDFium, qui perd PdfRenderer pour le processus sous Android 8. */
     private fun refused(refusal: RasterOpening): RasterOpening {

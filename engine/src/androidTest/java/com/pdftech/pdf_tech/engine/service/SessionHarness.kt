@@ -16,6 +16,7 @@ import com.pdftech.pdf_tech.engine.client.ISession
 import com.pdftech.pdf_tech.engine.client.ISessionListener
 import com.pdftech.pdf_tech.engine.client.InputOpener
 import com.pdftech.pdf_tech.engine.client.InputSource
+import com.pdftech.pdf_tech.engine.client.JobResult
 import com.pdftech.pdf_tech.engine.client.RenderMark
 import com.pdftech.pdf_tech.engine.client.RenderReply
 import com.pdftech.pdf_tech.engine.client.SessionCalls
@@ -33,12 +34,15 @@ import com.pdftech.pdf_tech.engine.contract.Rendering
 import com.pdftech.pdf_tech.engine.contract.Session
 import com.pdftech.pdf_tech.engine.contract.SessionState
 import com.pdftech.pdf_tech.engine.contract.WorkspaceRef
+import com.pdftech.pdf_tech.engine.document.Corpus
+import com.pdftech.pdf_tech.engine.document.DocumentOpener
 import com.pdftech.pdf_tech.engine.document.Limits
 import com.pdftech.pdf_tech.engine.document.ToolLimits
 import com.pdftech.pdf_tech.engine.raster.PdfRendererOpener
 import com.pdftech.pdf_tech.engine.raster.RasterOpener
 import com.pdftech.pdf_tech.engine.write.DiskSpace
 import com.pdftech.pdf_tech.engine.write.Workspaces
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -47,6 +51,7 @@ import kotlinx.coroutines.withTimeout
 import org.junit.After
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Ce que partagent les tests des sessions de la visionneuse d'un processus à l'autre (D-062, B) : le processus du test
@@ -196,13 +201,15 @@ internal abstract class SessionHarness(
 
     /**
      * Les règles des sessions de ce processus : PdfRenderer, ou [raster] ; les plafonds de l'analyse de la production
-     * sur son tas, ou [analysisLimits] ; aucune attente d'une place, ou [placeWaitMillis].
+     * sur son tas, ou [analysisLimits] ; aucune attente d'une place, ou [placeWaitMillis] ; la sonde de chiffrement de
+     * la production, ou [prober].
      */
     protected fun rulesInThisProcess(
         raster: RasterOpener = PdfRendererOpener,
         analysisLimits: ToolLimits = Tools.ofThisProcess().analysisLimits,
         placeWaitMillis: Long = 0,
-    ) = SessionRules(raster, Limits.ROTATE, analysisLimits, placeWaitMillis)
+        prober: EncryptionProber = EncryptionProber(DocumentOpener::probe),
+    ) = SessionRules(raster, Limits.ROTATE, analysisLimits, placeWaitMillis, prober = prober)
 
     /** [test] sur un lien du service de la sonde, délié à la fin. */
     protected fun withLink(test: (EngineConnection) -> Unit) {
@@ -219,13 +226,42 @@ internal abstract class SessionHarness(
      * l'usage de `:pdf` qu'elle rend à sa fin.
      */
     protected fun clientSession(link: EngineConnection, listener: SessionListener, use: AutoCloseable) = ClientSession(
-        SessionOpening.Opened(EMPTY, 1, PageSize(1f, 1f)),
+        SessionOpening.Opened(EMPTY, 1, PageSize(1f, 1f), hidesRevisions = false),
         link,
         listener,
         RenderMark(directoryOf(newWorkspace())),
         SessionCalls(Dispatchers.IO, scope, Frontier.RENDER_MILLIS, GRACE_MILLIS),
         use,
     )
+
+    /** L'écouteur d'une session ouverte par son binder : il garde le binder de la session, et compte ses accusés. */
+    protected class HeldListener : ISessionListener.Stub() {
+        val opened = CompletableDeferred<ISession>()
+        val notOpened = CompletableDeferred<JobResult>()
+        val released = CompletableDeferred<Unit>()
+        val releases = AtomicInteger()
+
+        override fun opened(session: ISession, pages: Int, firstPage: PageSize, hidesRevisions: Boolean) {
+            opened.complete(session)
+        }
+
+        override fun notOpened(result: JobResult) {
+            notOpened.complete(result)
+            opened.completeExceptionally(IllegalStateException("session non ouverte : ${result.end}"))
+        }
+
+        // L'issue de l'analyse : `SessionAnalysisTest` la regarde.
+        override fun analysed() = Unit
+
+        override fun renderOnly(reason: Int) = Unit
+
+        override fun exhausted() = Unit
+
+        override fun released() {
+            releases.incrementAndGet()
+            released.complete(Unit)
+        }
+    }
 
     protected companion object {
         /** L'identifiant d'une session ouverte par le binder seul ; [EngineProcess] tire les siens au hasard. */
@@ -252,5 +288,21 @@ internal abstract class SessionHarness(
 
         /** Le rendu lent a passé le verrou et dort : un quart de son sommeil. */
         const val IN_FLIGHT_MILLIS = ProbeRaster.SLOW_MILLIS / 4
+
+        /** Un chiffré « propriétaire seul » : le mot de passe utilisateur vide l'ouvre. */
+        const val OWNER_ONLY = "chiffre-proprietaire-seul.pdf"
+
+        /** Un propriétaire vide, un utilisateur qui ne l'est pas : PdfBox l'ouvre sans mot de passe, PDFium non. */
+        const val EMPTY_OWNER = "limites/chiffre-proprietaire-vide.pdf"
+
+        const val CERTIFICATE = "chiffre-certificat.pdf"
+        const val UNKNOWN_ENCRYPTION = "limites/chiffre-filtre-inconnu.pdf"
+
+        /** Le mot de passe d'aucun fichier du corpus. */
+        const val WRONG_PASSWORD = "pas-le-bon"
+
+        /** Les mots de passe utilisateur et propriétaire du chiffré [name] du corpus, tels que son générateur les écrit. */
+        fun passwordsOf(name: String): Pair<Password, Password> =
+            Corpus.standardEncrypted.getValue(name).let { Password(it.user!!) to Password(it.owner!!) }
     }
 }

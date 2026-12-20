@@ -123,6 +123,15 @@ internal class ToolLimits(
         ObjectCount.of(source, objects.ceiling, largestWorking(source.length).ceiling, checkpoint)
 
     /**
+     * Ce que le PdfRenderer d'Android 11 à 15 cacherait de [source], de chaîne [chain] ([HiddenRevisions] ; D-062, B.5,
+     * point 3), lu comme [count] le lit : au plus le plafond d'objets d'entrées, les flux décodés sous la même borne.
+     *
+     * @throws java.io.IOException les octets de [source] ne se lisent pas.
+     */
+    fun hiddenRevision(source: ByteSource, chain: XrefChain, checkpoint: () -> Unit): HiddenRevision =
+        HiddenRevisions.of(source, chain, objects.ceiling, DecodingBudget(largestWorking(source.length).ceiling), checkpoint)
+
+    /**
      * Le plus grand plafond de mémoire de travail d'un document de [size] octets : admis, il a au plus le plafond
      * d'objets d'entrées de type 1.
      */

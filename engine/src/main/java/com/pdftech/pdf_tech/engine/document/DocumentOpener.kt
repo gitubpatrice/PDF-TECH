@@ -3,11 +3,13 @@ package com.pdftech.pdf_tech.engine.document
 import com.pdftech.pdf_tech.engine.contract.Password
 import com.pdftech.pdf_tech.engine.contract.Refusal
 import com.tom_roush.pdfbox.cos.COSDictionary
+import com.tom_roush.pdfbox.cos.COSDocument
 import com.tom_roush.pdfbox.cos.COSName
 import com.tom_roush.pdfbox.io.RandomAccessRead
 import com.tom_roush.pdfbox.pdfparser.PDFParser
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.encryption.InvalidPasswordException
+import com.tom_roush.pdfbox.pdmodel.encryption.PDEncryption
 import java.io.Closeable
 import java.io.IOException
 import java.nio.channels.FileChannel
@@ -19,6 +21,24 @@ internal sealed interface Opening {
 
     /** Il ne s'ouvre pas : le motif, que l'outil rend tel quel (R-11). */
     data class Refused(val reason: Refusal) : Opening
+}
+
+/**
+ * Ce que dit la sonde de chiffrement d'un fichier qui en nomme un ([DocumentOpener.probe] ; D-062, B.5, point 2) : quel
+ * mot de passe l'ouvre, ou pourquoi aucun.
+ */
+internal sealed interface EncryptionProbe {
+    /** Le mot de passe utilisateur vide l'ouvre : un chiffré « propriétaire seul », que PdfRenderer ouvre aussi. */
+    data object OpensWithoutPassword : EncryptionProbe
+
+    /** Il en faut un, et celui de la demande l'ouvre : celui de l'utilisateur, ou celui du propriétaire. */
+    data object OpensWithPassword : EncryptionProbe
+
+    /** Aucun mot de passe de la demande ne l'ouvre : [reason] dit pourquoi. */
+    data class Refused(val reason: Refusal) : EncryptionProbe
+
+    /** PdfBox ne le lit pas : la sonde ne conclut rien. */
+    data object Unread : EncryptionProbe
 }
 
 /** Un document ouvert, ses faits, son descripteur et la mémoire de travail de ses flux : fermés ensemble. */
@@ -97,6 +117,9 @@ internal class OpenedDocument(
  * illisible, car sans eux aucune garde ne peut juger ce qu'un outil lui ferait. Un document dont PdfBox a perdu une
  * partie que PdfRenderer lirait l'est aussi (D-060, décision 1) : l'écrire la perdrait en silence. Une erreur du
  * descripteur n'est pas un refus (§7) : elle sort d'ici en [InputReadException].
+ *
+ * Elle a une sonde ([probe]) : la même analyse, arrêtée une fois le déchiffrement préparé, qui dit quel mot de passe
+ * ouvre un fichier chiffré, avec les mêmes refus.
  */
 internal object DocumentOpener {
     private const val STANDARD = "Standard"
@@ -104,6 +127,9 @@ internal object DocumentOpener {
 
     /** Les révisions du gestionnaire standard qui passent le mot de passe par SASLprep (ISO 32000-2 §7.6.4.3.3). */
     private const val SASLPREP_REVISION = 5
+
+    /** Les refus du seul mot de passe : le dictionnaire de chiffrement a été lu. */
+    private val PASSWORD_REFUSALS = setOf(Refusal.PasswordRequired, Refusal.WrongPassword)
 
     /**
      * Ouvre le PDF de [channel], qui appartient dès lors à l'ouverture : il est fermé ici sur tout chemin, sauf celui
@@ -138,15 +164,75 @@ internal object DocumentOpener {
                 }
                 else -> Opening.Refused(refusal)
             }
-            checkpoint()
-            reads.failure?.let { throw it }
-            // Le disque n'est écrit que par la mémoire de travail : tout manque de place y est noté, qu'il ait fait
-            // échouer l'analyse, qu'il l'ait fait mentir (un objet à `null`), ou rien.
-            streams.checkRoom()
+            settle(checkpoint, reads, streams)
             opening = result
             return result
         } finally {
             if (opening !is Opening.Opened) closeTogether(document, channel, scratch)
+        }
+    }
+
+    /**
+     * La sonde de chiffrement (D-062, B.5, point 2) : l'analyse de PdfBox sur [channel] avec [password] (le mot de
+     * passe vide s'il est nul), arrêtée une fois le déchiffrement préparé (la clé calculée, le mot de passe vérifié),
+     * avant tout objet du document. Une seule : PdfBox y valide déjà la position de chaque objet de la table. Ce qu'elle
+     * en conclut, [probeOf]. Ses refus sont ceux de [open] ; un fichier qu'elle ne lit pas ne se juge pas. [channel] lui
+     * appartient, et se ferme ici sur tout chemin ; [memory] et [checkpoint], comme pour [open].
+     *
+     * @throws InputReadException le descripteur ne s'est pas lu, quoi que PdfBox en ait fait.
+     * @throws DiskFullException la mémoire de travail a manqué de place sur le disque.
+     * @throws TooLargeException la mémoire de travail a atteint son plafond, avant le disque.
+     */
+    fun probe(channel: FileChannel, password: Password?, memory: PdfMemory, checkpoint: () -> Unit): EncryptionProbe {
+        val reads = ChannelReads()
+        var scratch: WatchedScratch? = null
+        var parser: FilterRecordingParser? = null
+        try {
+            val source = ChannelRandomAccess(channel, reads, checkpoint)
+            val streams = WatchedScratch(memory).also { scratch = it }
+            val parsing = FilterRecordingParser(source, password?.text.orEmpty(), streams, checkpoint, decryptionOnly = true)
+            parser = parsing
+            val refusal = parse(parsing, password)
+            settle(checkpoint, reads, streams)
+            return probeOf(parsing, password, refusal)
+        } finally {
+            closeTogether(parser?.parsed, channel, scratch)
+        }
+    }
+
+    /**
+     * Ce qu'une analyse a pu taire, relevé à sa fin, quoi qu'elle ait conclu : l'annulation que PdfBox ou le filet de
+     * [orIfMalformed] ont avalée, l'erreur du descripteur ([reads]), le manque de place de [streams]. Le disque n'est
+     * écrit que par la mémoire de travail : tout manque de place y est noté, qu'il ait fait échouer l'analyse, qu'il
+     * l'ait fait mentir (un objet à `null`), ou rien.
+     */
+    private fun settle(checkpoint: () -> Unit, reads: ChannelReads, streams: WatchedScratch) {
+        checkpoint()
+        reads.failure?.let { throw it }
+        streams.checkRoom()
+    }
+
+    /**
+     * Ce que dit la sonde de [parser], analysé avec [password], refusé pour [refusal] (nul : passé). Le mot de passe vide
+     * ne compte que comme mot de passe utilisateur, vérifié par le calcul public de PdfBox ([UserPassword]) : PdfBox
+     * l'essaie d'abord comme propriétaire, PDFium jamais (D-061, E2), et PdfRenderer demande le mot de passe d'un
+     * propriétaire vide sous un utilisateur qui ne l'est pas (`limites/chiffre-proprietaire-vide`). S'il ouvre, le
+     * mot de passe donné n'y change rien. Une analyse illisible, ou qui n'a lu aucun chiffrement là où la chaîne en
+     * nomme un (un `/Encrypt` perdu par la réparation), ne conclut rien : PdfRenderer en juge.
+     */
+    private fun probeOf(parser: FilterRecordingParser, password: Password?, refusal: Refusal?): EncryptionProbe {
+        // Le dictionnaire de chiffrement se lit tel qu'il est : l'analyse a passé, ou seul le mot de passe a manqué.
+        val emptyUserPassword = parser.emptyUserPassword.takeIf { refusal == null || refusal in PASSWORD_REFUSALS }
+        return when {
+            emptyUserPassword == null -> if (refusal == null || refusal == Refusal.Unreadable) {
+                EncryptionProbe.Unread
+            } else {
+                EncryptionProbe.Refused(refusal)
+            }
+            emptyUserPassword -> EncryptionProbe.OpensWithoutPassword
+            refusal != null -> EncryptionProbe.Refused(refusal)
+            password == null -> EncryptionProbe.Refused(Refusal.PasswordRequired)
+            else -> EncryptionProbe.OpensWithPassword
         }
     }
 
@@ -248,17 +334,32 @@ internal fun closeTogether(vararg resources: Closeable?) {
  *
  * Il fait aussi échouer l'analyse qui a perdu une partie du document que PdfRenderer lirait (D-060, décision 1) :
  * l'écrire la perdrait en silence. [checkpoint] à chaque objet et à chaque page parcourus.
+ *
+ * Pour la sonde ([decryptionOnly] ; D-062, B.5, point 2), l'analyse s'arrête une fois le déchiffrement préparé : rien
+ * de ce que `/Root` et `/Info` atteignent ne se charge, aucune page ne se parcourt. Elle garde aussi, pour la même
+ * raison, si le mot de passe utilisateur vide ouvre le fichier ([emptyUserPassword]).
  */
 private class FilterRecordingParser(
     source: RandomAccessRead,
     password: String,
     scratch: WatchedScratch,
     private val checkpoint: () -> Unit,
+    private val decryptionOnly: Boolean = false,
 ) : PDFParser(source, password, scratch) {
     var filter: String? = null
         private set
     var revision: Int = 0
         private set
+
+    /**
+     * Sonde seule : le chiffrement lu s'ouvre avec le mot de passe utilisateur vide, vérifié pendant l'analyse, que
+     * l'échec ferme ; nul si aucun chiffrement ne s'est lu, ou ne s'est calculé.
+     */
+    var emptyUserPassword: Boolean? = null
+        private set
+
+    /** Ce que PdfBox a lu, une fois l'analyse passée ; nul avant, et après un échec, qui l'a fermé (`PDFParser.parse`). */
+    val parsed: COSDocument? get() = document
 
     /**
      * Appelé par `PDFParser.initialParse` une fois chargé tout ce que `/Root` et `/Info` atteignent (`parseDictObjects`)
@@ -282,8 +383,11 @@ private class FilterRecordingParser(
 
     override fun initialParse() {
         try {
-            super.initialParse()
-        } catch (e: IOException) {
+            // `retrieveTrailer` finit par préparer le déchiffrement sur ses deux chemins, la chaîne lue (`parseXref`) ou
+            // reconstruite (`rebuildTrailer`) : lu dans le bytecode de PdfBox-Android 2.0.27.0.
+            if (decryptionOnly) retrieveTrailer() else super.initialParse()
+        } finally {
+            // Le document est encore là : `PDFParser.parse` ne le ferme qu'à la sortie d'ici, sur une exception.
             val recorded = try {
                 encryption
             } catch (expected: IOException) {
@@ -291,7 +395,21 @@ private class FilterRecordingParser(
             }
             filter = recorded?.filter
             revision = recorded?.revision ?: 0
-            throw e
+            if (decryptionOnly) emptyUserPassword = recorded?.let(::opensWithTheEmptyUserPassword)
         }
     }
+
+    /**
+     * [recorded] s'ouvre avec le mot de passe utilisateur vide ; nul si son dictionnaire ne se calcule pas : la sonde ne
+     * sait pas. Le calcul est celui du gestionnaire standard : la sonde ne le lit que si l'analyse a passé, ou si seul
+     * le mot de passe a manqué, ce que lui seul dit.
+     */
+    private fun opensWithTheEmptyUserPassword(recorded: PDEncryption): Boolean? =
+        DocumentOpener.orIfMalformed(null) {
+            try {
+                UserPassword(document, recorded).opens("")
+            } catch (expected: IOException) {
+                null
+            }
+        }
 }

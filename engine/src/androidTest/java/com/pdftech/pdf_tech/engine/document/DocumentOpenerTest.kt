@@ -8,6 +8,8 @@ import com.google.common.truth.Truth.assertWithMessage
 import com.pdftech.pdf_tech.engine.contract.LimitKind
 import com.pdftech.pdf_tech.engine.contract.Password
 import com.pdftech.pdf_tech.engine.contract.Refusal
+import com.pdftech.pdf_tech.engine.document.ExpectedEncryption.Companion.PUBLIC_KEY
+import com.pdftech.pdf_tech.engine.document.ExpectedEncryption.Companion.STANDARD
 import com.pdftech.pdf_tech.engine.job.JobCancelledException
 import com.pdftech.pdf_tech.engine.write.Ballast
 import com.pdftech.pdf_tech.engine.write.onEmulator
@@ -88,7 +90,7 @@ class DocumentOpenerTest {
 
     @Test
     fun anEncryptedFileOpenedByItsOwnerGivesEveryRightAndItsUserPasswordWhereTheNormKeepsIt() {
-        val encrypted = standardEncrypted()
+        val encrypted = Corpus.standardEncrypted
         // Les branches de la règle : /O qui contient le mot de passe utilisateur (R2 à R4), certain s'il fait au plus
         // 30 octets, les empreintes de R5 et R6, où un mot de passe utilisateur non vide et distinct ne se retrouve
         // pas, et le mot de passe partagé.
@@ -121,7 +123,7 @@ class DocumentOpenerTest {
     @Test
     fun anEncryptedFileAsksForItsPasswordThenSaysAWrongOneIsWrong() {
         // Un propriétaire vide ouvre sans mot de passe : seul le non-vide verrouille.
-        val locked = standardEncrypted().filterValues { it.user!!.isNotEmpty() && it.owner!!.isNotEmpty() }
+        val locked = Corpus.standardEncrypted.filterValues { it.user!!.isNotEmpty() && it.owner!!.isNotEmpty() }
         assertThat(locked.values.any { it.revision!! > LAST_RC4_REVISION }).isTrue()
 
         for (name in locked.keys) {
@@ -439,10 +441,6 @@ class DocumentOpenerTest {
         return (opening as Opening.Refused).reason
     }
 
-    private fun standardEncrypted(): Map<String, ExpectedEncryption> = Corpus.facts
-        .filterValues { !it.damaged && it.encryption?.filter == STANDARD }
-        .mapValues { it.value.encryption!! }
-
     /**
      * En R2 à R4, `/O` porte les 32 premiers octets du mot de passe utilisateur, complétés par un remplissage : certain
      * s'il en reste au moins deux octets (EncryptionFacts.kt, `fromOwnerKey`).
@@ -497,8 +495,6 @@ class DocumentOpenerTest {
     }
 
     private companion object {
-        const val STANDARD = "Standard"
-        const val PUBLIC_KEY = "Adobe.PubSec"
         const val LAST_RC4_REVISION = 4
         const val CERTAIN_USER_BYTES = 30
         const val SHORTENED_LENGTH = 100L

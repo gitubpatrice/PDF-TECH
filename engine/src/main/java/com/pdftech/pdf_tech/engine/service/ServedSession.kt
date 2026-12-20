@@ -25,7 +25,8 @@ import com.pdftech.pdf_tech.engine.document.ToolLimits
 import com.pdftech.pdf_tech.engine.job.JobCancelledException
 import com.pdftech.pdf_tech.engine.raster.RasterDocument
 import com.pdftech.pdf_tech.engine.raster.RasterOpener
-import com.pdftech.pdf_tech.engine.raster.RasterOpening
+import com.pdftech.pdf_tech.engine.service.ServedOpening.NotOpened
+import com.pdftech.pdf_tech.engine.service.ServedOpening.Ready
 import com.pdftech.pdf_tech.engine.write.Workspace
 import com.pdftech.pdf_tech.engine.write.Workspaces
 import java.util.concurrent.ExecutorService
@@ -36,9 +37,10 @@ import kotlin.concurrent.withLock
 
 /**
  * Les règles des sessions de la visionneuse, que le service reçoit (D-062, B) : l'ouvreur de leurs documents ; les
- * plafonds d'une entrée que PdfRenderer ne sait pas lire telle quelle, et que la session copie (B5.1), dont seule la
- * taille compte ici ; les plafonds de son analyse (B.4, point 4) ; l'attente d'une place tenue par une session qui se
- * ferme (B3 ; B.4, points 3 et 6) ; l'ouverture de PdfBox de son analyse ([PdfBoxOpener]).
+ * plafonds de ce que la session lit de son entrée avant PdfRenderer ([RenderSource]) : la copie d'un tube (B5.1), sa
+ * sonde de chiffrement et la détection d'une révision cachée (B.5) ; les plafonds de son analyse (B.4, point 4) ;
+ * l'attente d'une place tenue par une session qui se ferme (B3 ; B.4, points 3 et 6) ; l'ouverture de PdfBox de son
+ * analyse ([PdfBoxOpener]) et sa sonde de chiffrement ([EncryptionProber]).
  */
 internal class SessionRules(
     val raster: RasterOpener,
@@ -46,6 +48,7 @@ internal class SessionRules(
     val analysisLimits: ToolLimits,
     val placeWaitMillis: Long = Frontier.RELEASE_MILLIS,
     val pdfBox: PdfBoxOpener = PdfBoxOpener(DocumentOpener::open),
+    val prober: EncryptionProber = EncryptionProber(DocumentOpener::probe),
 )
 
 /** Ce que le service donne à chacune de ses sessions : les espaces de travail de l'appli, et ses règles. */
@@ -79,6 +82,7 @@ internal class ServedSession(
     private val rendering = AtomicBoolean(false)
     private val thread: ExecutorService = Executors.newSingleThreadExecutor { Thread(it, "pdf-session") }
     private val binder = SessionBinder(this)
+    private val source = RenderSource(request, support.rules, cancelled::get)
     private val analysis = SessionAnalysis(request, support.rules, listener, { state.get() == State.OPEN }) {
         if (EngineRuntime.exhaust()) stopAfterGrace { true }
     }
@@ -92,7 +96,7 @@ internal class ServedSession(
     private var place = false
     private var input: ParcelFileDescriptor? = null
 
-    // Lus aussi par les rendus, sous le verrou de rendu ; la marque est posée avant que le document existe.
+    // Lus aussi par les rendus, sous le verrou de rendu ; posés par l'ouverture, avant que la session soit ouverte.
     private lateinit var mark: RenderMark
 
     @Volatile
@@ -120,9 +124,13 @@ internal class ServedSession(
         sent { listener.notOpened(JobResult(end)) }
     }
 
-    /** Annule l'ouverture : elle finit en `Cancelled` à son prochain point d'annulation, ou cesse d'attendre une place. */
+    /**
+     * Annule l'ouverture : elle finit en `Cancelled` à son prochain point d'annulation, cesse d'attendre une place, ou
+     * finit la sonde de chiffrement qui attendait la voie « outil » (B.5).
+     */
     override fun cancel() {
         cancelled.set(true)
+        source.cancel()
         EngineRuntime.sessions.wake()
     }
 
@@ -174,8 +182,9 @@ internal class ServedSession(
         // qu'il a abandonnée en fermant la session.
         forget(this)
         if (opening is Ready && !cancelled.get() && state.compareAndSet(State.OPENING, State.OPEN)) {
-            val told = sent { listener.opened(binder, opening.pages, opening.firstPage) }
-            if (told && !cancelled.get()) analysis.run(opening.file, opening.workspace, opening.pages) else close()
+            val pages = opening.document.pages
+            val told = sent { listener.opened(binder, pages, opening.firstPage, opening.hidesRevisions) }
+            if (told && !cancelled.get()) analysis.run(opening.file, opening.workspace, pages) else close()
         } else {
             val notOpened = opening as? NotOpened ?: NotOpened(JobEnd.Cancelled)
             val end = notOpened.end
@@ -186,7 +195,7 @@ internal class ServedSession(
         }
     }
 
-    private fun opening(): Opening {
+    private fun opening(): ServedOpening {
         // Épuisé, le processus va s'arrêter : rien n'y commence plus. Perdu (B6), de même, mais il se lit sous le verrou.
         if (EngineRuntime.isExhausted) return NotOpened(JobEnd.Failed(Failure.EngineStopped))
         // Résolu une fois (B4) : une seconde résolution viderait le `scratch/` de la session vivante.
@@ -202,37 +211,21 @@ internal class ServedSession(
     /**
      * Le document de l'entrée, ouvert par PdfRenderer (B5). L'entrée d'abord, telle qu'il la lit ([SessionInput]) : un
      * tube copié dans `input/` de [workspace], sous le plafond de taille des sessions (B5.1). La session tient ce
-     * qu'elle lit ([input]) jusqu'à sa libération. Puis PdfRenderer, sous le verrou de rendu et sous la marque de
-     * l'ouverture (A3), sur une copie de son descripteur (B5.3) : il ferme le sien, et PdfBox lira l'autre (B.4). Tant
-     * que la copie réécrite n'existe pas (B.5), un fichier qu'il refuse comme chiffré demande un mot de passe.
+     * qu'elle lit ([input]) jusqu'à sa libération. Puis ce que PdfRenderer en montre, et son ouverture ([source], B.5) ;
+     * la session tient son document, et la marque de ses rendus (A3).
      */
-    private fun rendered(workspace: Workspace): Opening {
+    private fun rendered(workspace: Workspace): ServedOpening {
         val given = inputs.openInput(request.input).also { input = it }
         val file = when (val readable = SessionInput.of(given, request.input, workspace, support.rules.inputLimits, cancelled::get)) {
             is SessionInput.Readable -> readable.descriptor.also { input = it }
             is SessionInput.Refused -> return NotOpened(JobEnd.Refused(readable.reasons))
         }
         if (cancelled.get()) throw JobCancelledException()
-        val copy = file.dup()
-        var kept = false
-        try {
-            return EngineRuntime.renderLock.withLock {
-                mark = RenderMark(workspace.directory)
-                when (val opened = mark.around(RenderMark.OPENING) { support.rules.raster.open(copy) }) {
-                    is RasterOpening.Opened -> {
-                        document = opened.document
-                        kept = true
-                        Ready(opened.document.pages, opened.firstPage, file, workspace)
-                    }
-                    RasterOpening.Encrypted ->
-                        NotOpened(JobEnd.Refused(listOf(Refusal.PasswordRequired)), support.rules.raster.isSpoiled)
-                    RasterOpening.Unreadable ->
-                        NotOpened(JobEnd.Refused(listOf(Refusal.Unreadable)), support.rules.raster.isSpoiled)
-                    RasterOpening.Lost -> NotOpened(JobEnd.Failed(Failure.EngineStopped))
-                }
+        return source.opened(file, workspace).also { opening ->
+            if (opening is Ready) {
+                mark = opening.mark
+                document = opening.document
             }
-        } finally {
-            if (!kept) copy.closeQuietly()
         }
     }
 
@@ -258,20 +251,25 @@ internal class ServedSession(
         thread.shutdown()
         sent(say)
     }
+}
 
-    /** Ce qu'a donné l'ouverture : la session prête, ou la fin qui l'en a empêchée. */
-    private sealed interface Opening
-
-    /** Ouverte par PdfRenderer en [pages] rangs ; [file] et [workspace], ceux qu'analyse la session (B.4). */
-    private class Ready(
-        val pages: Int,
+/** Ce qu'a donné l'ouverture d'une session : la session prête, ou la fin qui l'en a empêchée. */
+internal sealed interface ServedOpening {
+    /**
+     * Ouverte par PdfRenderer : [document], rendu sous [mark] (A3), et la taille de sa première page ; [file] et
+     * [workspace], ceux qu'analyse la session (B.4) ; [hidesRevisions], ce que dit `Session.hidesRevisions` (B.5).
+     */
+    class Ready(
+        val document: RasterDocument,
         val firstPage: PageSize,
+        val mark: RenderMark,
         val file: ParcelFileDescriptor,
         val workspace: Workspace,
-    ) : Opening
+        val hidesRevisions: Boolean,
+    ) : ServedOpening
 
     /** [end], et si le refus a perdu PdfRenderer pour le processus ([spoilsRenderer], B6). */
-    private class NotOpened(val end: JobEnd, val spoilsRenderer: Boolean = false) : Opening
+    class NotOpened(val end: JobEnd, val spoilsRenderer: Boolean = false) : ServedOpening
 }
 
 /**

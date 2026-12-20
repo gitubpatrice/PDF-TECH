@@ -9,8 +9,8 @@ import com.pdftech.pdf_tech.engine.contract.PageSize;
 // appels dans l'ordre où ils sont partis.
 oneway interface ISessionListener {
     // La session est ouverte, servie par `session` ; le nombre de pages et la taille de la première sont ceux de
-    // PdfRenderer.
-    void opened(ISession session, int pages, in PageSize firstPage);
+    // PdfRenderer. `hidesRevisions` : ce PdfRenderer peut montrer l'état d'avant de certaines pages (D-062, B.5).
+    void opened(ISession session, int pages, in PageSize firstPage, boolean hidesRevisions);
     // L'ouverture a fini sans session : refusée, en échec ou annulée. Le dernier appel.
     void notOpened(in JobResult result);
     // L'analyse a fini, le document lu (D-062, B.4). Elle, ou `renderOnly`, une fois, entre `opened` et `released`.

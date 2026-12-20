@@ -15,6 +15,13 @@ public interface Session : AutoCloseable {
     /** La taille de la première page ; les autres se découvrent à leur rendu, comme dans Read Files Tech (B1). */
     public val firstPage: PageSize
 
+    /**
+     * Ce téléphone peut montrer l'état d'avant de certaines pages (D-062, B.5) : son PdfRenderer (Android 11 à 15)
+     * cache une révision de ce document, ou ne se laisse pas juger, et la session n'a pas pu le réécrire. L'écran en
+     * fait un avertissement.
+     */
+    public val hidesRevisions: Boolean
+
     /** Où en est la session ; [SessionState.Ended], la dernière valeur, ne change plus. */
     public val state: StateFlow<SessionState>
 

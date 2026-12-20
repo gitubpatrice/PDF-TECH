@@ -1,6 +1,7 @@
 package com.pdftech.pdf_tech.engine.document
 
 import com.pdftech.pdf_tech.engine.contract.Password
+import com.tom_roush.pdfbox.cos.COSDocument
 import com.tom_roush.pdfbox.cos.COSName
 import com.tom_roush.pdfbox.cos.COSString
 import com.tom_roush.pdfbox.pdmodel.PDDocument
@@ -74,7 +75,11 @@ internal class EncryptionFacts(
             val userRights = Rights.of(encryption.permissions, encryption.revision)
             // Ouvert par le propriétaire, le mot de passe qui l'a ouvert est le sien.
             val owner = Password(password?.text.orEmpty())
-            val user = if (openedAsOwner) UserPassword(document, encryption).recover(owner.text)?.let(::Password) else null
+            val user = if (openedAsOwner) {
+                UserPassword(document.document, encryption).recover(owner.text)?.let(::Password)
+            } else {
+                null
+            }
             return EncryptionFacts(
                 revision = encryption.revision,
                 userRights = userRights,
@@ -211,15 +216,30 @@ internal class Reencryption private constructor(val owner: Password, val user: P
  */
 internal val PDDocument.openedWithOwnerPassword: Boolean get() = !currentAccessPermission.isReadOnly
 
-/** Retrouve le mot de passe utilisateur d'un document ouvert par le propriétaire, par les calculs publics de PdfBox. */
-private class UserPassword(document: PDDocument, private val encryption: PDEncryption) {
+/**
+ * Le mot de passe utilisateur du chiffrement [encryption] de [document], par les calculs publics de PdfBox : retrouvé
+ * d'un document ouvert par le propriétaire ([recover]), ou essayé ([opens]).
+ */
+internal class UserPassword(document: COSDocument, private val encryption: PDEncryption) {
     private val handler = StandardSecurityHandler()
     private val revision = encryption.revision
     private val keyBytes = keyBytesOf(encryption)
 
     /** Le premier identifiant du document, comme le lit PdfBox pour ouvrir ; vide s'il n'y en a pas. */
-    private val documentId: ByteArray = document.document.documentID?.takeIf { it.size() > 0 }
+    private val documentId: ByteArray = document.documentID?.takeIf { it.size() > 0 }
         ?.let { it.getObject(0) as? COSString }?.bytes ?: ByteArray(0)
+
+    /** [candidate] est le mot de passe utilisateur, tel quel, sans SASLprep (inaccessible dans PdfBox). */
+    fun opens(candidate: String): Boolean = handler.isUserPassword(
+        candidate,
+        encryption.userKey,
+        encryption.ownerKey,
+        encryption.permissions,
+        documentId,
+        revision,
+        keyBytes,
+        encryption.isEncryptMetaData,
+    )
 
     /**
      * Le mot de passe utilisateur, vérifié par PdfBox ; nul s'il ne peut être retrouvé avec certitude. Un refus de
@@ -234,18 +254,7 @@ private class UserPassword(document: PDDocument, private val encryption: PDEncry
             revision <= LAST_RC4_REVISION -> listOfNotNull(fromOwnerKey(ownerPassword))
             else -> listOf("", ownerPassword)
         }
-        return candidates.firstOrNull { candidate ->
-            handler.isUserPassword(
-                candidate,
-                encryption.userKey,
-                encryption.ownerKey,
-                encryption.permissions,
-                documentId,
-                revision,
-                keyBytes,
-                encryption.isEncryptMetaData,
-            )
-        }
+        return candidates.firstOrNull(::opens)
     }
 
     /**

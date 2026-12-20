@@ -11,9 +11,9 @@ import com.pdftech.pdf_tech.engine.document.HandWrittenPdf
 import com.pdftech.pdf_tech.engine.document.HandWrittenPdf.Table
 import com.pdftech.pdf_tech.engine.document.PageTree
 import com.pdftech.pdf_tech.engine.job.RecordingScope
-import com.pdftech.pdf_tech.engine.write.IncrementalWriter
+import com.pdftech.pdf_tech.engine.pages.MarkedPage.MARK
+import com.pdftech.pdf_tech.engine.pages.MarkedPage.PARENT
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
-import com.tom_roush.pdfbox.io.RandomAccessBufferedFileInputStream
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import org.junit.After
 import org.junit.Before
@@ -24,10 +24,9 @@ import java.io.File
  * L'oracle de Pivoter, PdfRenderer (D-060, décision 6) : ce que lit [DisplayedRotation] doit être ce qu'il affiche, et
  * une page tournée par [Rotate] doit s'y afficher tournée de la valeur demandée.
  *
- * Chaque cas est une page de 200 × 300 points, marquée d'un carré noir en haut à gauche ; le coin où PdfRenderer le
- * dessine dit la rotation qu'il affiche (un quart de tour, dans le sens des aiguilles d'une montre, le porte en haut à
- * droite). Les fichiers sont écrits octet par octet ([HandWrittenPdf]) : PdfBox ne sait pas écrire un `/Rotate 100`
- * ni un `/Rotate null`.
+ * Chaque cas est une [MarkedPage] : le coin où PdfRenderer dessine sa marque dit la rotation qu'il affiche. Les
+ * fichiers sont écrits octet par octet ([HandWrittenPdf]) : PdfBox ne sait pas écrire un `/Rotate 100` ni un
+ * `/Rotate null`.
  */
 class RotationOracleTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
@@ -90,7 +89,7 @@ class RotationOracleTest {
     }
 
     /**
-     * Un quart de tour ajouté par une révision ([IncrementalWriter], le mode d'un document signé) s'affiche tourné,
+     * Un quart de tour ajouté par une révision ([MarkedPage.revised], le mode d'un document signé) s'affiche tourné,
      * sauf là où PdfRenderer ne voit pas la révision d'une page compressée d'un fichier hybride ([HiddenRevisions],
      * D-061, E4) : il l'affiche alors comme avant. La page est en clair ou dans un flux d'objets, sous une table en flux
      * ou hybride : seule la page compressée d'un fichier hybride est dite cachée, et elle ne s'affiche comme avant que
@@ -101,32 +100,15 @@ class RotationOracleTest {
         for (table in listOf(Table.HYBRID, Table.STREAM)) {
             for (compressed in listOf(false, true)) {
                 val name = "$table-${if (compressed) "compressee" else "en-clair"}"
-                val page = "<< /Type /Page $PARENT /MediaBox [0 0 200 300] /Contents 4 0 R >>"
-                val pdf = HandWrittenPdf()
-                    .put(1, "<< /Type /Catalog /Pages 2 0 R >>")
-                    .put(2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>")
-                    .put(4, "<< /Length ${MARK.length} >>\nstream\n$MARK\nendstream")
-                val input = (if (compressed) pdf.putStream(5, mapOf(3 to page)) else pdf.put(3, page))
-                    .write(File(folder, "$name.pdf"), table)
+                val input = MarkedPage.write(File(folder, "$name.pdf"), table, compressed)
                 val hidden = HiddenRevisions.pagesOf(input)
                 assertWithMessage("$name : affichée").that(displayed(input)).isEqualTo(0)
                 assertWithMessage("$name : pages cachées").that(hidden)
                     .isEqualTo(if (table == Table.HYBRID && compressed) setOf(0) else emptySet())
 
                 val expected = if (hidden.isNotEmpty() && HiddenRevisions.onThisDevice) 0 else Rotation.QUARTER.degrees
-                assertWithMessage("$name, révisée").that(displayed(revised(input, "$name-revision.pdf")))
-                    .isEqualTo(expected)
-            }
-        }
-    }
-
-    /** [input] tourné d'un quart de tour par Pivoter, puis enregistré sous [name] par une révision. */
-    private fun revised(input: File, name: String): File = File(folder, name).also { output ->
-        PDDocument.load(input).use { document ->
-            Rotate(Rotation.QUARTER).modify(document, RecordingScope())
-            val pages = document.pages.mapTo(HashSet()) { it.cosObject }
-            RandomAccessBufferedFileInputStream(input).use { source ->
-                output.outputStream().use { IncrementalWriter.write(document, source, pages, it) {} }
+                val revised = MarkedPage.revised(input, File(folder, "$name-revision.pdf"))
+                assertWithMessage("$name, révisée").that(displayed(revised)).isEqualTo(expected)
             }
         }
     }
@@ -188,10 +170,6 @@ class RotationOracleTest {
         /** Un pixel pris à dix points du bord, dans le carré de cinquante. */
         const val INSIDE = 10
         const val DARK = 128
-
-        /** Un carré noir de 50 points, en haut à gauche de la page de 200 × 300. */
-        const val MARK = "0 g 0 250 50 50 re f"
-        const val PARENT = "/Parent 2 0 R"
 
         val CASES = listOf(
             Case("sans", PARENT, 0),

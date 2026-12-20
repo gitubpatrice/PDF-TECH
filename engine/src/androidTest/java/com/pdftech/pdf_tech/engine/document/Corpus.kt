@@ -50,6 +50,12 @@ internal object Corpus {
     /** Les faits de chaque fichier du corpus réel, par son nom dans l'oracle (`reel/…`). */
     val realFacts: Map<String, FileFacts> by lazy { factsOf("reel-facts.json") }
 
+    /** Les fichiers sains chiffrés par mot de passe ([ExpectedEncryption.STANDARD]), et leur chiffrement. */
+    val standardEncrypted: Map<String, ExpectedEncryption> by lazy {
+        facts.filterValues { !it.damaged && it.encryption?.filter == ExpectedEncryption.STANDARD }
+            .mapValues { it.value.encryption!! }
+    }
+
     private fun factsOf(asset: String): Map<String, FileFacts> {
         val files = JSONObject(instrumentation.context.assets.open(asset).use { String(it.readBytes()) })
             .getJSONObject("files")
@@ -122,6 +128,14 @@ internal class ExpectedEncryption(json: JSONObject) {
      * sans PdfBox (`keeps_passwords`, tools/make_corpus.py).
      */
     val reencryptable: Boolean? = json.booleanOrNull("reencryptable")
+
+    companion object {
+        /** Le gestionnaire du chiffrement par mot de passe. */
+        const val STANDARD = "Standard"
+
+        /** Le gestionnaire du chiffrement par certificat. */
+        const val PUBLIC_KEY = "Adobe.PubSec"
+    }
 }
 
 /**

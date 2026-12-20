@@ -3,8 +3,6 @@ package com.pdftech.pdf_tech.engine.service
 import android.os.Process
 import com.pdftech.pdf_tech.engine.client.Frontier
 import com.pdftech.pdf_tech.engine.document.PdfBoxCaches
-import java.util.concurrent.ExecutorService
-import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.locks.ReentrantLock
@@ -19,8 +17,11 @@ import java.util.concurrent.locks.ReentrantLock
  * analysée et le verrou de rendu.
  */
 internal object EngineRuntime {
-    /** Le fil de la voie « outil » ([ToolLane]) : une tâche à la fois dans le processus, quels que soient ses binders. */
-    val toolThread: ExecutorService = Executors.newSingleThreadExecutor { Thread(it, "pdf-tool") }
+    /**
+     * Le fil de la voie « outil » ([ToolLane]) : une tâche à la fois dans le processus, quels que soient ses binders ;
+     * celles des sessions de la visionneuse d'abord ([PriorityTask]).
+     */
+    val toolThread = ToolThread("pdf-tool")
 
     /** Les places des sessions (D-062, B3) : deux au plus dans le processus. */
     val sessions = SessionSlots(Frontier.MAX_SESSIONS)

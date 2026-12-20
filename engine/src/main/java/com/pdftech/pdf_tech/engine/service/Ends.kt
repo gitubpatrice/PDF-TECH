@@ -23,6 +23,9 @@ internal fun <T> endingIn(ended: (JobEnd) -> T, block: () -> T): T = try {
     ended(JobEnd.Cancelled)
 } catch (unavailable: InputUnavailableException) {
     ended(JobEnd.Failed(Failure.InputUnavailable(unavailable.input, unavailable.problem)))
+} catch (expected: ExhaustedEngineException) {
+    // Le processus va s'arrêter : ce qui n'y a pas commencé finit comme s'il l'était déjà (D-061, E4).
+    ended(JobEnd.Failed(Failure.EngineStopped))
 } catch (expected: OutOfMemoryError) {
     ended(JobEnd.Failed(Failure.OutOfMemory))
 } catch (expected: StackOverflowError) {
@@ -44,3 +47,9 @@ private fun failureOf(thrown: Exception): Failure = when {
     thrown.meansDiskFull() -> Failure.StorageFull
     else -> Failure.Internal
 }
+
+/**
+ * Le processus est épuisé (§3 ; D-061, E4) : ce qui allait y commencer n'a pas commencé. Une tâche de session sur la
+ * voie « outil » le lève à son tour ([PriorityTask]), comme la voie finit ses tâches en `EngineStopped` ([ToolLane]).
+ */
+internal class ExhaustedEngineException : Exception("processus épuisé")

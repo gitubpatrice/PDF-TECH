@@ -24,10 +24,7 @@ import com.pdftech.pdf_tech.engine.document.Corpus
 import com.pdftech.pdf_tech.engine.job.Phase
 import com.pdftech.pdf_tech.engine.job.StepProgress
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.toList
@@ -452,19 +449,9 @@ internal class FrontierTest : FrontierHarness() {
         }
     }
 
-    /**
-     * Fait le plan de la tâche, l'exécute dans [CoroutineScope], et rend la main quand elle tourne dans `:probe`, dans
-     * l'outil ([isInTheTool]).
-     */
-    private suspend fun CoroutineScope.runningInBackground(probe: Probe, on: EngineJobs): Deferred<List<JobEvent<Outputs>>> {
-        val plan = (on.check(request(probe), readsDocument) as Outcome.Done).value.acceptingAll()
-        val running = CompletableDeferred<Unit>()
-        val collected = async(Dispatchers.IO) {
-            on.run(plan, readsDocument).onEach { if (it.isInTheTool()) running.complete(Unit) }.toList()
-        }
-        running.await()
-        return collected
-    }
+    /** Fait le plan de la tâche, l'exécute en arrière-plan, et rend la main quand elle tourne dans l'outil. */
+    private suspend fun runningInBackground(probe: Probe, on: EngineJobs): Deferred<List<JobEvent<Outputs>>> =
+        runningInTheTool((on.check(request(probe), readsDocument) as Outcome.Done).value.acceptingAll(), on)
 
     /** Le nombre de binders du service créés dans `:probe`, que la tâche attende la voie ou non. */
     private fun bindersIn(on: EngineJobs): Int {

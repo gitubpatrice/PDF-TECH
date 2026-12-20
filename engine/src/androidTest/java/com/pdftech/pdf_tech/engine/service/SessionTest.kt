@@ -10,16 +10,15 @@ import android.os.Process
 import android.os.SystemClock
 import android.system.Os
 import com.google.common.truth.Truth.assertThat
+import com.google.common.truth.Truth.assertWithMessage
 import com.pdftech.pdf_tech.engine.client.ClientSession
 import com.pdftech.pdf_tech.engine.client.EngineConnection
 import com.pdftech.pdf_tech.engine.client.IEngineService
 import com.pdftech.pdf_tech.engine.client.ISession
-import com.pdftech.pdf_tech.engine.client.ISessionListener
 import com.pdftech.pdf_tech.engine.client.InputOpener
 import com.pdftech.pdf_tech.engine.client.InputOpening
 import com.pdftech.pdf_tech.engine.client.InputSource
 import com.pdftech.pdf_tech.engine.client.JobEnd
-import com.pdftech.pdf_tech.engine.client.JobResult
 import com.pdftech.pdf_tech.engine.client.RenderResult
 import com.pdftech.pdf_tech.engine.client.SessionListener
 import com.pdftech.pdf_tech.engine.client.StopCause
@@ -30,6 +29,7 @@ import com.pdftech.pdf_tech.engine.contract.LimitKind
 import com.pdftech.pdf_tech.engine.contract.Outcome
 import com.pdftech.pdf_tech.engine.contract.PageFrame
 import com.pdftech.pdf_tech.engine.contract.PageSize
+import com.pdftech.pdf_tech.engine.contract.Password
 import com.pdftech.pdf_tech.engine.contract.PixelRect
 import com.pdftech.pdf_tech.engine.contract.Refusal
 import com.pdftech.pdf_tech.engine.contract.Rendering
@@ -57,7 +57,6 @@ import java.io.File
 import java.lang.ref.WeakReference
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
-import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Les sessions de la visionneuse d'un processus à l'autre (D-062, B.1 et B.2) : l'ouverture, le rendu, les refus, la
@@ -242,10 +241,41 @@ internal class SessionTest : SessionHarness() {
     fun aFileThatIsNotAPdfIsUnreadableAndTheOpenSessionsRenderOn() =
         refusedThenRenderingOn(Corpus.file(NOT_A_PDF), Refusal.Unreadable)
 
-    /** Un fichier chiffré d'un mot de passe le demande (B6) ; les sessions ouvertes, comme après un fichier illisible. */
+    /**
+     * Un chiffré que la sonde refuse ne va jamais à PdfRenderer (D-062, B.5, point 1) : sans son mot de passe (sous un
+     * propriétaire vide aussi, que PdfBox ouvre sans mot de passe), avec un faux, chiffré par certificat ou par un
+     * procédé inconnu. Rien ne perd PdfRenderer, même sous Android 8 (B6) : la session ouverte rend toujours, après le
+     * ramasse-miettes et les finalisations, dans le même `:probe`.
+     */
     @Test
-    fun anEncryptedFileAsksForItsPasswordAndTheOpenSessionsRenderOn() =
-        refusedThenRenderingOn(Corpus.file(ENCRYPTED), Refusal.PasswordRequired)
+    fun anEncryptedFileRefusedByTheProbeNeverReachesPdfRenderer() {
+        val session = open()
+        val probePid = checkNotNull(pidOf(PROBE))
+        val refused = listOf(
+            Triple(ENCRYPTED, null, Refusal.PasswordRequired),
+            Triple(EMPTY_OWNER, null, Refusal.PasswordRequired),
+            Triple(ENCRYPTED, Password(WRONG_PASSWORD), Refusal.WrongPassword),
+            Triple(CERTIFICATE, null, Refusal.CertificateEncryption),
+            Triple(UNKNOWN_ENCRYPTION, Password(WRONG_PASSWORD), Refusal.UnknownEncryption),
+        )
+
+        for ((name, password, refusal) in refused) {
+            assertWithMessage(name).that(openOutcome(opener(Corpus.file(name)), password = password))
+                .isEqualTo(Outcome.Refused(listOf(refusal)))
+        }
+
+        assertRendersAsPdfRenderer(session, frame = COLLECTING)
+        assertThat(pidOf(PROBE)).isEqualTo(probePid)
+    }
+
+    /**
+     * Un chiffré que la sonde ne lit pas ([ProbeEncryption.BLIND] : abîmé, trop gros pour elle) va à PdfRenderer, qui
+     * en juge comme avant B.5 : il le refuse, le mot de passe donné faux (B6). Les sessions ouvertes, comme après un
+     * fichier illisible.
+     */
+    @Test
+    fun anEncryptedFileTheProbeCannotReadIsJudgedByPdfRendererAndTheOpenSessionsRenderOn() =
+        refusedThenRenderingOn(Corpus.file(ENCRYPTED), Refusal.WrongPassword, ProbeEncryption.BLIND)
 
     /**
      * Sous Android 8, un `:probe` dont un refus a perdu PdfRenderer s'arrête de lui-même après sa grâce, si le client ne
@@ -508,12 +538,12 @@ internal class SessionTest : SessionHarness() {
     }
 
     /**
-     * [refused] refusé pour [refusal] pendant qu'une session est ouverte (B6). Sous Android 8, le refus a perdu
-     * PdfRenderer pour `:probe` : le client l'arrête pour cette cause, la session finit avec lui, et une neuve rend sa
-     * page dans un `:probe` neuf. Ensuite, le ramasse-miettes et les finalisations de `:probe` emportent le PdfRenderer
-     * refusé, sans dommage : la session rend sa page comme PdfRenderer la dessine, et `:probe` vit.
+     * [refused], ouvert avec [password], refusé pour [refusal] pendant qu'une session est ouverte (B6). Sous Android 8,
+     * le refus a perdu PdfRenderer pour `:probe` : le client l'arrête pour cette cause, la session finit avec lui, et une
+     * neuve rend sa page dans un `:probe` neuf. Ensuite, le ramasse-miettes et les finalisations de `:probe` emportent
+     * le PdfRenderer refusé, sans dommage : la session rend sa page comme PdfRenderer la dessine, et `:probe` vit.
      */
-    private fun refusedThenRenderingOn(refused: File, refusal: Refusal) {
+    private fun refusedThenRenderingOn(refused: File, refusal: Refusal, password: Password? = null) {
         val session = open()
         val probePid = checkNotNull(pidOf(PROBE))
         val use = process.acquire()
@@ -521,7 +551,7 @@ internal class SessionTest : SessionHarness() {
             val stopped = CompletableDeferred<StopCause?>()
             process.link().whenStopped { stopped.complete(it) }
 
-            assertThat(openOutcome(refused)).isEqualTo(Outcome.Refused(listOf(refusal)))
+            assertThat(openOutcome(opener(refused), password = password)).isEqualTo(Outcome.Refused(listOf(refusal)))
 
             if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.O_MR1) {
                 assertThat(awaited(stopped)).isEqualTo(StopCause.RendererSpoiled)
@@ -624,35 +654,6 @@ internal class SessionTest : SessionHarness() {
         Runtime.getRuntime().gc()
         System.runFinalization()
         return session.get() == null
-    }
-
-    /** L'écouteur d'une session ouverte par son binder : il garde le binder de la session, et compte ses accusés. */
-    private class HeldListener : ISessionListener.Stub() {
-        val opened = CompletableDeferred<ISession>()
-        val notOpened = CompletableDeferred<JobResult>()
-        val released = CompletableDeferred<Unit>()
-        val releases = AtomicInteger()
-
-        override fun opened(session: ISession, pages: Int, firstPage: PageSize) {
-            opened.complete(session)
-        }
-
-        override fun notOpened(result: JobResult) {
-            notOpened.complete(result)
-            opened.completeExceptionally(IllegalStateException("session non ouverte : ${result.end}"))
-        }
-
-        // L'issue de l'analyse : `SessionAnalysisTest` la regarde.
-        override fun analysed() = Unit
-
-        override fun renderOnly(reason: Int) = Unit
-
-        override fun exhausted() = Unit
-
-        override fun released() {
-            releases.incrementAndGet()
-            released.complete(Unit)
-        }
     }
 
     /** Les tailles des pages de [file], lues par PdfRenderer dans ce processus. */

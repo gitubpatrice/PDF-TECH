@@ -8,9 +8,6 @@ import com.pdftech.pdf_tech.engine.client.wire
 import com.pdftech.pdf_tech.engine.contract.Failure
 import com.pdftech.pdf_tech.engine.contract.Password
 import com.pdftech.pdf_tech.engine.contract.RenderOnlyReason
-import com.pdftech.pdf_tech.engine.document.Admission
-import com.pdftech.pdf_tech.engine.document.ChannelBytes
-import com.pdftech.pdf_tech.engine.document.ChannelReads
 import com.pdftech.pdf_tech.engine.document.CheckpointSlot
 import com.pdftech.pdf_tech.engine.document.DocumentFacts
 import com.pdftech.pdf_tech.engine.document.DocumentOpener
@@ -106,22 +103,14 @@ internal class SessionAnalysis(
         }
 
     /**
-     * La passe d'avant PdfBox, puis l'ouverture, sur un canal à PdfBox seul : `DocumentOpener` le prend à l'ouverture,
-     * le ferme sur un refus et à la fermeture du document ; le descripteur de la session reste à la session (point 5).
+     * La passe d'avant PdfBox, puis l'ouverture, sur un canal à PdfBox seul ([admittedRead]) : `DocumentOpener` le
+     * prend, le ferme sur un refus et à la fermeture du document ; le descripteur de la session reste à la session
+     * (point 5).
      */
-    private fun judged(file: ParcelFileDescriptor, workspace: Workspace, rasterPages: Int): AnalysisEnd {
-        val channel = ParcelFileDescriptor.AutoCloseInputStream(file.dup()).channel
-        var given = false
-        try {
-            val admission = limits.admission(ChannelBytes(channel, ChannelReads(), slot::check), slot::check)
-            if (admission !is Admission.Admitted) return AnalysisEnd.RenderOnly(RenderOnlyReason.TOO_LARGE)
-            val memory = workspace.memory(admission.working)
-            given = true
-            return opened(rules.pdfBox.open(channel, request.password, memory, slot::check), rasterPages)
-        } finally {
-            if (!given) channel.close()
-        }
-    }
+    private fun judged(file: ParcelFileDescriptor, workspace: Workspace, rasterPages: Int): AnalysisEnd =
+        admittedRead(file, limits, workspace, slot::check) { channel, memory ->
+            opened(rules.pdfBox.open(channel, request.password, memory, slot::check), rasterPages)
+        } ?: AnalysisEnd.RenderOnly(RenderOnlyReason.TOO_LARGE)
 
     /**
      * Le verdict sur ce qu'a donné l'ouverture : un refus de PdfBox (mot de passe, illisible) laisse le document se

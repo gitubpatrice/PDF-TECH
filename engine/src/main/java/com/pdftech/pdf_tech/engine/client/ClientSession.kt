@@ -46,6 +46,8 @@ internal class ClientSession(
 
     override val firstPage: PageSize = opened.firstPage
 
+    override val hidesRevisions: Boolean = opened.hidesRevisions
+
     override val state: StateFlow<SessionState> = current.asStateFlow()
 
     init {

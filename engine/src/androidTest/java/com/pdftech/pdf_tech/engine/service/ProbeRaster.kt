@@ -3,6 +3,7 @@ package com.pdftech.pdf_tech.engine.service
 import android.os.ParcelFileDescriptor
 import android.os.Process
 import com.pdftech.pdf_tech.engine.contract.PageFrame
+import com.pdftech.pdf_tech.engine.contract.Password
 import com.pdftech.pdf_tech.engine.raster.PdfRendererOpener
 import com.pdftech.pdf_tech.engine.raster.RasterDocument
 import com.pdftech.pdf_tech.engine.raster.RasterImage
@@ -32,10 +33,13 @@ internal object ProbeRaster : RasterOpener {
 
     override val isSpoiled: Boolean get() = PdfRendererOpener.isSpoiled
 
-    override fun open(file: ParcelFileDescriptor): RasterOpening = when (val opening = PdfRendererOpener.open(file)) {
-        is RasterOpening.Opened -> RasterOpening.Opened(Probed(opening.document), opening.firstPage)
-        RasterOpening.Encrypted, RasterOpening.Unreadable, RasterOpening.Lost -> opening
-    }
+    override val takesPassword: Boolean get() = PdfRendererOpener.takesPassword
+
+    override fun open(file: ParcelFileDescriptor, password: Password?): RasterOpening =
+        when (val opening = PdfRendererOpener.open(file, password)) {
+            is RasterOpening.Opened -> RasterOpening.Opened(Probed(opening.document), opening.firstPage)
+            RasterOpening.Encrypted, RasterOpening.Unreadable, RasterOpening.Lost -> opening
+        }
 
     private class Probed(private val document: RasterDocument) : RasterDocument by document {
         override fun render(page: Int, frame: PageFrame): RasterImage? {
@@ -66,7 +70,7 @@ internal object ProbeRaster : RasterOpener {
  * PdfRenderer.
  */
 internal object FatalOpener : RasterOpener {
-    override fun open(file: ParcelFileDescriptor): RasterOpening = die()
+    override fun open(file: ParcelFileDescriptor, password: Password?): RasterOpening = die()
 }
 
 /**
@@ -74,9 +78,9 @@ internal object FatalOpener : RasterOpener {
  * marque de l'ouverture, comme un document long à ouvrir.
  */
 internal object SlowOpener : RasterOpener by ProbeRaster {
-    override fun open(file: ParcelFileDescriptor): RasterOpening {
+    override fun open(file: ParcelFileDescriptor, password: Password?): RasterOpening {
         Thread.sleep(ProbeRaster.SLOW_MILLIS)
-        return ProbeRaster.open(file)
+        return ProbeRaster.open(file, password)
     }
 }
 
@@ -86,9 +90,10 @@ internal object SlowOpener : RasterOpener by ProbeRaster {
  * document d'une page s'ouvre, et ses rendus attendent alors le verrou que l'ouverture bloquée tient.
  */
 internal object StuckOpener : RasterOpener by ProbeRaster {
-    override fun open(file: ParcelFileDescriptor): RasterOpening = ProbeRaster.open(file).also { opening ->
-        if (opening is RasterOpening.Opened && opening.document.pages > 1) Thread.sleep(ProbeRaster.STUCK_MILLIS)
-    }
+    override fun open(file: ParcelFileDescriptor, password: Password?): RasterOpening =
+        ProbeRaster.open(file, password).also { opening ->
+            if (opening is RasterOpening.Opened && opening.document.pages > 1) Thread.sleep(ProbeRaster.STUCK_MILLIS)
+        }
 }
 
 /** Arrête `:probe` d'un signal qu'il ne peut ni attraper ni ignorer, comme le plantage du natif de PdfRenderer. */

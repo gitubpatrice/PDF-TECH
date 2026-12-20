@@ -33,8 +33,8 @@ internal class SessionListener(private val link: EngineConnection) : ISessionLis
     override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean =
         callerIsThisApp() && super.onTransact(code, data, reply, flags)
 
-    override fun opened(session: ISession, pages: Int, firstPage: PageSize) {
-        val opened = SessionOpening.Opened(session, pages, firstPage)
+    override fun opened(session: ISession, pages: Int, firstPage: PageSize, hidesRevisions: Boolean) {
+        val opened = SessionOpening.Opened(session, pages, firstPage, hidesRevisions)
         if (!opening.complete(opened)) opened.discard()
     }
 
@@ -77,8 +77,11 @@ internal class SessionListener(private val link: EngineConnection) : ISessionLis
 
 /** Comment l'ouverture d'une session a fini, vue du client. */
 internal sealed interface SessionOpening {
-    /** Ouverte dans `:pdf`, servie par [remote] ; le nombre de pages et la taille de la première sont de PdfRenderer. */
-    class Opened(val remote: ISession, val pages: Int, val firstPage: PageSize) : SessionOpening {
+    /**
+     * Ouverte dans `:pdf`, servie par [remote] ; le nombre de pages et la taille de la première sont de PdfRenderer ;
+     * [hidesRevisions], ce que dit `Session.hidesRevisions` (D-062, B.5).
+     */
+    class Opened(val remote: ISession, val pages: Int, val firstPage: PageSize, val hidesRevisions: Boolean) : SessionOpening {
         /** Ferme une session que personne ne prend : le client a cessé d'attendre son ouverture. */
         fun discard() = remote.closeQuietly()
     }
