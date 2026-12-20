@@ -973,6 +973,11 @@ DOCUMENT = [Sabotage(*entry) for entry in [
      "if (newest != null && newest != place)",
      "if (newest != null)",
      "HiddenRevisionsTest#a member declared again in the same object stream hides nothing"),
+    # B.5.4.2 : `/Type` n'est neutre nulle part ; une page qui devient un nœud garde toutes ses autres clés.
+    ("révision cachée : /Type dit neutre", "document/HiddenRevisions.kt",
+     "\"ArtBox\", \"BoxColorInfo\", \"AF\",\n    )",
+     "\"ArtBox\", \"BoxColorInfo\", \"AF\", \"Type\",\n    )",
+     "HiddenRevisionsTest#a key outside the neutral ones, or a page that changes type, hides the revision"),
 ]]
 
 # La garde : l'oracle de P6 (106 cas, instrumenté) voit ce que les fichiers du corpus montrent, verdict entier ;

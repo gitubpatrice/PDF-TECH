@@ -242,16 +242,15 @@ private class SectionDeclarations {
 /**
  * Ce qui change l'image d'une redéfinition (D-062, B.5, point 3). Une annotation, un champ, une signature ne la
  * changent pas : PdfRenderer ne les dessine pas (D-028). Une page, un nœud de pages ou le catalogue la changent si une
- * clé hors de leur liste fermée de clés neutres diffère ; tout autre objet la change. Les deux listes se lisent dans
- * les tests, qui éprouvent chacune de leurs clés sur l'appareil (B.5.4.2).
+ * clé hors de leur liste fermée de clés neutres diffère ; tout autre objet la change. `/Type` n'est neutre nulle part :
+ * une page qui change de type change l'image. Les deux listes se lisent dans les tests, qui éprouvent chacune de leurs
+ * clés sur l'appareil (B.5.4.2).
  */
 internal object ImageKeys {
     fun changed(older: Map<String, List<String>>, newest: Map<String, List<String>>): Boolean {
         if (drawsNothing(newest)) return false
-        val type = newest[TYPE]
-        val neutral = NEUTRAL[type?.singleOrNull()]
-        return neutral == null || older[TYPE] != type ||
-            (older.keys + newest.keys).any { it !in neutral && older[it] != newest[it] }
+        val neutral = NEUTRAL[newest[TYPE]?.singleOrNull()]
+        return neutral == null || (older.keys + newest.keys).any { it !in neutral && older[it] != newest[it] }
     }
 
     /** Une annotation, un champ ou une signature. */
