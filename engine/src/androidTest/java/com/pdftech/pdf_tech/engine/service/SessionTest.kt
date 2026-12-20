@@ -36,6 +36,7 @@ import com.pdftech.pdf_tech.engine.contract.Rendering
 import com.pdftech.pdf_tech.engine.contract.SessionLoss
 import com.pdftech.pdf_tech.engine.contract.SessionState
 import com.pdftech.pdf_tech.engine.document.Corpus
+import com.pdftech.pdf_tech.engine.document.PageTreeCases
 import com.pdftech.pdf_tech.engine.write.Workspace
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.cos.COSInteger
@@ -326,9 +327,9 @@ internal class SessionTest : SessionHarness() {
 
     /**
      * Une page que le document compte sans l'avoir se rend comme dans le PdfRenderer de l'appareil, et la session
-     * continue (B6) : ses autres pages se rendent. Sous les API 26 à 34, PDFium croit `/Count` et ne trouve pas la page :
-     * elle ne se rend pas (`PageUnrenderable`). Le PdfRenderer d'Android 15 la rend (mesuré le 2026-12-20, émulateur
-     * API 35) ; le Play Store peut le mettre à jour : le test suit celui de l'appareil, pas sa version.
+     * continue (B6) : ses autres pages se rendent. PDFium croit `/Count` et ne trouve pas la page : elle ne se rend pas
+     * (`PageUnrenderable`), qu'il lève (API 26 à 34) ou l'ouvre de taille nulle (API 35 et 36 ; D-062, B.5.4.1). Le
+     * Play Store peut mettre PdfRenderer à jour : le test suit celui de l'appareil, pas sa version.
      */
     @Test
     fun aPageTheDocumentCountsWithoutHavingItRendersAsInPdfRenderer() {
@@ -345,8 +346,8 @@ internal class SessionTest : SessionHarness() {
     }
 
     /**
-     * Un document dont la première page manque s'ouvre comme dans le PdfRenderer de l'appareil : sous les API 26 à 34, il
-     * est illisible (B6), la session n'ayant pas de page à montrer ; celui d'Android 15 l'ouvre (mesuré le 2026-12-20).
+     * Un document dont la première page manque s'ouvre comme dans le PdfRenderer de l'appareil : illisible (B6), la
+     * session n'ayant pas de page à montrer, que PdfRenderer lève ou l'ouvre de taille nulle (D-062, B.5.4.1).
      * L'échec d'une page ne perd pas PdfRenderer, même sous Android 8 : la session ouverte rend toujours, après le
      * ramasse-miettes et les finalisations de `:probe`, qui vit.
      */
@@ -610,11 +611,11 @@ internal class SessionTest : SessionHarness() {
      * enfant compte : sans lui, le PDFium d'Android 8 rend la première page une seconde fois (mesuré le 2026-12-17).
      */
     /**
-     * [page] de [file] se charge dans le PdfRenderer de ce processus. Ni le document ni l'échec d'une page ne le perdent,
-     * même sous Android 8 : seul un refus à l'ouverture le fait (B6).
+     * [page] de [file] se charge dans le PdfRenderer de ce processus ([PageTreeCases.loaded]). Ni le document ni l'échec
+     * d'une page ne le perdent, même sous Android 8 : seul un refus à l'ouverture le fait (B6).
      */
     private fun pdfRendererLoads(file: File, page: Int): Boolean =
-        rendererOf(file).use { renderer -> runCatching { renderer.openPage(page).close() }.isSuccess }
+        rendererOf(file).use { renderer -> PageTreeCases.loaded(renderer, page) { true } ?: false }
 
     private fun countingAPageItLacks(pages: Int): File = File(directoryOf(newWorkspace()), "compte-menteur.pdf").also { file ->
         PDFBoxResourceLoader.init(context)

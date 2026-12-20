@@ -21,20 +21,24 @@ internal object PageTreeCases {
     /** [drawn], et chacun des irréguliers à pages toutes de même format : un rang croisé n'y change aucune taille. */
     val all: List<TreeCase> by lazy { drawn + drawn.filter { it.order == null }.map(TreeCase::inOneFormat) }
 
-    /** La largeur de chaque page que PdfRenderer compte, rang par rang ; nulle s'il ne l'ouvre pas. */
+    /** La largeur de chaque page que PdfRenderer compte, rang par rang ; nulle s'il ne la charge pas. */
     fun displayedWidths(file: File): List<Int?> = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
         .use { descriptor ->
             PdfRenderer(descriptor).use { renderer ->
-                (0 until renderer.pageCount).map { index ->
-                    try {
-                        renderer.openPage(index).use { it.width }
-                    } catch (expected: IllegalStateException) {
-                        // « cannot load page » : compté, pas ouvert.
-                        null
-                    }
-                }
+                (0 until renderer.pageCount).map { index -> loaded(renderer, index) { it.width } }
             }
         }
+
+    /**
+     * Ce que [read] lit de la page [index] de [renderer], si PdfRenderer la charge ; nul sinon. L'oracle des tests,
+     * écrit sans le code du moteur, pour qu'un sabotage du moteur ne le suive pas (D-062, B.5.4.1) : une page qu'il ne
+     * charge pas lève « cannot load page » jusqu'à l'API 34, et s'ouvre de taille nulle à partir de l'API 35.
+     */
+    fun <T> loaded(renderer: PdfRenderer, index: Int, read: (PdfRenderer.Page) -> T): T? = try {
+        renderer.openPage(index).use { page -> if (page.width > 0 && page.height > 0) read(page) else null }
+    } catch (expected: IllegalStateException) {
+        null
+    }
 
     /** La largeur de chaque place de [PageTree], dans son ordre : sa `/MediaBox`, la sienne ou celle d'un nœud. */
     fun slotWidths(file: File): List<Int> = PDDocument.load(file).use { document ->

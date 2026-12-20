@@ -66,12 +66,9 @@ internal interface RasterDocument : AutoCloseable {
     /** Le nombre de pages, au moins une. */
     val pages: Int
 
-    /** La taille de la page [page] (de 0), sa rotation appliquée. */
-    fun pageSize(page: Int): PageSize
-
     /**
-     * L'image de la page [page] (de 0), cadrée par [frame] ([PageFit]), sur fond blanc ; nulle si la région du cadre
-     * manque la page. L'appelant possède l'image.
+     * L'image de la page [page] (de 0), cadrée par [frame] ([PageFit]), sur fond blanc ; nulle si PdfRenderer ne charge
+     * pas la page, ou si la région du cadre la manque. L'appelant possède l'image.
      */
     fun render(page: Int, frame: PageFrame): RasterImage?
 
@@ -141,26 +138,33 @@ internal object PdfRendererOpener : RasterOpener {
 private class PdfRendererDocument(private val renderer: PdfRenderer) : RasterDocument {
     override val pages: Int = renderer.pageCount
 
-    override fun pageSize(page: Int): PageSize = renderer.openPage(page).use(::sizeOf)
-
     /**
-     * La taille de la première page ; nulle s'il n'en a pas, ou si elle ne s'ouvre pas : un arbre des pages qui la
-     * compte sans l'avoir (D-062, B6). L'échec d'une page n'écrit pas l'erreur que garde PDFium : rien n'est perdu.
+     * La taille de la première page, sa rotation appliquée ; nulle s'il n'en a pas, ou s'il ne la charge pas : un arbre
+     * des pages qui la compte sans l'avoir (D-062, B6). L'échec d'une page n'écrit pas l'erreur que garde PDFium : rien
+     * n'est perdu.
      */
-    fun firstPage(): PageSize? = if (pages == 0) {
-        null
-    } else {
-        try {
-            pageSize(0)
-        } catch (expected: IllegalStateException) {
-            // « cannot load page », sous Android 8 comme 14.
-            null
-        }
-    }
+    fun firstPage(): PageSize? = if (pages == 0) null else loaded(0)?.use(::sizeOf)
 
-    override fun render(page: Int, frame: PageFrame): RasterImage? = renderer.openPage(page).use { opened ->
+    override fun render(page: Int, frame: PageFrame): RasterImage? = loaded(page)?.use { opened ->
         val size = sizeOf(opened)
         PageFit.render(size, frame)?.let { plan -> RasterImage(drawn(opened, plan), size) }
+    }
+
+    /**
+     * La page [index], ouverte, si PdfRenderer la charge ; nulle sinon (D-062, B.5.4.1). Jusqu'à l'API 34, une page
+     * qu'il ne charge pas lève « cannot load page » ; à partir de l'API 35, elle s'ouvre de taille nulle, et son rendu
+     * ne dessine rien. Une page chargée n'a jamais de taille nulle : PDFium donne le format Letter à une `/MediaBox`
+     * vide ou plate (mesuré sous les API 26, 29, 34, 35 et 36).
+     */
+    private fun loaded(index: Int): PdfRenderer.Page? {
+        val page = try {
+            renderer.openPage(index)
+        } catch (expected: IllegalStateException) {
+            // « cannot load page », jusqu'à l'API 34.
+            return null
+        }
+        // De taille nulle, à partir de l'API 35 : fermée aussitôt, PdfRenderer n'ouvrant qu'une page à la fois.
+        return if (page.width > 0 && page.height > 0) page else null.also { page.close() }
     }
 
     /** Perdu, PdfRenderer lèverait en se fermant l'erreur qu'il garde : il reste ouvert jusqu'à l'arrêt du processus. */
