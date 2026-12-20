@@ -2803,10 +2803,12 @@ SESSIONS = [Sabotage(*entry) for entry in [
      "RasterOpening.Unreadable -> refused(Refusal.Unreadable)",
      "RasterOpening.Unreadable -> refused(Refusal.PasswordRequired)",
      "aFileThatIsNotAPdfIsUnreadableAndTheOpenSessionsRenderOn"),
+    # Le PdfRenderer d'Android 15 rend la page que le document compte sans l'avoir, et ouvre celui dont la première
+    # manque (mesuré le 2026-12-20) : ces deux gardes ne se voient que jusqu'à l'API 34.
     ("page irrendable qui lève chez l'appli", "service/ServedSession.kt",
      "    } catch (expected: Exception) {" + NL + "        RenderResult.PageUnrenderable" + NL,
      "",
-     "aPageTheDocumentCountsWithoutHavingItIsUnrenderable"),
+     "aPageTheDocumentCountsWithoutHavingItRendersAsInPdfRenderer", SOURCES, 34),
     # B.2, B6 : sous Android 8, un refus perd PdfRenderer pour `:pdf`, que le client arrête ; sinon, `:pdf` lui-même.
     ("PdfRenderer d'Android 8 gardé après un refus", "raster/PageRaster.kt",
      "        if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.O_MR1) spoiled = true" + NL,
@@ -2845,7 +2847,7 @@ SESSIONS = [Sabotage(*entry) for entry in [
     ("première page introuvable qui lève", "raster/PageRaster.kt",
      "catch (expected: IllegalStateException)",
      "catch (expected: UnsupportedOperationException)",
-     "aDocumentWhoseFirstPageIsMissingIsUnreadable"),
+     "aDocumentWhoseFirstPageIsMissingOpensAsInPdfRenderer", SOURCES, 34),
     ("chiffré qui perd PdfRenderer sans le dire", "service/RenderSource.kt",
      "                        refused(if (request.password != null) Refusal.WrongPassword else Refusal.PasswordRequired)",
      "                        ServedOpening.NotOpened(JobEnd.Refused(listOf(Refusal.WrongPassword)))",
