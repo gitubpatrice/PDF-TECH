@@ -120,17 +120,17 @@ internal object Routes {
     }
 
     /**
-     * L'original, avec le mot de passe s'il en prend un ; sans secours : la copie ne se ferait pas davantage. Refusé, il
-     * n'est dit à mot de passe faux que si PdfRenderer l'a essayé ; un mot de passe qu'il n'a pas reçu, il n'est pas
-     * lisible sur l'appareil.
+     * L'original, avec le mot de passe s'il en prend un, qui en juge alors seul ; sans secours : la copie ne se ferait
+     * pas davantage. Refusé, il se dit par son mot de passe (faux s'il l'a reçu, requis sinon) là seulement où
+     * PdfRenderer en prend un ; ailleurs, aucun mot de passe n'y changerait rien, et il est illisible sur l'appareil.
      */
     private fun unread(case: OracleCase, revision: HiddenRevision, device: Device): ExpectedRoute {
         val given = case.password != null && device.takesPassword
         val opens = if (given) case.pdfiumOpensWithPassword else case.pdfiumOpensInput
         val refusals = when {
             given -> setOf(Refusal.Unreadable, Refusal.WrongPassword)
-            case.password != null -> setOf(Refusal.Unreadable)
-            else -> setOf(Refusal.Unreadable, Refusal.PasswordRequired)
+            device.takesPassword -> setOf(Refusal.Unreadable, Refusal.PasswordRequired)
+            else -> setOf(Refusal.Unreadable)
         }
         return original(opens, hides = revision != HiddenRevision.NONE, rescue = false, refusals, withPassword = given)
     }

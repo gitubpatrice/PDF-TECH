@@ -89,17 +89,24 @@ class RenderChoiceTest {
         }
     }
 
+    /**
+     * Là où PdfRenderer prend un mot de passe, il en juge seul : son refus le dira faux ou requis. Ailleurs, aucun ne
+     * l'atteint (B.5.4.3).
+     */
     @Test
     fun `a file that PdfBox does not read goes to PdfRenderer as before, with the password if it takes one, never copied`() {
         for (refusalSpoils in listOf(true, false)) {
             val choice = { password: Password?, revision: HiddenRevision, takesPassword: Boolean ->
                 RenderChoice.of(EncryptionProbe.Unread, password, revision, takesPassword, refusalSpoils)
             }
-            assertThat(choice(GIVEN, HiddenRevision.NONE, true)).isEqualTo(Original(GIVEN, hidesRevisions = false, rescue = null))
+            assertThat(choice(GIVEN, HiddenRevision.NONE, true))
+                .isEqualTo(Original(GIVEN, hidesRevisions = false, rescue = null, judgesPassword = true))
             assertThat(choice(GIVEN, HiddenRevision.NONE, false)).isEqualTo(Original(null, hidesRevisions = false, rescue = null))
-            assertThat(choice(null, HiddenRevision.NONE, true)).isEqualTo(Original(null, hidesRevisions = false, rescue = null))
+            assertThat(choice(null, HiddenRevision.NONE, true))
+                .isEqualTo(Original(null, hidesRevisions = false, rescue = null, judgesPassword = true))
             // La copie ne le lirait pas davantage : une révision cachée ou inconnue se dit.
-            assertThat(choice(GIVEN, HiddenRevision.HIDDEN, true)).isEqualTo(Original(GIVEN, hidesRevisions = true, rescue = null))
+            assertThat(choice(GIVEN, HiddenRevision.HIDDEN, true))
+                .isEqualTo(Original(GIVEN, hidesRevisions = true, rescue = null, judgesPassword = true))
             assertThat(choice(GIVEN, HiddenRevision.UNKNOWN, false)).isEqualTo(Original(null, hidesRevisions = true, rescue = null))
         }
     }

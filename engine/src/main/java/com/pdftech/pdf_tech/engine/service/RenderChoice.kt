@@ -13,9 +13,16 @@ internal sealed interface RenderChoice {
     /**
      * L'original, avec [password] pour PdfRenderer (par `LoadParams`, à partir de l'API 35). [hidesRevisions] : ce
      * PdfRenderer peut en montrer l'état d'avant de certaines pages (`Session.hidesRevisions`). [rescue] : la copie à
-     * faire si PdfRenderer le refuse (la copie de secours) ; nulle, aucune.
+     * faire si PdfRenderer le refuse (la copie de secours) ; nulle, aucune. [judgesPassword] : PdfRenderer seul juge le
+     * mot de passe, que la sonde n'a pas jugé et qu'il reçoit ; son refus d'un chiffré le dit alors faux ou requis.
+     * Ailleurs, un mot de passe n'y changerait rien, et le refus se dit illisible (B.5.4.3).
      */
-    data class Original(val password: Password?, val hidesRevisions: Boolean, val rescue: Rewrite?) : RenderChoice
+    data class Original(
+        val password: Password?,
+        val hidesRevisions: Boolean,
+        val rescue: Rewrite?,
+        val judgesPassword: Boolean = false,
+    ) : RenderChoice
 
     /**
      * La copie réécrite par PdfBox ([copy] ; [RewrittenCopy]), qui montre la dernière révision de chaque page. Si elle ne
@@ -39,8 +46,8 @@ internal sealed interface RenderChoice {
          * [password], dont la détection dit [revision] (`NONE` hors des API 30 à 35), pour un PdfRenderer qui prend un
          * mot de passe ou non ([takesPassword]), et qu'un refus perd ou non pour le processus ([refusalSpoils]) :
          * - refusé par la sonde : refusé, sans PdfRenderer (B6 tenu à toutes les versions) ;
-         * - illisible par PdfBox : l'original, comme avant B.5, avec le mot de passe donné si PdfRenderer en prend ; la
-         *   copie ne se ferait pas davantage, et une révision cachée ou inconnue reste dite ;
+         * - illisible par PdfBox : l'original, comme avant B.5, avec le mot de passe donné si PdfRenderer en prend, qui
+         *   en juge alors seul ; la copie ne se ferait pas davantage, et une révision cachée ou inconnue reste dite ;
          * - en clair : l'original sans mot de passe, le mot de passe donné ne servant qu'à l'analyse (B1) ; ou la copie,
          *   s'il cache une révision. Un fichier en clair que PdfRenderer refuse reste refusé ;
          * - ouvert par le mot de passe vide : de même, avec la copie de secours si PdfRenderer le refuse ; mais là où un
@@ -56,7 +63,12 @@ internal sealed interface RenderChoice {
             refusalSpoils: Boolean,
         ): RenderChoice = when (encryption) {
             is EncryptionProbe.Refused -> Refused(encryption.reason)
-            EncryptionProbe.Unread -> Original(password.takeIf { takesPassword }, revision != HiddenRevision.NONE, rescue = null)
+            EncryptionProbe.Unread -> Original(
+                password.takeIf { takesPassword },
+                hidesRevisions = revision != HiddenRevision.NONE,
+                rescue = null,
+                judgesPassword = takesPassword,
+            )
             null -> shown(null, revision, rescue = null)
             EncryptionProbe.OpensWithoutPassword ->
                 if (refusalSpoils) {

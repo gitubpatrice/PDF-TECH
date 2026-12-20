@@ -2713,8 +2713,10 @@ LIVRAISON = [Sabotage(*entry, sources=TEST_SOURCES) for entry in [
 RESCUE_OR_REFUSAL = ("if (rescue != null && !answer.spoiled) {" + NL
                      + "                    rewritten(file, workspace, rescue, otherwise = null)" + NL
                      + "                } else {" + NL
-                     + "                    answer.refused(password, shown.password)" + NL
+                     + "                    answer.refused(shown)" + NL
                      + "                }")
+# Le refus d'un chiffré par PdfRenderer : par son mot de passe là seulement où il en juge seul (B.5.4.3).
+NOT_JUDGED = "opening != RasterOpening.Encrypted || !shown.judgesPassword -> Refusal.Unreadable"
 
 SESSIONS = [Sabotage(*entry) for entry in [
     # B3 : les places, pesées sur la JVM.
@@ -2829,13 +2831,14 @@ SESSIONS = [Sabotage(*entry) for entry in [
      "NO_METER) {}",
      "anOpeningCancelledWhileCopyingAPipeEndsAtOnce"),
     # B.2, B6 : les refus de PdfRenderer, nommés ; la page qu'il compte sans l'avoir.
+    # Avant l'API 35, PdfRenderer ne juge aucun mot de passe : chiffré et illisible s'y disent de même (B.5.4.3).
     ("chiffré pris pour illisible", "raster/PageRaster.kt",
      "refused(RasterOpening.Encrypted)",
      "refused(RasterOpening.Unreadable)",
-     "anEncryptedFileTheProbeCannotReadIsJudgedByPdfRendererAndTheOpenSessionsRenderOn"),
+     "anEncryptedFileTheProbeCannotReadIsJudgedByPdfRendererAndTheOpenSessionsRenderOn", SOURCES, 0, 35),
     ("illisible pris pour chiffré", "service/RenderSource.kt",
-     "opening != RasterOpening.Encrypted -> Refusal.Unreadable",
-     "opening != RasterOpening.Encrypted -> Refusal.PasswordRequired",
+     NOT_JUDGED,
+     NOT_JUDGED.replace("Refusal.Unreadable", "Refusal.PasswordRequired"),
      "aFileThatIsNotAPdfIsUnreadableAndTheOpenSessionsRenderOn"),
     # Une page que PdfRenderer ne charge pas ne lève plus jusqu'à l'appli (B.5.4.1) : celle qui lève au rendu, si.
     ("page irrendable qui lève chez l'appli", "service/ServedSession.kt",
@@ -3496,7 +3499,7 @@ SESSIONS = [Sabotage(*entry) for entry in [
     # B.5.3.3, points 3, 5 et 9 : ce que la session fait de la copie.
     ("pas de copie de secours", "service/RenderSource.kt",
      RESCUE_OR_REFUSAL,
-     "answer.refused(password, shown.password)",
+     "answer.refused(shown)",
      "SessionCopyTest#whatPdfBoxOpensAndPdfRendererRefusesIsShownByTheCopy", SOURCES, 0, 28),
     ("pas de copie de précaution", "service/RenderSource.kt",
      "rules.raster.takesPassword, rules.raster.refusalSpoils)",
@@ -3571,12 +3574,20 @@ SESSIONS = [Sabotage(*entry) for entry in [
      "SessionRouteCorpusTest#eachVersionedOpeningTakesTheExpectedRoute"),
     ("voie du corpus : pas de copie de secours", "service/RenderSource.kt",
      RESCUE_OR_REFUSAL,
-     "answer.refused(password, shown.password)",
+     "answer.refused(shown)",
      "SessionRouteCorpusTest#eachVersionedOpeningTakesTheExpectedRoute", SOURCES, 0, 28),
-    ("voie du corpus : mot de passe que PdfRenderer n'a pas reçu dit faux", "service/RenderSource.kt",
-     "                given != null -> Refusal.WrongPassword",
-     "                asked != null -> Refusal.WrongPassword",
+    ("voie du corpus : refus dit par le mot de passe où PdfRenderer n'en juge pas", "service/RenderSource.kt",
+     NOT_JUDGED,
+     "opening != RasterOpening.Encrypted -> Refusal.Unreadable",
      "SessionRouteCorpusTest#eachVersionedOpeningTakesTheExpectedRoute", SOURCES, 34),
+    ("sonde illisible : PdfRenderer qui ne juge plus le mot de passe", "service/RenderChoice.kt",
+     "judgesPassword = takesPassword,",
+     "judgesPassword = false,",
+     "SessionTest#anEncryptedFileTheProbeCannotReadIsJudgedByPdfRendererAndTheOpenSessionsRenderOn", SOURCES, 0, 35),
+    ("mot de passe essayé par PdfRenderer dit requis", "service/RenderSource.kt",
+     "                shown.password != null -> Refusal.WrongPassword",
+     "                shown.password != null -> Refusal.PasswordRequired",
+     "SessionTest#anEncryptedFileTheProbeCannotReadIsJudgedByPdfRendererAndTheOpenSessionsRenderOn", SOURCES, 0, 35),
     ("voie du corpus : inconnue prise pour aucune", "service/RenderChoice.kt",
      "HiddenRevision.UNKNOWN -> Original(password, hidesRevisions = true, rescue)",
      "HiddenRevision.UNKNOWN -> Original(password, hidesRevisions = false, rescue)",
