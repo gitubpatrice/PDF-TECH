@@ -15,12 +15,14 @@ Ce qui est refusé, dans chaque classes*.dex, par `dexdump -d` :
     `getLogger`, qui ne journalise rien) ;
   - tout `printStackTrace`, quelle que soit sa signature et la classe par laquelle il passe, et
     `Thread.dumpStack()` ;
-  - toute lecture de `System.out` ou `System.err` hors des sites relus de STDIO_REVIEWED : imprimer ainsi ne se
+  - toute lecture de `System.out` ou `System.err` hors des sites relus (STDIO_REVIEWED) : imprimer ainsi ne se
     retire pas sans risque par R8 (un PrintStream peut écrire dans un fichier), donc chaque site d'une bibliothèque
     est lu, son texte jugé, et compté ici. Le compte est EXACT : un site de plus ou de moins dans une classe relue
     arrête aussi le contrôle, et la liste se relit. Les noms viennent du fichier de correspondance de R8
-    (`--mapping`) ; le nom d'une classe synthétique peut changer à une montée de version : le contrôle échoue
-    alors, du côté sûr.
+    (`--mapping`). Une classe synthétique de R8 (lambdas fusionnées) change de nom au gré de ce qu'il fusionne :
+    elle est reconnue au texte fixe relu qu'elle porte (STDIO_REVIEWED_SYNTHETIC, égalité exacte d'une chaîne
+    du dex), et à son nom seulement si elle n'en porte aucun ; un texte changé fait échouer le contrôle, du côté
+    sûr.
 Le code natif (Tesseract, le pdfium d'Android) n'est pas concerné : un test sur la release relit logcat. Un crash
 non rattrapé écrit aussi son message dans logcat : hors de portée de ce contrôle comme de R8.
 
@@ -58,12 +60,28 @@ STDIO_REVIEWED: dict[str, tuple[int, str]] = {
         2, "Compose : avertissements « FocusRelatedWarning » à texte fixe, pour le développeur"),
     "androidx.compose.ui.platform.AndroidComposeView": (
         3, "Compose : avertissements « FocusRelatedWarning » à texte fixe, pour le développeur"),
-    # R8 fusionne des lambdas en une classe, nommée d'après l'une d'elles : le nom suit ce qu'il fusionne. Il était
-    # `PlaceableKt$$ExternalSyntheticLambda0` avant que le moteur n'entre dans la release (D-060, décision 9) ; site
-    # relu dans le dex : `Locale.forLanguageTag`, puis « The language tag … is not well-formed » sur System.err.
-    "androidx.compose.ui.node.OwnerSnapshotObserver$$ExternalSyntheticLambda7": (
+}
+
+# Classes synthétiques de R8, par le texte fixe relu qu'elles portent : (nombre exact de lectures, ce qui est
+# imprimé). R8 fusionne des lambdas en une classe nommée d'après l'une d'elles, et ce nom suit ce qu'il fusionne :
+# `PlaceableKt$$ExternalSyntheticLambda0` jusqu'à D-060 (décision 9, corrigé par `674dc7d`), puis
+# `OwnerSnapshotObserver$$ExternalSyntheticLambda7`, puis `…Lambda6` sans changement de Compose. Site relu dans le
+# dex le 2026-12-20 : `Locale.forLanguageTag`, puis « The language tag <étiquette> is not well-formed… » sur
+# System.err ; l'étiquette est celle de la langue du système, pas un contenu de l'utilisateur.
+SYNTHETIC = "$$ExternalSynthetic"
+STDIO_REVIEWED_SYNTHETIC: dict[str, tuple[int, str]] = {
+    " is not well-formed. Locale is resolved to Undetermined. Note that underscore '_' is not a valid subtag "
+    "delimiter and must be replaced with '-'.": (
         1, "Compose (classe synthétique fusionnée par R8) : étiquette de langue du système mal formée, texte fixe"),
 }
+
+
+def synthetic_key(text: str) -> str:
+    """Le nom sous lequel sont comptées les lectures d'une classe synthétique qui porte ce texte relu."""
+    return f"classe synthétique de R8 portant « {text[:40].strip()}… »"
+
+
+REVIEWED = STDIO_REVIEWED | {synthetic_key(text): entry for text, entry in STDIO_REVIEWED_SYNTHETIC.items()}
 
 INVOKE = r"invoke-[a-z]+(?:/range)? \{[^}]*\}, "
 FORBIDDEN_CALLS = [
@@ -75,6 +93,7 @@ FORBIDDEN_CALLS = [
     ("dumpStack", re.compile(INVOKE + r"(Ljava/lang/Thread;\.dumpStack:\S+)")),
 ]
 STDIO_READ = re.compile(r"sget-object v\d+, (Ljava/lang/System;\.(?:out|err):Ljava/io/PrintStream;)")
+CONST_STRING = re.compile(r'const-string(?:/jumbo)? v\d+, "(.*)" // string@')
 CLASS_DESCRIPTOR = re.compile(r"^\s*Class descriptor\s*:\s*'L([^']+);'")
 
 SHOWN = 20
@@ -93,33 +112,47 @@ def read_mapping(path: Path | None) -> dict[str, str]:
 
 
 def scan(lines: list[str], names: dict[str, str]) -> tuple[list[str], Counter[str]]:
-    """Les appels refusés, et les lectures de System.out et System.err par classe d'origine."""
+    """Les appels refusés, et les lectures de System.out et System.err par classe relue (voir `reviewed_as`)."""
     calls: list[str] = []
-    stdio: Counter[str] = Counter()
+    reads: Counter[str] = Counter()
+    strings: dict[str, set[str]] = {}
     current = "?"
     for line in lines:
         if match := CLASS_DESCRIPTOR.match(line):
             obfuscated = match.group(1).replace("/", ".")
             current = names.get(obfuscated, obfuscated)
             continue
+        if match := CONST_STRING.search(line):
+            strings.setdefault(current, set()).add(match.group(1))
+            continue
         if match := STDIO_READ.search(line):
-            stdio[current] += 1
+            reads[current] += 1
             continue
         for kind, pattern in FORBIDDEN_CALLS:
             if match := pattern.search(line):
                 calls.append(f"{kind} dans {current} : {match.group(1)}")
                 break
+    stdio: Counter[str] = Counter()
+    for cls, count in reads.items():
+        stdio[reviewed_as(cls, strings.get(cls, set()))] += count
     return calls, stdio
+
+
+def reviewed_as(cls: str, strings: set[str]) -> str:
+    """Le nom sous lequel compter les lectures d'une classe : son texte relu si c'est une classe synthétique de R8 qui
+    en porte un, son nom sinon. Deux textes relus dans une même classe la laissent à son nom : elle se relit."""
+    texts = [text for text in STDIO_REVIEWED_SYNTHETIC if text in strings] if SYNTHETIC in cls else []
+    return synthetic_key(texts[0]) if len(texts) == 1 else cls
 
 
 def stdio_problems(stdio: Counter[str]) -> list[str]:
     """Les écarts entre les lectures de System.out et System.err trouvées et la liste relue, dans les deux sens."""
     problems = []
-    for cls in sorted(set(stdio) | set(STDIO_REVIEWED)):
+    for cls in sorted(set(stdio) | set(REVIEWED)):
         found = stdio.get(cls, 0)
-        expected = STDIO_REVIEWED.get(cls, (0, ""))[0]
+        expected = REVIEWED.get(cls, (0, ""))[0]
         if found != expected:
-            problems.append(f"System.out/err dans {cls} : {found} lecture(s), {expected} relue(s) dans STDIO_REVIEWED")
+            problems.append(f"System.out/err dans {cls} : {found} lecture(s), {expected} relue(s) dans la liste")
     return problems
 
 
@@ -157,7 +190,19 @@ SELF_TEST_DUMP = """\
   Class descriptor  : 'Ld;'
     |0000: sget-object v1, Ljava/lang/System;.err:Ljava/io/PrintStream; // field@0007
 """
-SELF_TEST_MAPPING = {"c": "androidx.compose.ui.focus.FocusOwnerImpl", "d": "com.example.Unreviewed"}
+SELF_TEST_TEXT = next(iter(STDIO_REVIEWED_SYNTHETIC))
+SELF_TEST_DUMP += "".join(f"""\
+  Class descriptor  : 'L{cls};'
+    |0000: const-string v2, "{text}" // string@0008
+    |0002: sget-object v1, Ljava/lang/System;.err:Ljava/io/PrintStream; // field@0007
+""" for cls, text in [("e", SELF_TEST_TEXT), ("f", "autre texte"), ("g", SELF_TEST_TEXT)])
+SELF_TEST_MAPPING = {
+    "c": "androidx.compose.ui.focus.FocusOwnerImpl",
+    "d": "com.example.Unreviewed",
+    "e": "com.example.Merged$$ExternalSyntheticLambda3",  # synthétique, texte relu : acceptée
+    "f": "com.example.Other$$ExternalSyntheticLambda1",  # synthétique, autre texte : pas relue
+    "g": "com.example.NotSynthetic",  # texte relu, mais classe ordinaire : pas relue
+}
 SELF_TEST_CALLS = [
     "android.util.Log dans a",
     "android.util.Log dans a",
@@ -173,12 +218,14 @@ def self_test() -> int:
     calls, stdio = scan(SELF_TEST_DUMP.splitlines(), SELF_TEST_MAPPING)
     seen = [call.split(" : ")[0] for call in calls]
     problems = stdio_problems(stdio)
-    in_dump = set(SELF_TEST_MAPPING.values())
+    in_dump = {"androidx.compose.ui.focus.FocusOwnerImpl", synthetic_key(SELF_TEST_TEXT)}
     expected_problems = {
         "androidx.compose.ui.focus.FocusOwnerImpl : 1 lecture(s), 2",  # relue, mais pas au bon compte
         "com.example.Unreviewed : 1 lecture(s), 0",  # pas relue
-    } | {  # relue, absente : chaque autre classe de la liste, sans recopier ses noms, que R8 change
-        f"{cls} : 0 lecture(s), {count}" for cls, (count, _) in STDIO_REVIEWED.items() if cls not in in_dump}
+        "com.example.Other$$ExternalSyntheticLambda1 : 1 lecture(s), 0",
+        "com.example.NotSynthetic : 1 lecture(s), 0",
+    } | {  # relue, absente : chaque autre entrée de la liste, sans recopier ses noms, que R8 change
+        f"{cls} : 0 lecture(s), {count}" for cls, (count, _) in REVIEWED.items() if cls not in in_dump}
     ok = seen == SELF_TEST_CALLS and len(problems) == len(expected_problems) and all(
         any(fragment in problem for problem in problems) for fragment in expected_problems)
     for line in seen + problems:
