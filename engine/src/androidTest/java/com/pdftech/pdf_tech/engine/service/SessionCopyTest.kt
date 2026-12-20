@@ -119,6 +119,26 @@ internal class SessionCopyTest : SessionHarness() {
     }
 
     /**
+     * Un chiffré qui exige son mot de passe, ouvert avec lui : à partir d'Android 15, PdfRenderer ouvre l'original avec
+     * ce mot de passe (`LoadParams`, B.5, point 7), sans copie ; avant, il n'en prend pas, et seule la copie le montre.
+     * L'image ne les distingue pas, la copie de secours rattrapant un original refusé : le chemin, si.
+     */
+    @Test
+    fun aFileThatNeedsItsPasswordIsShownByTheOriginalWherePdfRendererTakesOne() {
+        for (name in listOf(ENCRYPTED, EMPTY_OWNER)) {
+            for (password in passwordsOf(name).toList().filter { it.text.isNotEmpty() }) {
+                val raster = TestOpener()
+                val session = opening(Corpus.file(name), password, rulesInThisProcess(raster))
+                awaited(session.listener.opened)
+
+                val route = raster.given.map { it.copy to it.opened }
+                assertWithMessage("$name, ${password.text}").that(route).containsExactly(!PdfRendererOpener.takesPassword to true)
+                released(session)
+            }
+        }
+    }
+
+    /**
      * Une copie qui ne se fait pas laisse place à l'original, là où il y en a un : un chiffré trop grand pour la copie
      * (plafonds resserrés) ou que PdfBox refuse, sous Android 8 ; un fichier dont PdfRenderer cacherait une révision,
      * qui le dit alors (Android 11 à 15). Ailleurs, l'original directement.

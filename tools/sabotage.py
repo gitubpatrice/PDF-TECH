@@ -3304,7 +3304,7 @@ SESSIONS = [Sabotage(*entry) for entry in [
     ("LoadParams sans le mot de passe", "raster/PageRaster.kt",
      "LoadParams.Builder().setPassword(password.text).build()",
      "LoadParams.Builder().build()",
-     "SessionEncryptionTest#aFileThatNeedsAPasswordOpensWithItsOwn", SOURCES, 0, 35),
+     "SessionCopyTest#aFileThatNeedsItsPasswordIsShownByTheOriginalWherePdfRendererTakesOne", SOURCES, 0, 35),
     # B.5.2, point 4 : la place de la sonde en tête de la voie « outil », et son annulation, en file ou en cours.
     ("sessions au bout de la file", "service/ToolThread.kt",
      "    fun executeFirst(task: Runnable) = enqueue(sessions, task)",
@@ -3345,11 +3345,13 @@ SESSIONS = [Sabotage(*entry) for entry in [
      "rules.inputLimits.withoutStreams()",
      "rules.inputLimits",
      "SessionEncryptionTest#aProbeReadsAnEncryptedFileBeyondTheCeilingOfEncryptedFiles"),
-    # Là où PdfRenderer cache une révision, la détection lit l'annulation avant lui : sans défaut sur les autres.
+    # Un chiffré ouvert sans mot de passe va droit à PdfRenderer sous les API 28-29 et à partir de 36. Ailleurs, une
+    # autre lecture de l'annulation le précède : la copie de précaution (26-27), la détection d'une révision (30-35).
+    # Le S9 (API 29) le montre aussi, mais le banc ne joue que sur un émulateur : à partir de 36.
     ("PdfRenderer ouvert après l'annulation", "service/RenderSource.kt",
      "                checkpoint()" + NL + "                val mark = RenderMark(workspace.directory)",
      "                val mark = RenderMark(workspace.directory)",
-     "SessionEncryptionTest#anOpeningCancelledWhileItsProbeRunsWaitsForItsEnd", SOURCES, 29),
+     "SessionEncryptionTest#anOpeningCancelledWhileItsProbeRunsWaitsForItsEnd", SOURCES, 0, 36),
     ("annulation d'avant la file jamais lue", "service/RenderSource.kt",
      "        if (cancelled()) task.cancel()" + NL,
      "",
@@ -3437,10 +3439,6 @@ SESSIONS = [Sabotage(*entry) for entry in [
     # B.5.3.3, point 4 : la copie elle-même, ce qu'elle écrit et laisse, la liste fermée de ses fins.
     ("sécurité gardée dans la copie", "service/RewrittenCopy.kt",
      "        document.document.isAllSecurityToBeRemoved = true" + NL,
-     "",
-     "RewrittenCopyTest#everySoundEncryptedFileOfTheCorpusIsCopiedInClearWithoutAName"),
-    ("écriture de la copie laissée ouverte", "service/RewrittenCopy.kt",
-     "            copy?.writer?.closeQuietly()" + NL,
      "",
      "RewrittenCopyTest#everySoundEncryptedFileOfTheCorpusIsCopiedInClearWithoutAName"),
     ("lecteur de la copie fermé même écrite", "service/RewrittenCopy.kt",

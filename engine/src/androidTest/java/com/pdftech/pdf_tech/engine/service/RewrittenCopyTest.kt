@@ -25,7 +25,10 @@ import com.pdftech.pdf_tech.engine.document.TooLargeException
 import com.pdftech.pdf_tech.engine.document.ToolLimits
 import com.pdftech.pdf_tech.engine.job.JobCancelledException
 import com.pdftech.pdf_tech.engine.raster.PdfRendererOpener
+import com.pdftech.pdf_tech.engine.service.FrontierHarness.Companion.ENCRYPTED
 import com.pdftech.pdf_tech.engine.service.RewrittenCopy.Made
+import com.pdftech.pdf_tech.engine.service.SessionHarness.Companion.OWNER_ONLY
+import com.pdftech.pdf_tech.engine.service.SessionHarness.Companion.WRONG_PASSWORD
 import com.pdftech.pdf_tech.engine.write.DiskSpace
 import com.pdftech.pdf_tech.engine.write.OutputOverrunException
 import com.pdftech.pdf_tech.engine.write.Workspace
@@ -272,9 +275,6 @@ internal class RewrittenCopyTest {
 
     private companion object {
         val INPUT = InputRef(0)
-        const val OWNER_ONLY = "chiffre-proprietaire-seul.pdf"
-        const val ENCRYPTED = "chiffre-aes-128.pdf"
-        const val WRONG_PASSWORD = "pas-le-bon"
         const val ENCRYPT = "/Encrypt"
         const val LEFTOVER = "reste"
         const val PAGE = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 300] >>"

@@ -324,7 +324,8 @@ internal abstract class SessionHarness(
         }
     }
 
-    protected companion object {
+    // Visible hors des sous-classes : `RewrittenCopyTest`, qui n'ouvre pas de session, nomme les mêmes fichiers.
+    companion object {
         /** L'identifiant d'une session ouverte par le binder seul ; [EngineProcess] tire les siens au hasard. */
         const val RAW_SESSION_ID = 1L
 

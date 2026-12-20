@@ -65,7 +65,8 @@ internal class RewrittenCopy(
             made = if (end == null) Made.Written(checkNotNull(copy).reader) else Made.NotMade(end)
             return made
         } finally {
-            // Les descripteurs d'abord : vider `scratch/` alloue, et un tas épuisé y sauterait leur fermeture.
+            // Les descripteurs d'abord : vider `scratch/` alloue, et un tas épuisé y sauterait leur fermeture. `save` ferme
+            // déjà l'écriture dès qu'il a pris la sortie ; ceci couvre ce qui lèverait avant lui (aucun test ne l'atteint).
             copy?.writer?.closeQuietly()
             if (made !is Made.Written) copy?.reader?.closeQuietly()
             workspace.clearScratch()
