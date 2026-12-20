@@ -11,8 +11,7 @@ import org.junit.jupiter.api.Test
 
 /**
  * L'issue d'une analyse de session que son attrape-tout fait finir avant son terme (D-062, B.4, point 10 ;
- * [analysisEndOf]), d'ici la partie C. Les tests de `SessionAnalysisTest` éprouvent les autres issues d'un processus à
- * l'autre.
+ * [analysisEndOf]). Les tests de `SessionAnalysisTest` éprouvent les autres issues d'un processus à l'autre.
  */
 class AnalysisEndTest {
     @Test
@@ -26,10 +25,15 @@ class AnalysisEndTest {
     }
 
     @Test
-    fun `a full disk or a file that overflows the stack leaves the document unreadable`() {
-        val ends = listOf(JobEnd.Failed(Failure.StorageFull), JobEnd.Refused(listOf(Refusal.Unreadable)))
+    fun `a file that overflows the stack leaves the document unreadable`() {
+        assertThat(analysisEndOf(JobEnd.Refused(listOf(Refusal.Unreadable)))).isEqualTo(UNREADABLE)
+    }
 
-        assertThat(ends.map(::analysisEndOf)).containsExactly(UNREADABLE, UNREADABLE)
+    /** Une cause hors du document : la session reste pour le rendu (D-062, « Précisions de C », C.1, point 1). */
+    @Test
+    fun `a full disk leaves the session for rendering only, for want of space`() {
+        assertThat(analysisEndOf(JobEnd.Failed(Failure.StorageFull)))
+            .isEqualTo(AnalysisEnd.RenderOnly(RenderOnlyReason.NO_SPACE))
     }
 
     @Test

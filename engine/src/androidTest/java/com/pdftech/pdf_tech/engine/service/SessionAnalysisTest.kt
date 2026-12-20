@@ -5,12 +5,14 @@ import android.os.ParcelFileDescriptor
 import android.system.ErrnoException
 import android.system.Os
 import com.google.common.truth.Truth.assertThat
+import com.google.common.truth.Truth.assertWithMessage
 import com.pdftech.pdf_tech.engine.client.EngineProcess
 import com.pdftech.pdf_tech.engine.client.ISession
 import com.pdftech.pdf_tech.engine.client.ISessionListener
 import com.pdftech.pdf_tech.engine.client.InputOpener
 import com.pdftech.pdf_tech.engine.client.InputSource
 import com.pdftech.pdf_tech.engine.client.JobResult
+import com.pdftech.pdf_tech.engine.client.RenderResult
 import com.pdftech.pdf_tech.engine.client.SessionListener
 import com.pdftech.pdf_tech.engine.client.SessionRequest
 import com.pdftech.pdf_tech.engine.client.renderOnlyReasonOf
@@ -24,7 +26,9 @@ import com.pdftech.pdf_tech.engine.contract.Session
 import com.pdftech.pdf_tech.engine.contract.SessionLoss
 import com.pdftech.pdf_tech.engine.contract.SessionState
 import com.pdftech.pdf_tech.engine.document.Corpus
+import com.pdftech.pdf_tech.engine.document.DiskFullException
 import com.pdftech.pdf_tech.engine.document.HandWrittenPdf
+import com.pdftech.pdf_tech.engine.document.InputReadException
 import com.pdftech.pdf_tech.engine.raster.PdfRendererOpener
 import com.pdftech.pdf_tech.engine.raster.RasterDocument
 import com.pdftech.pdf_tech.engine.raster.RasterOpener
@@ -38,6 +42,7 @@ import org.junit.After
 import org.junit.Before
 import org.junit.Test
 import java.io.File
+import java.io.IOException
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -189,6 +194,35 @@ internal class SessionAnalysisTest : SessionHarness() {
         val seen = servedHere(ownerOnly, password = Password("pas le bon"))
 
         assertThat(seen.outcome).isEqualTo("$RENDER_ONLY ${RenderOnlyReason.UNREADABLE}")
+    }
+
+    /**
+     * Une cause hors du document pendant l'analyse ne perd pas la session (D-062, « Précisions de C », C.1, point 1) :
+     * l'entrée qui ne se lit plus la laisse pour le rendu seul (`READ_FAILED`), le disque plein de même (`NO_SPACE`),
+     * et ses pages se rendent toujours.
+     */
+    @Test
+    fun aCauseOutsideTheDocumentLeavesTheSessionForRenderingOnly() {
+        val causes = mapOf(
+            RenderOnlyReason.READ_FAILED to InputReadException(IOException("lecture en échec")),
+            RenderOnlyReason.NO_SPACE to DiskFullException(IOException("disque plein")),
+        )
+        for ((reason, thrown) in causes) {
+            val failing = PdfBoxOpener { channel, _, _, _ ->
+                channel.close()
+                throw thrown
+            }
+            val recorder = Recorder()
+            servedInThisProcess(recorder, rawRequest(analysis = true), rules = rulesInThisProcess(pdfBox = failing))
+            val remote = awaited(recorder.opened)
+
+            assertWithMessage("$reason").that(outcomeOf(recorder)).isEqualTo("$RENDER_ONLY $reason")
+            val rendered = remote.render(0, FRAME).result
+            assertWithMessage("$reason").that(rendered).isInstanceOf(RenderResult.Rendered::class.java)
+            (rendered as RenderResult.Rendered).image.recycle()
+            remote.close()
+            awaited(recorder.released)
+        }
     }
 
     /** Un document plus grand que le plafond de l'analyse : la passe d'avant PdfBox le dit `TOO_LARGE` (point 4). */

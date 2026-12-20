@@ -97,8 +97,8 @@ internal class SessionAnalysis(
             } catch (expected: TooLargeException) {
                 AnalysisEnd.RenderOnly(RenderOnlyReason.TOO_LARGE)
             } catch (expected: InputReadException) {
-                // Une lecture abîmée : une perte de C3, d'ici là un document que PdfBox ne lit pas.
-                AnalysisEnd.RenderOnly(RenderOnlyReason.UNREADABLE)
+                // L'entrée qui ne se lit plus : une cause hors du document, qui laisse le rendu (C.1, point 1).
+                AnalysisEnd.RenderOnly(RenderOnlyReason.READ_FAILED)
             }
         }
 
@@ -174,16 +174,17 @@ internal sealed interface AnalysisEnd {
 }
 
 /**
- * L'issue d'une analyse que [end] a fait finir avant son terme (D-062, B.4, point 10), d'ici la partie C : le disque
- * plein et un fichier qui fait déborder la pile donnent `UNREADABLE` (C en fera des pertes) ; toute autre erreur est
- * une erreur du moteur, `INTERNAL`, jamais confondue avec un refus du document.
+ * L'issue d'une analyse que [end] a fait finir avant son terme (D-062, B.4, point 10) : un fichier qui fait déborder
+ * la pile donne `UNREADABLE` ; le disque plein, une cause hors du document, `NO_SPACE`, et la session reste pour le
+ * rendu (« Précisions de C », C.1, point 1) ; toute autre erreur est une erreur du moteur, `INTERNAL`, jamais
+ * confondue avec un refus du document.
  */
 internal fun analysisEndOf(end: JobEnd): AnalysisEnd = when (end) {
     JobEnd.Cancelled -> AnalysisEnd.Cancelled
     is JobEnd.Refused -> AnalysisEnd.RenderOnly(RenderOnlyReason.UNREADABLE)
     is JobEnd.Failed -> when (end.failure) {
         Failure.OutOfMemory -> AnalysisEnd.Exhausted
-        Failure.StorageFull -> AnalysisEnd.RenderOnly(RenderOnlyReason.UNREADABLE)
+        Failure.StorageFull -> AnalysisEnd.RenderOnly(RenderOnlyReason.NO_SPACE)
         else -> AnalysisEnd.RenderOnly(RenderOnlyReason.INTERNAL)
     }
     // Une analyse ne planifie ni n'exécute d'outil : jamais rendu par `endingIn`, comme toute autre erreur du moteur.

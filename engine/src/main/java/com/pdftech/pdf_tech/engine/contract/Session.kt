@@ -87,6 +87,15 @@ public enum class RenderOnlyReason {
 
     /** Une erreur du moteur, jamais un refus du document. */
     INTERNAL,
+
+    /**
+     * L'entrée ne s'est plus lue pendant l'analyse : une cause hors du document, qui ne perd pas la session. La
+     * visionneuse le dit sans rouvrir d'elle-même : la même erreur reviendrait (D-062, « Précisions de C », C.1).
+     */
+    READ_FAILED,
+
+    /** Le disque a manqué de place pendant l'analyse : de même ; rouvrir, une fois la place libérée, la refait (C.1). */
+    NO_SPACE,
 }
 
 /**
