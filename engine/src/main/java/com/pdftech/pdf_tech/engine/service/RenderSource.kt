@@ -106,7 +106,11 @@ internal class RenderSource(
         return when (val opening = answer.opening) {
             is RasterOpening.Opened -> answer.ready(opening, file, workspace, shown.hidesRevisions)
             RasterOpening.Encrypted, RasterOpening.Unreadable ->
-                if (rescue != null && !answer.spoiled) rewritten(file, workspace, rescue, otherwise = null) else answer.refused(password)
+                if (rescue != null && !answer.spoiled) {
+                    rewritten(file, workspace, rescue, otherwise = null)
+                } else {
+                    answer.refused(password, shown.password)
+                }
             RasterOpening.Lost -> lost
         }
     }
@@ -178,14 +182,16 @@ internal class RenderSource(
             ServedOpening.Ready(opened.document, opened.firstPage, mark, file, workspace, hidesRevisions)
 
         /**
-         * Le refus de l'original demandé avec [password] : sous Android 8, il perd PdfRenderer pour le processus
-         * ([spoiled], B6).
+         * Le refus de l'original demandé avec [asked], donné à PdfRenderer avec [given] (nul avant l'API 35) : sous
+         * Android 8, il perd PdfRenderer pour le processus ([spoiled], B6). La sonde n'a pas conclu (B.5, point 1) :
+         * le mot de passe que PdfRenderer a reçu ne l'ouvre pas, ou il en faut un. Un mot de passe qu'il n'a pas reçu
+         * n'est pas dit faux : rien sur cet appareil ne l'essaie, et le redemander ne montrerait rien (B.5.4.3).
          */
-        fun refused(password: Password?): ServedOpening {
+        fun refused(asked: Password?, given: Password?): ServedOpening {
             val reason = when {
                 opening != RasterOpening.Encrypted -> Refusal.Unreadable
-                // La sonde n'a pas conclu : le mot de passe donné ne l'ouvre pas, ou il en faut un (B.5, point 1).
-                password != null -> Refusal.WrongPassword
+                given != null -> Refusal.WrongPassword
+                asked != null -> Refusal.Unreadable
                 else -> Refusal.PasswordRequired
             }
             return ServedOpening.NotOpened(JobEnd.Refused(listOf(reason)), spoiled)

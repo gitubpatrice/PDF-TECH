@@ -3,6 +3,7 @@ package com.pdftech.pdf_tech.engine.pages
 import android.os.Build
 import com.pdftech.pdf_tech.engine.document.ArrayBytes
 import com.pdftech.pdf_tech.engine.document.DecodingBudget
+import com.pdftech.pdf_tech.engine.document.HiddenRevision
 import com.pdftech.pdf_tech.engine.document.PdfScanner
 import com.pdftech.pdf_tech.engine.document.StructureCheck
 import com.pdftech.pdf_tech.engine.document.XrefEntries
@@ -26,6 +27,15 @@ import com.pdftech.pdf_tech.engine.document.HiddenRevisions as Detection
 internal object HiddenRevisions {
     /** Le PdfRenderer de cet appareil a ce défaut ([Detection.AFFECTED_APIS], celles de la détection du moteur). */
     val onThisDevice: Boolean = Build.VERSION.SDK_INT in Detection.AFFECTED_APIS
+
+    /**
+     * Ce que la règle du moteur ([Detection]) dit de [file], sans plafond ni borne : ce que B.5.4.2 éprouve par
+     * l'appareil, et que B.5.4.3 prend pour prémisse en jugeant la voie d'une session (D-062).
+     */
+    fun ruleOf(file: File): HiddenRevision {
+        val source = ArrayBytes(file.readBytes())
+        return Detection.of(source, StructureCheck.chain(source), Long.MAX_VALUE, DecodingBudget(Long.MAX_VALUE)) {}
+    }
 
     /**
      * Les rangs, à partir de 0, des pages de [file] (ouvert avec [password]) dont une révision échappe à ce

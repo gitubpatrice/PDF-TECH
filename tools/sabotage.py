@@ -232,6 +232,7 @@ TESTS = {
     "SessionCopyTest": ("service.SessionCopyTest", INSTRUMENTED),
     "RevisionKeysTest": ("pages.RevisionKeysTest", INSTRUMENTED),
     "RevisionTruthTest": ("service.RevisionTruthTest", INSTRUMENTED),
+    "SessionRouteCorpusTest": ("service.SessionRouteCorpusTest", INSTRUMENTED),
 }
 
 
@@ -2708,6 +2709,13 @@ LIVRAISON = [Sabotage(*entry, sources=TEST_SOURCES) for entry in [
              COPY_FINGERPRINT),
 ]
 
+# L'original que PdfRenderer refuse : la copie de secours, s'il y en a une et qu'il n'est pas perdu ; sinon le refus.
+RESCUE_OR_REFUSAL = ("if (rescue != null && !answer.spoiled) {" + NL
+                     + "                    rewritten(file, workspace, rescue, otherwise = null)" + NL
+                     + "                } else {" + NL
+                     + "                    answer.refused(password, shown.password)" + NL
+                     + "                }")
+
 SESSIONS = [Sabotage(*entry) for entry in [
     # B3 : les places, pesées sur la JVM.
     ("place prise au-delà de la capacité", "service/SessionSlots.kt",
@@ -3487,8 +3495,8 @@ SESSIONS = [Sabotage(*entry) for entry in [
      "RewrittenCopyTest#eachEndOfTheCopyIsInItsClosedList"),
     # B.5.3.3, points 3, 5 et 9 : ce que la session fait de la copie.
     ("pas de copie de secours", "service/RenderSource.kt",
-     "if (rescue != null && !answer.spoiled) rewritten(file, workspace, rescue, otherwise = null) else answer.refused(password)",
-     "answer.refused(password)",
+     RESCUE_OR_REFUSAL,
+     "answer.refused(password, shown.password)",
      "SessionCopyTest#whatPdfBoxOpensAndPdfRendererRefusesIsShownByTheCopy", SOURCES, 0, 28),
     ("pas de copie de précaution", "service/RenderSource.kt",
      "rules.raster.takesPassword, rules.raster.refusalSpoils)",
@@ -3556,6 +3564,27 @@ SESSIONS = [Sabotage(*entry) for entry in [
      "if (newest != null && newest != place) candidates += Candidate(number, stream)",
      "if (newest != null && newest != place && candidates.size < 0) candidates += Candidate(number, stream)",
      "RevisionTruthTest#theVersionedCorpusAndItsRevisionsShowWhatTheRuleSays", SOURCES, 35, 30),
+    # B.5.4.3 : la voie de chaque ouverture du corpus, vue par ce que reçoit PdfRenderer.
+    ("voie du corpus : copie de précaution partout", "service/RenderSource.kt",
+     "rules.raster.takesPassword, rules.raster.refusalSpoils)",
+     "rules.raster.takesPassword, true)",
+     "SessionRouteCorpusTest#eachVersionedOpeningTakesTheExpectedRoute"),
+    ("voie du corpus : pas de copie de secours", "service/RenderSource.kt",
+     RESCUE_OR_REFUSAL,
+     "answer.refused(password, shown.password)",
+     "SessionRouteCorpusTest#eachVersionedOpeningTakesTheExpectedRoute", SOURCES, 0, 28),
+    ("voie du corpus : mot de passe que PdfRenderer n'a pas reçu dit faux", "service/RenderSource.kt",
+     "                given != null -> Refusal.WrongPassword",
+     "                asked != null -> Refusal.WrongPassword",
+     "SessionRouteCorpusTest#eachVersionedOpeningTakesTheExpectedRoute", SOURCES, 34),
+    ("voie du corpus : inconnue prise pour aucune", "service/RenderChoice.kt",
+     "HiddenRevision.UNKNOWN -> Original(password, hidesRevisions = true, rescue)",
+     "HiddenRevision.UNKNOWN -> Original(password, hidesRevisions = false, rescue)",
+     "SessionRouteCorpusTest#eachVersionedOpeningTakesTheExpectedRoute", SOURCES, 35, 30),
+    ("voie du corpus : mot de passe jamais donné à PdfRenderer", "service/RenderChoice.kt",
+     "if (takesPassword) shown(password, revision, rescue = Rewrite(password))",
+     "if (takesPassword) shown(null, revision, rescue = Rewrite(password))",
+     "SessionRouteCorpusTest#eachVersionedOpeningTakesTheExpectedRoute", SOURCES, 0, 35),
 ]]
 
 SUITES = {

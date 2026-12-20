@@ -66,7 +66,8 @@ import java.util.concurrent.atomic.AtomicInteger
  *
  * Les tests des sessions s'en servent : [SessionTest] (l'ouverture, le rendu, les refus, la fermeture), ceux de
  * l'analyse (B.4 : [SessionAnalysisTest], [SessionAnalysisCorpusTest], [SessionRanksTest]), du chiffrement et des
- * révisions (B.5 : [SessionEncryptionTest], [SessionRevisionsTest], [SessionCopyTest]), [SessionLossTest] (les morts
+ * révisions (B.5 : [SessionEncryptionTest], [SessionRevisionsTest], [SessionCopyTest], la voie de chaque ouverture du
+ * corpus, [SessionRouteCorpusTest]), [SessionLossTest] (les morts
  * de `:probe`, et ce que chaque session en perd), et [RenderMeasuresTest], sur le vrai service ([serviceClass]), dans
  * `:pdf`.
  */

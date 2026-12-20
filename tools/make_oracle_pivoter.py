@@ -94,10 +94,12 @@ DAMAGED = {
 @dataclass(frozen=True)
 class DamagedEncrypted:
     """Un chiffré abîmé, jamais lu comme en clair, et dont le mot de passe, le bon, n'est jamais dit faux
-    (DocumentOpenerTest) : illisible avec lui ; `without_password` : l'issue sans mot de passe. PDFium le refuse."""
+    (DocumentOpenerTest) : illisible avec lui ; `without_password` : l'issue sans mot de passe. PDFium le refuse sans
+    mot de passe ; avec, s'il ne l'ouvre pas (`pdfium_opens_with_password`, pypdfium2, le 2026-12-20)."""
 
     without_password: dict
     why: str
+    pdfium_opens_with_password: bool = False
 
 
 DAMAGED_ENCRYPTED = {
@@ -109,7 +111,9 @@ DAMAGED_ENCRYPTED = {
     "limites/chiffre-xref-flux-abime.pdf": DamagedEncrypted(
         UNREADABLE,
         "R6 à table des références en flux, chaîne saine, dont la table ne se décode plus : la reconstruction de PdfBox "
-        "perd le chiffrement (D-061, E4). Illisible avec son mot de passe comme sans lui."),
+        "perd le chiffrement (D-061, E4). Illisible avec son mot de passe comme sans lui. PDFium, lui, le lit avec son "
+        "mot de passe (sa reconstruction garde le chiffrement) : à partir de l'API 35, la visionneuse le montre.",
+        pdfium_opens_with_password=True),
     "limites/chiffre-r5-sans-perms.pdf": DamagedEncrypted(
         PASSWORD_REQUIRED,
         "R5 privé de /Perms : PdfBox vérifie le mot de passe, puis lève sur le /Perms absent (`validatePerms`). Sans "
@@ -218,13 +222,23 @@ def case(name: str, password: str | None, opened_as: str | None, outcome: dict, 
          pdfium_opens_input: bool) -> dict:
     """Un cas ; `pdfium` : ce que PdfRenderer ouvre sans mot de passe, l'entrée et la sortie attendue. Le test
     n'essaie que celles-là : sous l'API 26, un document que PdfRenderer refuse l'empêche d'en ouvrir aucun autre dans
-    le processus (vu le 2026-12-14)."""
+    le processus (vu le 2026-12-14). S'il y a un mot de passe, `pdfium.password` : PdfRenderer ouvre l'entrée avec lui,
+    ce qu'il fait à partir de l'API 35 (D-062, B.5.4.3)."""
     stem = name.removesuffix(".pdf").replace("/", "--")
     label = "sans-mot-de-passe" if password is None else ("proprietaire" if opened_as == "owner" else "utilisateur")
     output = outcome["mode"] != "refused" and (outcome["encryption"] == "none" or pdfium_opens_input)
+    pdfium = {"input": pdfium_opens_input, "output": output}
+    if password is not None:
+        pdfium["password"] = pdfium_opens_with_password(name)
     return {"id": f"{stem}--{label}", "input": name, "password": password, "opening": opened_as,
-            "expected": outcome, "pages": pages, "why": why,
-            "pdfium": {"input": pdfium_opens_input, "output": output}}
+            "expected": outcome, "pages": pages, "why": why, "pdfium": pdfium}
+
+
+def pdfium_opens_with_password(name: str) -> bool:
+    """PDFium ouvre le chiffré [name] avec son mot de passe : un chiffré sain, sauf s'il refuse son /Perms ; un chiffré
+    abîmé, selon sa fiche."""
+    damaged = DAMAGED_ENCRYPTED.get(name)
+    return damaged.pdfium_opens_with_password if damaged else name not in PDFIUM_REFUSES
 
 
 def oracle(facts: dict[str, dict], real: dict[str, dict]) -> dict:
@@ -248,11 +262,13 @@ def oracle(facts: dict[str, dict], real: dict[str, dict]) -> dict:
 
 
 def pdfium_checked(cases: list[dict], root: Path) -> None:
-    """Ce que l'oracle dit que PdfRenderer ouvre sans mot de passe, relu par PDFium (pypdfium2) sur chaque fichier
-    versionné : ni la règle de [cases_of], ni les issues écrites à la main ne lui prêtent ce qu'il ne fait pas. Le
-    corpus réel n'est pas dans le dépôt ; ses fichiers, en clair ou à l'utilisateur inconnu, suivent la règle."""
-    wrong = sorted({c["input"] for c in cases if not c["input"].startswith(REAL_PREFIX)
-                    and c["pdfium"]["input"] != pdfium_opens((root / c["input"]).read_bytes(), None)})
+    """Ce que l'oracle dit que PdfRenderer ouvre, sans mot de passe et avec celui du cas, relu par PDFium (pypdfium2)
+    sur chaque fichier versionné : ni la règle de [cases_of] et de [case], ni les issues écrites à la main ne lui
+    prêtent ce qu'il ne fait pas. Le corpus réel n'est pas dans le dépôt ; ses fichiers, en clair ou à l'utilisateur
+    inconnu, suivent la règle."""
+    wrong = sorted({c["id"] for c in cases if not c["input"].startswith(REAL_PREFIX) and any(
+        c["pdfium"][key] != pdfium_opens((root / c["input"]).read_bytes(), password)
+        for key, password in (("input", None), ("password", c["password"])) if key in c["pdfium"])})
     if wrong:
         raise SystemExit(f"PDFium ne fait pas ce que dit l'oracle : {wrong}")
 

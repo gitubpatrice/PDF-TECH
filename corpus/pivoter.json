@@ -68,7 +68,8 @@
    "why": null,
    "pdfium": {
     "input": false,
-    "output": false
+    "output": false,
+    "password": true
    },
    "rotation": "THREE_QUARTERS"
   },
@@ -87,7 +88,8 @@
    "why": null,
    "pdfium": {
     "input": false,
-    "output": false
+    "output": false,
+    "password": true
    },
    "rotation": "QUARTER"
   },
@@ -130,7 +132,8 @@
    "why": null,
    "pdfium": {
     "input": false,
-    "output": false
+    "output": false,
+    "password": true
    },
    "rotation": "THREE_QUARTERS"
   },
@@ -151,7 +154,8 @@
    "why": null,
    "pdfium": {
     "input": false,
-    "output": false
+    "output": false,
+    "password": true
    },
    "rotation": "QUARTER"
   },
@@ -194,7 +198,8 @@
    "why": null,
    "pdfium": {
     "input": false,
-    "output": false
+    "output": false,
+    "password": true
    },
    "rotation": "THREE_QUARTERS"
   },
@@ -215,7 +220,8 @@
    "why": null,
    "pdfium": {
     "input": false,
-    "output": false
+    "output": false,
+    "password": true
    },
    "rotation": "QUARTER"
   },
@@ -277,7 +283,8 @@
    "why": null,
    "pdfium": {
     "input": true,
-    "output": true
+    "output": true,
+    "password": true
    },
    "rotation": "QUARTER"
   },
@@ -320,7 +327,8 @@
    "why": null,
    "pdfium": {
     "input": false,
-    "output": false
+    "output": false,
+    "password": true
    },
    "rotation": "THREE_QUARTERS"
   },
@@ -339,7 +347,8 @@
    "why": null,
    "pdfium": {
     "input": false,
-    "output": false
+    "output": false,
+    "password": true
    },
    "rotation": "QUARTER"
   },
@@ -382,7 +391,8 @@
    "why": null,
    "pdfium": {
     "input": false,
-    "output": false
+    "output": false,
+    "password": true
    },
    "rotation": "THREE_QUARTERS"
   },
@@ -401,7 +411,8 @@
    "why": null,
    "pdfium": {
     "input": false,
-    "output": false
+    "output": false,
+    "password": true
    },
    "rotation": "QUARTER"
   },
@@ -679,7 +690,8 @@
    "why": null,
    "pdfium": {
     "input": false,
-    "output": false
+    "output": false,
+    "password": true
    },
    "rotation": "HALF"
   },
@@ -698,7 +710,8 @@
    "why": null,
    "pdfium": {
     "input": false,
-    "output": false
+    "output": false,
+    "password": true
    },
    "rotation": "THREE_QUARTERS"
   },
@@ -761,7 +774,8 @@
    "why": null,
    "pdfium": {
     "input": false,
-    "output": false
+    "output": false,
+    "password": true
    },
    "rotation": "THREE_QUARTERS"
   },
@@ -782,7 +796,8 @@
    "why": null,
    "pdfium": {
     "input": false,
-    "output": false
+    "output": false,
+    "password": true
    },
    "rotation": "QUARTER"
   },
@@ -824,7 +839,8 @@
    "why": null,
    "pdfium": {
     "input": false,
-    "output": false
+    "output": false,
+    "password": true
    },
    "rotation": "THREE_QUARTERS"
   },
@@ -866,7 +882,8 @@
    "why": "R5 privé de /Perms : PdfBox vérifie le mot de passe, puis lève sur le /Perms absent (`validatePerms`). Sans mot de passe, le vide n'est pas le sien : il le demande ; avec le sien, illisible, jamais dit faux (D-062, précisions de B.5.3, point 8). qpdf le refuse aussi.",
    "pdfium": {
     "input": false,
-    "output": false
+    "output": false,
+    "password": false
    },
    "rotation": "HALF"
   },
@@ -909,7 +926,8 @@
    "why": null,
    "pdfium": {
     "input": false,
-    "output": false
+    "output": false,
+    "password": true
    },
    "rotation": "QUARTER"
   },
@@ -930,7 +948,8 @@
    "why": null,
    "pdfium": {
     "input": false,
-    "output": false
+    "output": false,
+    "password": true
    },
    "rotation": "HALF"
   },
@@ -970,7 +989,8 @@
    "why": null,
    "pdfium": {
     "input": false,
-    "output": false
+    "output": false,
+    "password": true
    },
    "rotation": "QUARTER"
   },
@@ -1011,7 +1031,8 @@
    "why": null,
    "pdfium": {
     "input": false,
-    "output": false
+    "output": false,
+    "password": false
    },
    "rotation": "THREE_QUARTERS"
   },
@@ -1052,7 +1073,8 @@
    "why": null,
    "pdfium": {
     "input": false,
-    "output": false
+    "output": false,
+    "password": false
    },
    "rotation": "HALF"
   },
@@ -1116,7 +1138,8 @@
    "why": null,
    "pdfium": {
     "input": false,
-    "output": false
+    "output": false,
+    "password": true
    },
    "rotation": "HALF"
   },
@@ -1137,7 +1160,8 @@
    "why": null,
    "pdfium": {
     "input": false,
-    "output": false
+    "output": false,
+    "password": true
    },
    "rotation": "THREE_QUARTERS"
   },
@@ -1180,7 +1204,8 @@
    "why": null,
    "pdfium": {
     "input": false,
-    "output": false
+    "output": false,
+    "password": true
    },
    "rotation": "HALF"
   },
@@ -1201,7 +1226,8 @@
    "why": null,
    "pdfium": {
     "input": false,
-    "output": false
+    "output": false,
+    "password": true
    },
    "rotation": "THREE_QUARTERS"
   },
@@ -1219,7 +1245,7 @@
     ]
    },
    "pages": null,
-   "why": "R6 à table des références en flux, chaîne saine, dont la table ne se décode plus : la reconstruction de PdfBox perd le chiffrement (D-061, E4). Illisible avec son mot de passe comme sans lui.",
+   "why": "R6 à table des références en flux, chaîne saine, dont la table ne se décode plus : la reconstruction de PdfBox perd le chiffrement (D-061, E4). Illisible avec son mot de passe comme sans lui. PDFium, lui, le lit avec son mot de passe (sa reconstruction garde le chiffrement) : à partir de l'API 35, la visionneuse le montre.",
    "pdfium": {
     "input": false,
     "output": false
@@ -1240,10 +1266,11 @@
     ]
    },
    "pages": null,
-   "why": "R6 à table des références en flux, chaîne saine, dont la table ne se décode plus : la reconstruction de PdfBox perd le chiffrement (D-061, E4). Illisible avec son mot de passe comme sans lui.",
+   "why": "R6 à table des références en flux, chaîne saine, dont la table ne se décode plus : la reconstruction de PdfBox perd le chiffrement (D-061, E4). Illisible avec son mot de passe comme sans lui. PDFium, lui, le lit avec son mot de passe (sa reconstruction garde le chiffrement) : à partir de l'API 35, la visionneuse le montre.",
    "pdfium": {
     "input": false,
-    "output": false
+    "output": false,
+    "password": true
    },
    "rotation": "HALF"
   },
@@ -1285,7 +1312,8 @@
    "why": "R6 à table des références en flux, sans ses 40 derniers octets : la réparation perd le chiffrement, que qpdf perd aussi. Illisible avec son mot de passe ; sans lui aussi, plutôt que la demande d'un mot de passe qui ne le rendrait pas lisible.",
    "pdfium": {
     "input": false,
-    "output": false
+    "output": false,
+    "password": false
    },
    "rotation": "QUARTER"
   },
@@ -1569,7 +1597,8 @@
    "why": null,
    "pdfium": {
     "input": false,
-    "output": false
+    "output": false,
+    "password": true
    },
    "rotation": "HALF"
   },
@@ -1591,7 +1620,8 @@
    "why": null,
    "pdfium": {
     "input": false,
-    "output": false
+    "output": false,
+    "password": true
    },
    "rotation": "THREE_QUARTERS"
   },
@@ -1638,7 +1668,8 @@
    "why": null,
    "pdfium": {
     "input": false,
-    "output": false
+    "output": false,
+    "password": true
    },
    "rotation": "HALF"
   },
@@ -1660,7 +1691,8 @@
    "why": null,
    "pdfium": {
     "input": false,
-    "output": false
+    "output": false,
+    "password": true
    },
    "rotation": "THREE_QUARTERS"
   },
@@ -1834,7 +1866,8 @@
    "why": null,
    "pdfium": {
     "input": false,
-    "output": false
+    "output": false,
+    "password": true
    },
    "rotation": "HALF"
   },
@@ -1855,7 +1888,8 @@
    "why": null,
    "pdfium": {
     "input": false,
-    "output": false
+    "output": false,
+    "password": true
    },
    "rotation": "THREE_QUARTERS"
   },
@@ -1901,7 +1935,8 @@
    "why": null,
    "pdfium": {
     "input": false,
-    "output": false
+    "output": false,
+    "password": true
    },
    "rotation": "HALF"
   },
@@ -1922,7 +1957,8 @@
    "why": null,
    "pdfium": {
     "input": false,
-    "output": false
+    "output": false,
+    "password": true
    },
    "rotation": "THREE_QUARTERS"
   },
@@ -1968,7 +2004,8 @@
    "why": null,
    "pdfium": {
     "input": false,
-    "output": false
+    "output": false,
+    "password": true
    },
    "rotation": "HALF"
   },
@@ -1987,7 +2024,8 @@
    "why": null,
    "pdfium": {
     "input": false,
-    "output": false
+    "output": false,
+    "password": true
    },
    "rotation": "THREE_QUARTERS"
   },
@@ -2070,7 +2108,8 @@
    "why": null,
    "pdfium": {
     "input": false,
-    "output": false
+    "output": false,
+    "password": true
    },
    "rotation": "QUARTER"
   },
@@ -2091,7 +2130,8 @@
    "why": null,
    "pdfium": {
     "input": false,
-    "output": false
+    "output": false,
+    "password": true
    },
    "rotation": "HALF"
   },

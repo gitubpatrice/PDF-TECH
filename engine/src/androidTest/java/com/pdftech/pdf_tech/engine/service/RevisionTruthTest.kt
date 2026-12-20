@@ -5,19 +5,14 @@ import android.util.Log
 import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.Truth.assertWithMessage
 import com.pdftech.pdf_tech.engine.contract.Outcome
-import com.pdftech.pdf_tech.engine.document.ArrayBytes
 import com.pdftech.pdf_tech.engine.document.Corpus
-import com.pdftech.pdf_tech.engine.document.DecodingBudget
 import com.pdftech.pdf_tech.engine.document.HiddenRevision
-import com.pdftech.pdf_tech.engine.document.StructureCheck
 import com.pdftech.pdf_tech.engine.pages.HiddenRevisions
 import com.pdftech.pdf_tech.engine.pages.RevisionTruth
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import org.junit.Test
 import java.io.File
 import java.io.IOException
-import com.pdftech.pdf_tech.engine.document.HiddenRevisions as Detection
-
 /**
  * La vérité de la détection des révisions cachées, par l'appareil (D-062, B.5, point 8 ; B.5.4.2) : chaque fichier du
  * corpus, et chaque révision que Pivoter y ajoute (les cas `incremental` de la matrice, joués dans `:pdf`), dessiné par
@@ -102,8 +97,7 @@ internal class RevisionTruthTest : OracleCaseHarness() {
 
     /** Ce que dit la règle de [file], et les pages que l'appareil dessine autrement depuis l'original et la copie. */
     private fun judged(name: String, file: File, password: String): Judged {
-        val source = ArrayBytes(file.readBytes())
-        val verdict = Detection.of(source, StructureCheck.chain(source), Long.MAX_VALUE, DecodingBudget(Long.MAX_VALUE)) {}
+        val verdict = HiddenRevisions.ruleOf(file)
         val copy = File(copies, "copie.pdf")
         return try {
             Judged(name, verdict, RevisionTruth.differingPages(file, password, copy))

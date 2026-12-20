@@ -271,12 +271,16 @@ internal class SessionTest : SessionHarness() {
 
     /**
      * Un chiffré que la sonde ne lit pas ([ProbeEncryption.BLIND] : abîmé, trop gros pour elle) va à PdfRenderer, qui
-     * en juge comme avant B.5 : il le refuse, le mot de passe donné faux (B6). Les sessions ouvertes, comme après un
-     * fichier illisible.
+     * en juge comme avant B.5 : il le refuse (B6). Le mot de passe donné est dit faux là où PdfRenderer l'a essayé, à
+     * partir de l'API 35 ; avant, rien ne l'essaie, et le fichier est illisible sur l'appareil (B.5.4.3). Les sessions
+     * ouvertes, comme après un fichier illisible.
      */
     @Test
-    fun anEncryptedFileTheProbeCannotReadIsJudgedByPdfRendererAndTheOpenSessionsRenderOn() =
-        refusedThenRenderingOn(Corpus.file(ENCRYPTED), Refusal.WrongPassword, ProbeEncryption.BLIND)
+    fun anEncryptedFileTheProbeCannotReadIsJudgedByPdfRendererAndTheOpenSessionsRenderOn() {
+        val tried = Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM
+        val refusal = if (tried) Refusal.WrongPassword else Refusal.Unreadable
+        refusedThenRenderingOn(Corpus.file(ENCRYPTED), refusal, ProbeEncryption.BLIND)
+    }
 
     /**
      * Sous Android 8, un `:probe` dont un refus a perdu PdfRenderer s'arrête de lui-même après sa grâce, si le client ne

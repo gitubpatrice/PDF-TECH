@@ -3,12 +3,9 @@ package com.pdftech.pdf_tech.engine.pages
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.Truth.assertWithMessage
-import com.pdftech.pdf_tech.engine.document.ArrayBytes
-import com.pdftech.pdf_tech.engine.document.DecodingBudget
 import com.pdftech.pdf_tech.engine.document.HandWrittenPdf
 import com.pdftech.pdf_tech.engine.document.HiddenRevision
 import com.pdftech.pdf_tech.engine.document.ImageKeys
-import com.pdftech.pdf_tech.engine.document.StructureCheck
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import org.junit.After
 import org.junit.Before
@@ -79,8 +76,7 @@ class RevisionKeysTest {
     private fun judged(case: KeyCase): Judged {
         val base = KeysDocument.write(File(folder, "base.pdf"))
         val file = HandWrittenPdf.updated(base, mapOf(case.redefined()), File(folder, "${case.name}.pdf"))
-        val source = ArrayBytes(file.readBytes())
-        val verdict = Detection.of(source, StructureCheck.chain(source), Long.MAX_VALUE, DecodingBudget(Long.MAX_VALUE)) {}
+        val verdict = HiddenRevisions.ruleOf(file)
         val differing = RevisionTruth.differingPages(file, "", File(folder, "${case.name}-copie.pdf"))
         return Judged(case.name, verdict, differing, expectsDifference = case.drawn && HiddenRevisions.onThisDevice)
     }

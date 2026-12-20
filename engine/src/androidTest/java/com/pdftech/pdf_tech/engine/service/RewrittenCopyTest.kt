@@ -82,7 +82,7 @@ internal class RewrittenCopyTest {
                 assertWithMessage(name).that(Os.readlink("/proc/self/fd/${it.fd}")).endsWith(" (deleted)")
                 assertWithMessage(name).that(view.list()).isEmpty()
                 assertWithMessage(name).that(scratch.list()).isEmpty()
-                assertWithMessage(name).that(textOf(it)).doesNotContain(ENCRYPT)
+                assertWithMessage(name).that(namesEncrypt(it)).isFalse()
                 // Le lecteur seul : l'écriture est fermée.
                 assertWithMessage(name).that(descriptorsOnCopies()).isEqualTo(1)
             }
@@ -275,7 +275,6 @@ internal class RewrittenCopyTest {
 
     private companion object {
         val INPUT = InputRef(0)
-        const val ENCRYPT = "/Encrypt"
         const val LEFTOVER = "reste"
         const val PAGE = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 300] >>"
         const val NOTES = 5
@@ -300,15 +299,24 @@ internal fun descriptorsOnCopies(): Int = File("/proc/self/fd").listFiles().orEm
     runCatching { Os.readlink(descriptor.path) }.getOrNull()?.contains("/${Workspace.VIEW}/") == true
 }
 
-/** Le contenu du fichier de [file], lu sans déplacer sa position : PdfRenderer le lira ensuite. */
-internal fun textOf(file: ParcelFileDescriptor): String {
-    val size = Os.fstat(file.fileDescriptor).st_size.toInt()
-    val bytes = ByteArray(size)
-    var read = 0
-    while (read < size) {
-        val count = Os.pread(file.fileDescriptor, bytes, read, size - read, read.toLong())
-        if (count <= 0) break
-        read += count
+/**
+ * Le fichier de [file] porte le nom `/Encrypt` : lu par fenêtres, sans déplacer sa position (PdfRenderer le lira
+ * ensuite), et sans le tenir entier dans le tas du test (le plus gros fichier du corpus réel fait 63 Mio).
+ */
+internal fun namesEncrypt(file: ParcelFileDescriptor): Boolean {
+    val size = Os.fstat(file.fileDescriptor).st_size
+    val window = ByteArray(WINDOW_BYTES)
+    var start = 0L
+    var found = false
+    while (!found && start < size) {
+        val count = Os.pread(file.fileDescriptor, window, 0, window.size, start)
+        check(count > 0) { "lecture vide à $start sur $size octets" }
+        found = String(window, 0, count, Charsets.ISO_8859_1).contains(ENCRYPT)
+        // La fenêtre suivante reprend le nom qu'a pu couper celle-ci ; la dernière finit la lecture.
+        start = if (start + count >= size) size else start + maxOf(1, count - ENCRYPT.length + 1)
     }
-    return String(bytes, 0, read, Charsets.ISO_8859_1)
+    return found
 }
+
+private const val ENCRYPT = "/Encrypt"
+private const val WINDOW_BYTES = 1 shl 20
