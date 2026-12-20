@@ -107,7 +107,8 @@ Usage
 L'émulateur est nommé exprès, jamais déduit (`emulator-5554`…) : l'APK de test s'y installe, et ses tests y tuent
 des processus. Un téléphone est refusé : le banc ne touche pas aux données d'un appareil réel. `ANDROID_HOME` doit
 pointer sur le SDK. Avec `<texte>`, seuls les sabotages dont le nom le contient sont joués, et les témoins de leurs
-tests : pour rejouer un sabotage après une correction, sans refaire la suite.
+tests : pour rejouer un sabotage après une correction, sans refaire la suite. Plusieurs textes se séparent par `|` :
+un sabotage est joué si son nom contient l'un d'eux.
 
 Un test instrumenté échoue quand l'un de ses cas finit en échec (`INSTRUMENTATION_STATUS_CODE: -2`), même si le
 résumé manque : une pile très profonde (un `StackOverflowError`) peut dépasser ce que l'instrumentation rapporte, et
@@ -3255,6 +3256,10 @@ SESSIONS = [Sabotage(*entry) for entry in [
      "            emptyUserPassword == null -> if (refusal == null || refusal == Refusal.Unreadable) {" + NL
      + "                EncryptionProbe.OpensWithoutPassword",
      "EncryptionProbeTest#noDamagedEncryptedFileLetsAnExceptionOutNorHearsItsPasswordIsWrong"),
+    ("sonde qui ne relève rien à sa fin", "document/DocumentOpener.kt",
+     "            settle(checkpoint, reads, streams)" + NL + "            return probeOf(",
+     "            return probeOf(",
+     "EncryptionProbeTest#aProbeCancelledByItsCheckpointClosesEverythingAndLetsTheCancellationOut"),
     ("sonde qui analyse tout le document", "document/DocumentOpener.kt",
      "if (decryptionOnly) retrieveTrailer() else super.initialParse()",
      "super.initialParse()",
@@ -3472,7 +3477,8 @@ def main() -> int:
         return 2
     suite_class, sabotages = SUITES[suite]
     if len(sys.argv) == 4:
-        sabotages = [sabotage for sabotage in sabotages if sys.argv[3] in sabotage.name]
+        wanted = sys.argv[3].split("|")
+        sabotages = [sabotage for sabotage in sabotages if any(text in sabotage.name for text in wanted)]
         if not sabotages:
             print(f"aucun sabotage de la suite {suite} ne contient « {sys.argv[3]} »")
             return 2
