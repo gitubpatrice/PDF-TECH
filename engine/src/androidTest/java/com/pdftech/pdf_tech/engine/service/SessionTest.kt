@@ -596,8 +596,7 @@ internal class SessionTest : SessionHarness() {
             try {
                 use(engine, source, probePid)
             } finally {
-                if (pidOf(PROBE) == probePid) Process.killProcess(probePid)
-                check(waitUntil(DEATH_MILLIS) { pidOf(PROBE) != probePid }) { ":probe sans PdfRenderer toujours vivant" }
+                stopped(probePid)
             }
         } finally {
             source.close()

@@ -3341,6 +3341,16 @@ SESSIONS = [Sabotage(*entry) for entry in [
      "            EngineRuntime.forgetDocuments()",
      "            EngineRuntime.hashCode()",
      "SessionEncryptionTest#theNamesReadByAProbeDoNotOutliveIt"),
+    ("sonde lancée dans un processus épuisé", "service/PriorityTask.kt",
+     "if (EngineRuntime.isExhausted) throw ExhaustedEngineException() else work()",
+     "work()",
+     "SessionEncryptionTest#aProbeWaitingWhileAToolJobRunsOutOfMemoryNeverRuns"),
+    ("processus épuisé pris pour une erreur interne", "service/Ends.kt",
+     "} catch (expected: ExhaustedEngineException) {" + NL
+     + "    // Le processus va s'arrêter : ce qui n'y a pas commencé finit comme s'il l'était déjà (D-061, E4)." + NL
+     + "    ended(JobEnd.Failed(Failure.EngineStopped))" + NL,
+     "",
+     "SessionEncryptionTest#aProbeWaitingWhileAToolJobRunsOutOfMemoryNeverRuns"),
     ("sonde en échec prise pour aucune révision", "service/RenderSource.kt",
      "val revision = if (affected) HiddenRevision.UNKNOWN else HiddenRevision.NONE",
      "val revision = HiddenRevision.NONE",

@@ -372,6 +372,9 @@ internal abstract class FrontierHarness(serviceClass: Class<out Service> = Probe
         const val ORPHAN = ":orphan"
         const val PDF = ":pdf"
         const val GRACE_MILLIS = 1_000L
+
+        /** Une grâce qui n'expire pendant aucun test. */
+        const val NEVER_MILLIS = 600_000L
         const val MARGIN_MILLIS = 1_000L
         const val WAITING_MILLIS = 300L
 

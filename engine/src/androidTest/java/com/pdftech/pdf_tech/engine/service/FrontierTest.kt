@@ -461,8 +461,6 @@ internal class FrontierTest : FrontierHarness() {
     }
 
     private companion object {
-        const val NEVER_MILLIS = 600_000L
-
         /** Les numéros des tâches lancées par le binder seul ; [EngineJobs] tire les siens au hasard. */
         const val RAW_JOB_IDS = 1L
         const val SLOW_COLLECTOR_MILLIS = 1_000L

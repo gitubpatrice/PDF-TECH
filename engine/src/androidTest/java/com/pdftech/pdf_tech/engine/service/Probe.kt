@@ -476,7 +476,7 @@ private fun seen(workspace: File, lines: List<String>) = File(workspace, ProbeTo
 internal const val LEFT_NAME = "PdfTechNomLaisseParUneTache"
 
 /** « gardé » si la table des noms de PdfBox (`COSName.nameMap`, statique et privée) garde [name], « oublié » sinon. */
-private fun whetherPdfBoxKeeps(name: String): String {
+internal fun whetherPdfBoxKeeps(name: String): String {
     val names = COSName::class.java.getDeclaredField("nameMap").apply { isAccessible = true }.get(null) as Map<*, *>
     return if (name in names.keys) "gardé" else "oublié"
 }

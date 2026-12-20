@@ -8,9 +8,16 @@ import android.os.ParcelFileDescriptor
 import androidx.annotation.RequiresApi
 import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.Truth.assertWithMessage
+import com.pdftech.pdf_tech.engine.client.IEngineService
+import com.pdftech.pdf_tech.engine.client.InputSource
 import com.pdftech.pdf_tech.engine.client.JobEnd
+import com.pdftech.pdf_tech.engine.client.JobListener
+import com.pdftech.pdf_tech.engine.client.JobRequest
+import com.pdftech.pdf_tech.engine.client.JobStage
+import com.pdftech.pdf_tech.engine.contract.AcceptedPlan
 import com.pdftech.pdf_tech.engine.contract.Failure
 import com.pdftech.pdf_tech.engine.contract.InputRef
+import com.pdftech.pdf_tech.engine.contract.JobEvent
 import com.pdftech.pdf_tech.engine.contract.Outcome
 import com.pdftech.pdf_tech.engine.contract.Password
 import com.pdftech.pdf_tech.engine.contract.Refusal
@@ -27,6 +34,7 @@ import com.pdftech.pdf_tech.engine.raster.RasterOpening
 import com.pdftech.pdf_tech.engine.write.DiskSpace
 import com.pdftech.pdf_tech.engine.write.Workspace
 import com.pdftech.pdf_tech.engine.write.Workspaces
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
@@ -42,7 +50,8 @@ import java.util.concurrent.atomic.AtomicInteger
 /**
  * Les chiffrés des sessions (D-062, B.5.2) : la sonde de chiffrement et le choix du rendu (points 1 et 2), ce que
  * chaque chiffré ouvre et par où ; la place de la sonde en tête de la voie « outil » (point 4), et son annulation
- * (point 5), en file, en cours, ou jamais lue ; son tas épuisé, et ce qu'elle laisse à PdfBox ([ProbeEncryption]).
+ * (point 5), en file, en cours, ou jamais lue ; son tas épuisé, celui qu'une tâche d'outil épuise pendant qu'elle
+ * attend, et ce qu'elle laisse à PdfBox ([ProbeEncryption]).
  * Les refus de la sonde, qui ne vont jamais à PdfRenderer, sont dans [SessionTest].
  */
 internal class SessionEncryptionTest : SessionHarness() {
@@ -123,16 +132,21 @@ internal class SessionEncryptionTest : SessionHarness() {
     }
 
     /**
-     * Ce que la sonde a laissé à PdfBox s'oublie à sa fin, comme d'une tâche d'outil (D-060, F4) : la tâche qui suit ne
-     * trouve plus le nom qu'elle a lu ([ProbeEncryption.NAMING]).
+     * Ce que la sonde a laissé à PdfBox s'oublie à sa fin, comme d'une tâche d'outil (D-060, F4) : la session ouverte,
+     * la table des noms de PdfBox ne garde plus celui que la sonde a lu ([ProbeEncryption.NAMING]). Servie dans ce
+     * processus, pour lire cette table entre la sonde et la suite : une tâche d'outil l'oublierait elle-même.
      */
     @Test
     fun theNamesReadByAProbeDoNotOutliveIt() {
-        open(Corpus.file(OWNER_ONLY), password = ProbeEncryption.NAMING)
-        val looking = workspaceOf(Probe.LOOKS_FOR_THE_NAME)
+        val listener = HeldListener()
+        val rules = rulesInThisProcess(prober = ProbeEncryption)
+        val request = rawRequest(password = ProbeEncryption.NAMING)
+        val session = servedInThisProcess(listener, request, opener(Corpus.file(OWNER_ONLY)), rules)
+        awaited(listener.opened)
 
-        assertThat(outcome(Probe.LOOKS_FOR_THE_NAME.request(looking))).isInstanceOf(Outcome.Done::class.java)
-        assertThat(seenIn(looking)).containsExactly("oublié")
+        assertThat(whetherPdfBoxKeeps(LEFT_NAME)).isEqualTo("oublié")
+        session.close()
+        awaited(listener.released)
     }
 
     /**
@@ -159,25 +173,51 @@ internal class SessionEncryptionTest : SessionHarness() {
     /**
      * Le tas épuisé dans la sonde épuise `:probe` avant que la voie reprenne : derrière A, qui tourne, la sonde passe
      * avant B, en file ; A annulée, la sonde manque de mémoire ([ProbeEncryption.STARVED]), et B finit sans avoir
-     * tourné, comme derrière une tâche d'outil épuisée.
+     * tourné, comme derrière une tâche d'outil épuisée. Sur une sonde patiente, par son binder seul : aucun client
+     * n'arrête `:probe` à la fin de la sonde, et B ne finit que par la voie.
      */
     @Test
-    fun aProbeThatRunsOutOfMemoryLetsNoToolJobWaitingBehindItStart() {
+    fun aProbeThatRunsOutOfMemoryLetsNoToolJobWaitingBehindItStart() = onAPatientProbe { engine, patient ->
         val queuedWorkspace = workspaceOf(Probe.DONE)
-        val queued = accepted(Probe.DONE.request(queuedWorkspace))
-        val running = runBlocking { withTimeout(TIMEOUT_MILLIS) { runningInTheTool(accepted(request(Probe.PATIENT))) } }
-        val waiting = scope.async(Dispatchers.IO) { jobs.run(queued, readsDocument).toList() }
-        Thread.sleep(WAITING_MILLIS)
-        val opening = scope.async(Dispatchers.IO) {
-            openOutcome(opener(Corpus.file(OWNER_ONLY)), password = ProbeEncryption.STARVED)
+        val queued = accepted(Probe.DONE.request(queuedWorkspace), patient)
+        val running = accepted(request(Probe.PATIENT), patient)
+
+        RawJob(engine, running, RUNNING_JOB_ID).use { a ->
+            awaited(a.inTheTool)
+            RawJob(engine, queued, QUEUED_JOB_ID).use { b ->
+                Thread.sleep(WAITING_MILLIS)
+                openingRaw(engine, ProbeEncryption.STARVED) { opening ->
+                    Thread.sleep(MARGIN_MILLIS)
+
+                    engine.cancel(RUNNING_JOB_ID)
+
+                    assertThat(awaited(opening.notOpened).end).isEqualTo(JobEnd.Failed(Failure.OutOfMemory))
+                    assertThat(awaited(b.end)).isEqualTo(JobEnd.Failed(Failure.EngineStopped))
+                    assertThat(ranIn(queuedWorkspace)).isFalse()
+                }
+            }
         }
+    }
 
-        Thread.sleep(MARGIN_MILLIS)
-        running.cancel()
+    /**
+     * Une sonde en tête de la voie ne tourne pas dans un processus qu'une tâche d'outil vient d'épuiser : derrière A,
+     * qui tourne, la sonde attend ; A annulée manque de mémoire ([Probe.OOM_WHEN_CANCELLED]), et l'ouverture finit
+     * comme si `:probe` était déjà arrêté, sans erreur du moteur (D-061, E4). Sur une sonde patiente, par son binder
+     * seul, comme le test précédent.
+     */
+    @Test
+    fun aProbeWaitingWhileAToolJobRunsOutOfMemoryNeverRuns() = onAPatientProbe { engine, patient ->
+        RawJob(engine, accepted(request(Probe.OOM_WHEN_CANCELLED), patient), RUNNING_JOB_ID).use { a ->
+            awaited(a.inTheTool)
+            openingRaw(engine, password = null) { opening ->
+                Thread.sleep(MARGIN_MILLIS)
 
-        assertThat(awaited(opening)).isEqualTo(Outcome.Failed(Failure.OutOfMemory))
-        awaited(waiting)
-        assertThat(ranIn(queuedWorkspace)).isFalse()
+                engine.cancel(RUNNING_JOB_ID)
+
+                assertThat(awaited(a.end)).isEqualTo(JobEnd.Failed(Failure.OutOfMemory))
+                assertThat(awaited(opening.notOpened).end).isEqualTo(JobEnd.Failed(Failure.EngineStopped))
+            }
+        }
     }
 
     /**
@@ -274,6 +314,18 @@ internal class SessionEncryptionTest : SessionHarness() {
         assertThat(waitUntil(GRACE_MILLIS + DEATH_MILLIS) { pidOf(PROBE) != probePid }).isTrue()
     }
 
+    /**
+     * L'ouverture du chiffré « propriétaire seul » avec [password] par [engine] seul, sans le client des sessions : [use]
+     * reçoit son écouteur, puis son entrée se ferme.
+     */
+    private fun <T> openingRaw(engine: IEngineService, password: Password?, use: (HeldListener) -> T): T {
+        val listener = HeldListener()
+        return InputSource(listOf(InputRef(0)), opener(Corpus.file(OWNER_ONLY))).use { source ->
+            engine.openSession(rawRequest(password = password), source, listener)
+            use(listener)
+        }
+    }
+
     /** L'ouverture du fichier [name] du corpus avec [password], dans [workspace], par le client des sessions. */
     private suspend fun openingOf(name: String, password: Password?, workspace: WorkspaceRef) =
         sessions.open(InputRef(0), password, workspace, analysis = false, opener(Corpus.file(name)))
@@ -309,5 +361,33 @@ internal class SessionEncryptionTest : SessionHarness() {
             opens.incrementAndGet()
             return PdfRendererOpener.open(file, password)
         }
+    }
+
+    /**
+     * L'exécution de [plan] sous [id], lancée par [engine] seul, sur [document] : aucun client ne l'abandonne ni
+     * n'arrête `:probe` à sa fin. [inTheTool] vient à sa première progression dans l'outil ([isInTheTool]), [end] à sa
+     * fin ; fermée, son entrée se ferme.
+     */
+    private inner class RawJob(engine: IEngineService, plan: AcceptedPlan<*>, id: Long) : AutoCloseable {
+        val inTheTool = CompletableDeferred<Unit>()
+        val end = CompletableDeferred<JobEnd>()
+        private val source = InputSource(plan.request.inputs, readsDocument)
+
+        init {
+            val listener = JobListener(
+                onProgress = { done, total -> if (JobEvent.Progress(done, total).isInTheTool()) inTheTool.complete(Unit) },
+                onFinished = { end.complete(it) },
+            )
+            val stage = JobStage.Run(plan.seen, plan.fingerprint, plan.consented)
+            engine.start(JobRequest(id, plan.request, stage), source, listener)
+        }
+
+        override fun close() = source.close()
+    }
+
+    private companion object {
+        /** Les identifiants des tâches lancées par le binder seul, autres que celui de la session ([RAW_SESSION_ID]). */
+        const val RUNNING_JOB_ID = RAW_SESSION_ID + 1
+        const val QUEUED_JOB_ID = RAW_SESSION_ID + 2
     }
 }

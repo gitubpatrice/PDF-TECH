@@ -1,17 +1,21 @@
 package com.pdftech.pdf_tech.engine.service
 
 import android.app.Service
+import android.content.ComponentName
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
+import android.os.Process
 import com.google.common.truth.Truth.assertThat
 import com.pdftech.pdf_tech.engine.client.ClientSession
 import com.pdftech.pdf_tech.engine.client.EngineConnection
+import com.pdftech.pdf_tech.engine.client.EngineJobs
 import com.pdftech.pdf_tech.engine.client.EngineProcess
 import com.pdftech.pdf_tech.engine.client.EngineSessions
 import com.pdftech.pdf_tech.engine.client.Frontier
+import com.pdftech.pdf_tech.engine.client.IEngineService
 import com.pdftech.pdf_tech.engine.client.ISession
 import com.pdftech.pdf_tech.engine.client.ISessionListener
 import com.pdftech.pdf_tech.engine.client.InputOpener
@@ -220,6 +224,38 @@ internal abstract class SessionHarness(
         } finally {
             link.close()
         }
+    }
+
+    /**
+     * [use] reçoit le binder d'une sonde patiente ([PatientProbeService]), par un lien à lui, et un client de ses tâches,
+     * que rien n'arrête que le test : le service attend une heure avant de s'arrêter de lui-même, et le client des tâches
+     * n'arrête `:probe` que si l'une des siennes épuise le tas. Ce que [use] lance par le binder seul a des écouteurs
+     * qui ne font que noter. Le `:probe` d'avant est arrêté : celui-ci est neuf, et n'a jamais été épuisé. Puis il est
+     * arrêté à son tour ([stopped]) : [use] a pu l'épuiser.
+     */
+    protected fun onAPatientProbe(use: (engine: IEngineService, jobs: EngineJobs) -> Unit) {
+        pidOf(PROBE)?.let(::stopped)
+        val component = ComponentName(context, PatientProbeService::class.java)
+        val link = EngineConnection(context, component)
+        try {
+            engineJobs(NEVER_MILLIS, EngineProcess(context, component)).use { jobs ->
+                val engine = runBlocking { withTimeout(TIMEOUT_MILLIS) { checkNotNull(link.ready()) } }
+                val probePid = checkNotNull(pidOf(PROBE))
+                try {
+                    use(engine, jobs)
+                } finally {
+                    stopped(probePid)
+                }
+            }
+        } finally {
+            link.close()
+        }
+    }
+
+    /** `:probe` [probePid] arrêté s'il vit encore, et sa mort vue : le test suivant en trouve un neuf. */
+    protected fun stopped(probePid: Int) {
+        if (pidOf(PROBE) == probePid) Process.killProcess(probePid)
+        check(waitUntil(DEATH_MILLIS) { pidOf(PROBE) != probePid }) { ":probe toujours vivant" }
     }
 
     /**
