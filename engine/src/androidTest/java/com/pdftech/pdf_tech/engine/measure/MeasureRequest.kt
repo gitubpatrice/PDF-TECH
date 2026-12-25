@@ -1,6 +1,7 @@
 package com.pdftech.pdf_tech.engine.measure
 
 import android.os.Bundle
+import com.pdftech.pdf_tech.engine.document.PdfMemory
 import com.pdftech.pdf_tech.engine.job.Phase
 import com.pdftech.pdf_tech.engine.job.StepProgress
 import com.pdftech.pdf_tech.engine.service.OracleCase
@@ -35,16 +36,27 @@ internal data class CancelPoint(val stage: Stage, val phase: Phase) {
     val value: Int get() = stage.progress().startOf(phase)
 }
 
+/** Ce qu'une mesure fait tourner : la tâche de l'outil, ou l'analyse d'une session (D-062, C.3.1 ; [AnalysisStep]). */
+internal enum class MeasuredWork { TOOL, ANALYSIS }
+
 /**
  * Ce qui change d'une mesure à l'autre d'un même cas : l'annulation à [cancel] (E3), un lest de [ballastMiB] Mio
- * (E3.3), l'entrée livrée par [delivery], et la dernière étape, [lastStage] (E3.4). Par défaut, une mesure ordinaire.
+ * (E3.3), l'entrée livrée par [delivery], la dernière étape, [lastStage] (E3.4), le travail mesuré, [work], et la mémoire
+ * principale de PdfBox, [mainMemoryMiB] Mio (D-062, C.3.1). Par défaut, une mesure ordinaire de l'outil.
  */
 internal data class MeasureConditions(
     val cancel: CancelPoint? = null,
     val ballastMiB: Int = 0,
     val delivery: Delivery = Delivery.DIRECT,
     val lastStage: Stage = Stage.RUN,
-)
+    val work: MeasuredWork = MeasuredWork.TOOL,
+    val mainMemoryMiB: Int = PRODUCTION_MAIN_MEMORY_MIB,
+) {
+    companion object {
+        /** La mémoire principale d'un outil en production ([PdfMemory.MAIN_MEMORY_BYTES]). */
+        const val PRODUCTION_MAIN_MEMORY_MIB = (PdfMemory.MAIN_MEMORY_BYTES shr 20).toInt()
+    }
+}
 
 /**
  * Une mesure : le cas [case] de l'oracle, sur le fichier [input], `check` puis `run`, dans les [conditions] voulues ; sa
@@ -63,6 +75,8 @@ internal class MeasureRequest(
         putInt(BALLAST, conditions.ballastMiB)
         putString(DELIVERY, conditions.delivery.name)
         putString(LAST_STAGE, conditions.lastStage.name)
+        putString(WORK, conditions.work.name)
+        putInt(MAIN_MEMORY, conditions.mainMemoryMiB)
         conditions.cancel?.let {
             putString(CANCEL_STAGE, it.stage.name)
             putString(CANCEL_PHASE, it.phase.name)
@@ -76,6 +90,8 @@ internal class MeasureRequest(
         private const val BALLAST = "ballastMiB"
         private const val DELIVERY = "delivery"
         private const val LAST_STAGE = "lastStage"
+        private const val WORK = "work"
+        private const val MAIN_MEMORY = "mainMemoryMiB"
         private const val CANCEL_STAGE = "cancelStage"
         private const val CANCEL_PHASE = "cancelPhase"
 
@@ -90,6 +106,8 @@ internal class MeasureRequest(
                 bundle.getInt(BALLAST),
                 Delivery.valueOf(checkNotNull(bundle.getString(DELIVERY))),
                 Stage.valueOf(checkNotNull(bundle.getString(LAST_STAGE))),
+                MeasuredWork.valueOf(checkNotNull(bundle.getString(WORK))),
+                bundle.getInt(MAIN_MEMORY),
             ),
         )
     }

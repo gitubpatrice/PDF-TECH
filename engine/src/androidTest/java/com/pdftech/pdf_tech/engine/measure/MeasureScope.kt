@@ -63,7 +63,7 @@ internal class MeasureScope(
 
     /** L'étape, finie à [end] (nanosecondes de `System.nanoTime`), en JSON : ses segments, son annulation. */
     fun toJson(end: Long): JSONObject = JSONObject().apply {
-        put("nanos", end - start)
+        put(Fiche.NANOS, end - start)
         put("points", points)
         cancelledAt?.let { put("cancelled_at_nanos", it) }
         val all = segments.toList()

@@ -806,7 +806,8 @@
    "why": null,
    "pdfium": {
     "input": false,
-    "output": false
+    "output": false,
+    "password": true
    },
    "rotation": "QUARTER"
   },
@@ -825,7 +826,8 @@
    "why": null,
    "pdfium": {
     "input": false,
-    "output": false
+    "output": false,
+    "password": true
    },
    "rotation": "HALF"
   },
@@ -969,7 +971,8 @@
    "why": null,
    "pdfium": {
     "input": false,
-    "output": false
+    "output": false,
+    "password": true
    },
    "rotation": "THREE_QUARTERS"
   },
@@ -988,7 +991,8 @@
    "why": null,
    "pdfium": {
     "input": false,
-    "output": false
+    "output": false,
+    "password": true
    },
    "rotation": "QUARTER"
   },
@@ -1052,7 +1056,8 @@
    "why": null,
    "pdfium": {
     "input": false,
-    "output": false
+    "output": false,
+    "password": true
    },
    "rotation": "QUARTER"
   },
@@ -1071,7 +1076,8 @@
    "why": null,
    "pdfium": {
     "input": false,
-    "output": false
+    "output": false,
+    "password": true
    },
    "rotation": "HALF"
   },
@@ -1244,7 +1250,8 @@
    "why": null,
    "pdfium": {
     "input": false,
-    "output": false
+    "output": false,
+    "password": true
    },
    "rotation": "QUARTER"
   },
@@ -1263,7 +1270,8 @@
    "why": null,
    "pdfium": {
     "input": false,
-    "output": false
+    "output": false,
+    "password": true
    },
    "rotation": "HALF"
   },
@@ -1328,7 +1336,8 @@
    "why": "un chiffré d'un octet de plus que son plafond",
    "pdfium": {
     "input": false,
-    "output": false
+    "output": false,
+    "password": true
    },
    "rotation": "HALF"
   },
@@ -1351,7 +1360,8 @@
    "why": "un chiffré d'un octet de plus que son plafond",
    "pdfium": {
     "input": false,
-    "output": false
+    "output": false,
+    "password": true
    },
    "rotation": "THREE_QUARTERS"
   },

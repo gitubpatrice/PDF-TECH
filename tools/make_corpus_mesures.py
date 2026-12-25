@@ -20,8 +20,11 @@ table. Le compte est celui du moteur :
 
 Usage :
   python -I -X utf8 tools/make_corpus_mesures.py corpus-mesures corpus
+  python -I -X utf8 tools/make_corpus_mesures.py --cas corpus-mesures corpus
   python -I -X utf8 tools/make_corpus_mesures.py --essai <dossier> <dossier du manifeste>
-Le dossier des fichiers ne doit pas exister, ou être vide : un corpus se régénère en entier. Les deux chiffrés tirent
+Le dossier des fichiers ne doit pas exister, ou être vide : un corpus se régénère en entier. `--cas` ne récrit que les
+cas du manifeste, d'après les faits qu'il garde, quand la règle des cas a changé (un fait de plus) : les fichiers, là
+et inchangés, n'ont pas à repartir sur les appareils. Ce que les cas disent de PdfRenderer est relu par PDFium. Les deux chiffrés tirent
 au hasard leurs vecteurs d'AES (le R6, aussi ses sels et sa clé) : leur empreinte, et le manifeste, changent à chaque
 génération ; les autres fichiers sont identiques d'une génération à l'autre. `--essai` réduit les plafonds, pour
 éprouver le générateur en quelques secondes : son manifeste ne passe pas sur l'appareil, qui compare les plafonds à
@@ -47,7 +50,7 @@ import pikepdf
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # -I retire le dossier du script du chemin d'import
 from corpus_passwords import OWNER_PW, USER_PW  # noqa: E402
 from make_corpus import Known, read_facts  # noqa: E402
-from make_oracle_pivoter import ROTATIONS, cases_of  # noqa: E402
+from make_oracle_pivoter import ROTATIONS, cases_of, pdfium_checked  # noqa: E402
 
 MIB = 1024 * 1024
 PREFIX = "mesures/"  # le chemin d'un fichier du corpus de mesure dans les cas
@@ -598,21 +601,15 @@ def cases_for(name: str, facts: dict, spec: Spec, ceilings: dict[str, int]) -> l
     return cases
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("files", type=Path)
-    parser.add_argument("corpus", type=Path)
-    parser.add_argument("--essai", action="store_true", help="plafonds réduits, pour éprouver le générateur")
-    arguments = parser.parse_args()
-    ceilings, form_pages = (TRIAL, 2) if arguments.essai else (PRODUCTION, FORM_PAGES)
-    if arguments.files.exists() and any(arguments.files.iterdir()):
-        raise SystemExit(f"{arguments.files} n'est pas vide : un corpus se régénère en entier")
-    arguments.files.mkdir(parents=True, exist_ok=True)
+def generated(folder: Path, asked: list[Spec]) -> dict[str, dict]:
+    """Écrit chaque fichier demandé dans [folder], vide, le relit, et rend son entrée du manifeste."""
+    if folder.exists() and any(folder.iterdir()):
+        raise SystemExit(f"{folder} n'est pas vide : un corpus se régénère en entier")
+    folder.mkdir(parents=True, exist_ok=True)
     files: dict[str, dict] = {}
-    cases: list[dict] = []
-    for spec in specs(ceilings, form_pages):
+    for spec in asked:
         built = spec.build(spec.name)
-        path = arguments.files / spec.name
+        path = folder / spec.name
         path.write_bytes(built.data)
         problems = problems_of(path, built, spec)
         facts, found = read_facts(path, spec.known)
@@ -623,8 +620,42 @@ def main() -> int:
                        "proves": spec.proves, "facts": facts}
         if spec.combines:
             files[name]["combines"] = list(spec.combines)
-        cases += cases_for(name, facts, spec, ceilings)
         print(f"{spec.name} : {len(built.data):_} octets, {spec.pages} pages".replace("_", " "))
+    return files
+
+
+def kept(folder: Path, corpus: Path, asked: list[Spec], ceilings: dict[str, int]) -> dict[str, dict]:
+    """Les entrées du manifeste, si ses plafonds et ses fichiers sont ceux demandés, chacun dans [folder] tel quel."""
+    manifest = json.loads((corpus / MANIFEST).read_text(encoding="utf-8"))
+    files = manifest["files"]
+    if manifest["ceilings"] != ceilings or list(files) != [PREFIX + spec.name for spec in asked]:
+        raise SystemExit(f"{MANIFEST} : d'autres plafonds ou d'autres fichiers ; régénérer le corpus")
+    for name, entry in files.items():
+        data = (folder / name.removeprefix(PREFIX)).read_bytes()
+        if hashlib.sha256(data).hexdigest() != entry["sha256"]:
+            raise SystemExit(f"{name} : un autre fichier que celui du manifeste")
+    return files
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("files", type=Path)
+    parser.add_argument("corpus", type=Path)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--essai", action="store_true", help="plafonds réduits, pour éprouver le générateur")
+    mode.add_argument("--cas", action="store_true", help="les cas seuls, des fichiers gardés")
+    arguments = parser.parse_args()
+    ceilings, form_pages = (TRIAL, 2) if arguments.essai else (PRODUCTION, FORM_PAGES)
+    asked = specs(ceilings, form_pages)
+    if arguments.cas:
+        files = kept(arguments.files, arguments.corpus, asked, ceilings)
+    else:
+        files = generated(arguments.files, asked)
+    cases: list[dict] = []
+    for spec in asked:
+        name = PREFIX + spec.name
+        cases += cases_for(name, files[name]["facts"], spec, ceilings)
+    pdfium_checked([case | {"input": case["input"].removeprefix(PREFIX)} for case in cases], arguments.files)
     for index, case in enumerate(cases):
         case["rotation"] = ROTATIONS[index % len(ROTATIONS)]
     manifest = {

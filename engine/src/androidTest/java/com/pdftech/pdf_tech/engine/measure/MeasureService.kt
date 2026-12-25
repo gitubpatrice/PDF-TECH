@@ -36,8 +36,9 @@ import java.util.UUID
 import kotlin.concurrent.thread
 
 /**
- * Le service des mesures de la partie E (D-061, E3), dans son processus, `:measure` : il fait tourner la vraie
- * [DocumentTask] sur [Tools], avec les espaces de travail et la mémoire de production, sous un [MeasureScope].
+ * Le service des mesures (D-061, E3 ; D-062, C.3.1), dans son processus, `:measure` : il fait tourner la vraie
+ * [DocumentTask] sur [Tools], ou la vraie analyse d'une session ([AnalysisStep]), avec les espaces de travail de
+ * production, sous un [MeasureScope].
  *
  * Une mesure par processus : la fiche écrite, il répond ; le test se délie, et le processus s'arrête. La mesure suivante
  * a donc un processus neuf, son JIT froid comme à la première tâche d'un `:pdf` qui démarre, son tas sans les restes du
@@ -74,9 +75,10 @@ internal class MeasureService : Service() {
 }
 
 /**
- * Une mesure : `check`, puis `run` si le plan tient, chacun sous son [MeasureScope] ; sa fiche, écrite en JSON.
+ * Une mesure : `check`, puis `run` si le plan tient, chacun sous son [MeasureScope], ou l'analyse d'une session ; sa
+ * fiche, écrite en JSON.
  *
- * Le lest ne couvre que les deux étapes (D-061, E3.3) : la fiche se construit une fois qu'il est rendu, et ce qui la
+ * Le lest ne couvre que les étapes (D-061, E3.3) : la fiche se construit une fois qu'il est rendu, et ce qui la
  * remplit (le JSON, le mode de la sortie, la passe de la mémoire de travail) ne pèse pas sur l'essai.
  */
 private class Measurement(private val context: Context, private val request: MeasureRequest) {
@@ -89,30 +91,46 @@ private class Measurement(private val context: Context, private val request: Mea
         val directory = File(root, ref.name)
         check(directory.mkdirs()) { "espace de travail non créé" }
         try {
-            val workspace = Workspaces(root, DiskSpace.of(context))
-                .resolve(ref)
-            val routed = Tools.ofThisProcess().route(request.case.request(ref))
-            val work =
-                DocumentWork(routed.request, routed.modification, MeasuringTool(routed.tool, memory), routed.limits)
-            val fiche = when (val ballast = Ballast.take(request.conditions.ballastMiB)) {
-                null -> header().put(Fiche.BALLAST_REFUSED, true)
-                else -> {
-                    // Un manque de mémoire hors des tâches, dans la tenue de la mesure, est celui de l'essai.
-                    val stages = try {
-                        stages(work, workspace)
-                    } catch (expected: OutOfMemoryError) {
-                        null
-                    }
-                    val held = ballast.release()
-                    (stages?.let { fiche(it, directory, routed.limits) } ?: header())
-                        .put(Fiche.MEASUREMENT_OUT_OF_MEMORY, stages == null).put(Fiche.BALLAST_BYTES, held)
-                }
-            }
+            val workspace = Workspaces(root, DiskSpace.of(context), request.conditions.mainMemoryMiB * MIB).resolve(ref)
+            val fiche = underBallast(stepsIn(ref, directory, workspace))
             request.fiche.parentFile?.mkdirs()
             request.fiche.writeText(fiche.toString(1))
         } finally {
             directory.deleteRecursively()
         }
+    }
+
+    /** Les étapes de la mesure, préparées dans [ref] : elles tournent sous le lest, et rendent ce qui remplit leur fiche. */
+    private fun stepsIn(ref: WorkspaceRef, directory: File, workspace: Workspace): () -> (() -> JSONObject) =
+        when (request.conditions.work) {
+            MeasuredWork.TOOL -> toolSteps(ref, directory, workspace)
+            MeasuredWork.ANALYSIS -> analysisStep(workspace)
+        }
+
+    /** La fiche de [steps], qui tournent sous le lest demandé, rendu avant qu'elle se remplisse. */
+    private fun underBallast(steps: () -> (() -> JSONObject)): JSONObject {
+        val ballast = Ballast.take(request.conditions.ballastMiB) ?: return header().put(Fiche.BALLAST_REFUSED, true)
+        // Un manque de mémoire hors des tâches, dans la tenue de la mesure, est celui de l'essai.
+        val fill = try {
+            steps()
+        } catch (expected: OutOfMemoryError) {
+            null
+        }
+        val held = ballast.release()
+        return (fill?.invoke() ?: header()).put(Fiche.MEASUREMENT_OUT_OF_MEMORY, fill == null).put(Fiche.BALLAST_BYTES, held)
+    }
+
+    /** L'étape de l'analyse d'une session (D-062, C.3.1). */
+    private fun analysisStep(workspace: Workspace): () -> (() -> JSONObject) {
+        val step = AnalysisStep(request, workspace, memory)
+        return { step.run().let { ran -> { ran.into(header()) } } }
+    }
+
+    /** L'outil du cas, dans [ref], et ses étapes. */
+    private fun toolSteps(ref: WorkspaceRef, directory: File, workspace: Workspace): () -> (() -> JSONObject) {
+        val routed = Tools.ofThisProcess().route(request.case.request(ref))
+        val work = DocumentWork(routed.request, routed.modification, MeasuringTool(routed.tool, memory), routed.limits)
+        return { stages(work, workspace).let { stages -> { fiche(stages, directory, routed.limits) } } }
     }
 
     /** Sous le lest : `check`, puis `run` si le plan tient et que la demande va jusque-là ; rien d'autre. */
@@ -169,6 +187,8 @@ private class Measurement(private val context: Context, private val request: Mea
         .put(Fiche.BALLAST_MIB, request.conditions.ballastMiB)
         .put(Fiche.DELIVERY, request.conditions.delivery.name)
         .put("last_stage", request.conditions.lastStage.name)
+        .put("work", request.conditions.work.name)
+        .put(Fiche.MAIN_MEMORY_MIB, request.conditions.mainMemoryMiB)
         .put("input_bytes", request.input.length())
         .put("cancel", request.conditions.cancel?.let { JSONObject().put("stage", it.stage.name).put("phase", it.phase.name) })
         .put("starts", JSONObject().put(Stage.CHECK.name, starts(Stage.CHECK)).put(Stage.RUN.name, starts(Stage.RUN)))
@@ -259,6 +279,8 @@ private class Measurement(private val context: Context, private val request: Mea
     }
 
     private companion object {
+        const val MIB = 1L shl 20
+
         fun starts(stage: Stage) =
             JSONArray(stage.starts().map { (phase, start) -> JSONObject().put("phase", phase.name).put("start", start) })
     }
