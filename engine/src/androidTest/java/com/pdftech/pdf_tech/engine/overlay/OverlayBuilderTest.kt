@@ -15,6 +15,8 @@ import com.pdftech.pdf_tech.engine.job.JobCancelledException
 import com.pdftech.pdf_tech.engine.write.FullWriter
 import com.pdftech.pdf_tech.engine.write.WrittenSize
 import com.tom_roush.pdfbox.pdmodel.PDDocument
+import com.tom_roush.pdfbox.pdmodel.encryption.AccessPermission
+import com.tom_roush.pdfbox.pdmodel.encryption.StandardProtectionPolicy
 import org.junit.After
 import org.junit.Assert.assertThrows
 import org.junit.Before
@@ -76,6 +78,36 @@ class OverlayBuilderTest {
         }
     }
 
+    /** Sans boîte lisible, la page et son calque ont le même format, Letter. */
+    @Test
+    fun aPageWithoutABoxGetsAnOverlayOfItsSize() {
+        val pdf = annotated("", "/Subtype /Square /Rect [500 700 600 750] /AP << /N 60 0 R >>", page = "/MediaBox [0 0 0 0]")
+            .put(60, form("1 0 0 rg 0 0 100 50 re f"))
+
+        shown(pdf) { image -> assertThat(image.colorAt(550, 725)).isEqualTo(Color.RED) }
+    }
+
+    /** Le calque d'un chiffré s'écrit en clair : PdfRenderer le lit sans mot de passe. */
+    @Test
+    fun theOverlayOfAnEncryptedDocumentIsReadWithoutAPassword() {
+        val clear = annotated("", "/Subtype /Square /Rect [100 100 200 150] /AP << /N 60 0 R >>")
+            .put(60, form("1 0 0 rg 0 0 100 50 re f"))
+            .write(File(folder, PAGE))
+        val encrypted = File(folder, "chiffré.pdf")
+        PDDocument.load(clear).use { document ->
+            val policy = StandardProtectionPolicy("propriétaire", PASSWORD, AccessPermission())
+            policy.encryptionKeyLength = 128
+            document.protect(policy)
+            document.save(encrypted)
+        }
+
+        val overlay = PDDocument.load(encrypted, PASSWORD).use { source ->
+            assertThat(source.isEncrypted).isTrue()
+            (build(source) as Overlay.Built).document.use { written(it, OVERLAY) }
+        }
+        judge(listOf(overlay)) { image -> assertThat(image.colorAt(150, 125)).isEqualTo(Color.RED) }
+    }
+
     /** Une catégorie de ressources qui manque à l'apparence se prend dans la page, et rien de plus : ni l'image d'à côté. */
     @Test
     fun anAppearanceBorrowsFromThePageOnlyWhatItNames() {
@@ -100,6 +132,7 @@ class OverlayBuilderTest {
             "annotation" to ("/OC 70 0 R" to form("1 0 0 rg 0 0 100 50 re f")),
             "forme" to ("" to form("1 0 0 rg 0 0 100 50 re f", more = "/OC 70 0 R")),
             "contenu" to ("" to form(marked, resources)),
+            "forme dans la forme" to ("" to form("/Dedans Do", "/XObject << /Dedans 71 0 R >>")),
         )
         cases.forEach { (name, case) ->
             listOf("/OFF [70 0 R]" to Color.WHITE, "" to Color.RED).forEach { (state, color) ->
@@ -108,6 +141,7 @@ class OverlayBuilderTest {
                     .put(1, "<< /Type /Catalog /Pages 2 0 R /OCProperties << /OCGs [70 0 R] /D << $state /Order [] >> >> >>")
                     .put(60, form)
                     .put(70, "<< /Type /OCG /Name (Masque) >>")
+                    .put(71, form("1 0 0 rg 0 0 100 50 re f", more = "/OC 70 0 R"))
 
                 shown(pdf) { image -> assertWithMessage("$name, $state").that(image.colorAt(150, 125)).isEqualTo(color) }
             }
@@ -159,8 +193,13 @@ class OverlayBuilderTest {
         val overlay = PDDocument.load(page).use { source ->
             (build(source) as Overlay.Built).document.use { written(it, OVERLAY) }
         }
+        judge(listOf(page, overlay), judge)
+    }
+
+    /** [judge] l'image de la première page de [files], l'une par-dessus l'autre. */
+    private fun judge(files: List<File>, judge: (Bitmap) -> Unit) {
         var image: Bitmap? = null
-        listOf(page, overlay).forEach { file ->
+        files.forEach { file ->
             PdfRenderer(ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)).use { renderer ->
                 renderer.openPage(0).use { opened ->
                     val onto = image ?: Bitmap.createBitmap(opened.width, opened.height, Bitmap.Config.ARGB_8888)
@@ -193,6 +232,7 @@ class OverlayBuilderTest {
         const val PAGE = "page.pdf"
         const val OVERLAY = "calque.pdf"
         const val SHARED = 50
+        const val PASSWORD = "utilisateur"
 
         /** Plus que tout ce que ces calques ont d'autre à écrire. */
         const val HEAVY = 20_000
