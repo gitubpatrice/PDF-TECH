@@ -57,6 +57,8 @@ internal class WrittenSize private constructor(
     /** Ce que chaque objet écrit ajoute à ses octets : son en-tête, sa fin, ses entrées de table. */
     private val objectBytes: Long,
     private val checkpoint: () -> Unit,
+    /** Au-delà, la mesure s'arrête : le reste n'y changerait rien. */
+    private val ceiling: Long = Long.MAX_VALUE,
 ) {
     /** `COSWriter` garde toutes les références : dans une révision, et quand il chiffre. */
     private val keepsReferences = existing != null || encrypts
@@ -72,11 +74,11 @@ internal class WrittenSize private constructor(
     private val inlined = IdentityHashMap<COSBase, Long>()
     private val inlining = identitySet<COSBase>()
 
-    /** [roots], puis ce qu'ils font écrire, jusqu'au dernier objet : leurs octets. */
+    /** [roots], puis ce qu'ils font écrire, jusqu'au dernier objet ou au-delà de [ceiling] : leurs octets. */
     private fun objects(roots: List<COSBase>): Long {
         roots.forEach(::queue)
         var total = 0L
-        while (pending.isNotEmpty()) {
+        while (pending.isNotEmpty() && total <= ceiling) {
             total = total plusSaturated objectBytes plusSaturated bytes(resolved(pending.removeFirst()))
         }
         return total
@@ -182,9 +184,18 @@ internal class WrittenSize private constructor(
          * trailer, le trailer et la table ; [encrypts] si l'écriture chiffre (un document chiffré se rechiffre).
          * [checkpoint] à chaque valeur, donc aussi à chaque objet, que seule une valeur met en file (hors les racines).
          * Les objets mis en file sont ceux qu'il écrira : la progression de l'écriture les compte (D-060, décision 8).
+         *
+         * Dès que la borne dépasse [ceiling], la mesure s'arrête, sans parcourir le reste : elle dit qu'il est dépassé, et ne
+         * compte plus rien d'autre. Un document qui en désigne un autre, bien plus gros, se refuse ainsi à son plafond (le
+         * calque des annotations, D-062, D.4).
          */
-        fun ofFullSave(document: COSDocument, encrypts: Boolean, checkpoint: () -> Unit): FullSaveSize {
-            val size = WrittenSize(encrypts, existing = null, OBJECT_BYTES, checkpoint)
+        fun ofFullSave(
+            document: COSDocument,
+            encrypts: Boolean,
+            ceiling: Long = Long.MAX_VALUE,
+            checkpoint: () -> Unit,
+        ): FullSaveSize {
+            val size = WrittenSize(encrypts, existing = null, OBJECT_BYTES, checkpoint, ceiling)
             val trailer = document.trailer
             // Mesuré d'abord : ce qu'il désigne entre dans la file avant les racines, que COSWriter y met de même.
             val trailerBytes = size.dictionaryBytes(trailer)

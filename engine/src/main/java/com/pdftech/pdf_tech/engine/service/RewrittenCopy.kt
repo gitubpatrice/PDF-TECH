@@ -87,7 +87,7 @@ internal class RewrittenCopy(
 
     /** Ce que `COSWriter` écrira du document, sans chiffrement : la borne de la copie. */
     private fun measured(document: OpenedDocument): Long =
-        WrittenSize.ofFullSave(document.document.document, encrypts = false, checkpoint).bytes
+        WrittenSize.ofFullSave(document.document.document, encrypts = false, checkpoint = checkpoint).bytes
 
     /** [bytes] sous le plafond de la copie, puis la place qu'il leur faut, faite ; puis l'écriture. */
     private fun roomed(document: OpenedDocument, bytes: Long): JobEnd? {

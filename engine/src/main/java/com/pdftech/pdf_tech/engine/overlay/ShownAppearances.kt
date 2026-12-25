@@ -1,7 +1,6 @@
 package com.pdftech.pdf_tech.engine.overlay
 
 import com.tom_roush.pdfbox.cos.COSArray
-import com.tom_roush.pdfbox.cos.COSBase
 import com.tom_roush.pdfbox.cos.COSDictionary
 import com.tom_roush.pdfbox.cos.COSName
 import com.tom_roush.pdfbox.cos.COSStream
@@ -9,7 +8,7 @@ import com.tom_roush.pdfbox.pdmodel.common.PDRectangle
 import com.tom_roush.pdfbox.util.Matrix
 
 /** L'apparence [form] d'une annotation montrée, peinte sous [placement], et le contenu facultatif de l'annotation. */
-internal class ShownAppearance(val form: COSStream, val placement: Matrix, val optionalContent: COSBase?)
+internal class ShownAppearance(val form: COSStream, val placement: Matrix, val optionalContent: COSDictionary?)
 
 /**
  * Les annotations d'une page qu'un lecteur montre à l'écran, et ce qu'il en dessine (D-062, D.4, points 3 et 4), selon
@@ -58,7 +57,7 @@ internal object ShownAppearances {
         } else {
             AppearancePlacement.matrix(rect, box, Matrix.createMatrix(form.getDictionaryObject(COSName.MATRIX)))
         }
-        return placement?.let { ShownAppearance(form, it, annotation.getItem(COSName.OC)) }
+        return placement?.let { ShownAppearance(form, it, annotation.getDictionaryObject(COSName.OC) as? COSDictionary) }
     }
 
     private fun normalAppearance(annotation: COSDictionary): COSStream? {
