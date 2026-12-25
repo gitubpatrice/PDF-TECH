@@ -2,7 +2,6 @@ package com.pdftech.pdf_tech.engine.text
 
 import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.Truth.assertWithMessage
-import com.pdftech.pdf_tech.engine.contract.PageWord
 import com.pdftech.pdf_tech.engine.contract.Point
 import org.junit.jupiter.api.Test
 import kotlin.math.cos
@@ -81,7 +80,7 @@ class WordBreakerTest {
     fun `covers a word from the start of its first glyph to the end of its last`() {
         val glyphs = Pen(Point(100f, 700f)).write("chat").glyphs
 
-        val word = WordBreaker.words(glyphs).single()
+        val word = WordBreaker.words(glyphs).single().word
 
         // 4 glyphes d'un demi-corps (6 pt), ascendante 0,8 et descendante -0,2 d'un corps de 12 pt.
         val expected = listOf(Point(100f, 709.6f), Point(124f, 709.6f), Point(100f, 697.6f), Point(124f, 697.6f))
@@ -151,52 +150,11 @@ class WordBreakerTest {
         assertThat(paired).isEqualTo("a" + emoji.repeat(WordBreaker.MAX_WORD / 2 - 1))
     }
 
-    private fun texts(glyphs: List<Glyph>) = WordBreaker.words(glyphs).map(PageWord::text)
+    private fun texts(glyphs: List<Glyph>) = WordBreaker.words(glyphs).map { it.word.text }
 
-    private fun lineStarts(glyphs: List<Glyph>) = WordBreaker.words(glyphs).filter { it.startsLine }.map(PageWord::text)
-
-    /**
-     * Écrit une ligne à partir de [lineStart] dans le sens [direction] (unitaire) : chaque caractère est un glyphe d'un
-     * demi-corps de large, « » un glyphe d'espace. Les écarts se donnent en corps.
-     */
-    private class Pen(private val lineStart: Point, private val direction: Point = Point(1f, 0f)) {
-        private val up = Point(-direction.y, direction.x)
-        private var lineCount = 0
-        var position = lineStart
-            private set
-        val glyphs = mutableListOf<Glyph>()
-
-        fun write(text: String) = apply {
-            text.forEach { character ->
-                glyphs += Glyph(character.toString(), position, direction, up, SIZE, SIZE * WIDTH, ASCENT, DESCENT)
-                move(along = WIDTH, across = 0f)
-            }
-        }
-
-        fun skip(ems: Float) = apply { move(along = ems, across = 0f) }
-
-        fun raise(ems: Float) = apply { move(along = 0f, across = ems) }
-
-        fun newLine() = apply {
-            lineCount++
-            position = lineStart
-            move(along = 0f, across = -LEADING * lineCount)
-        }
-
-        private fun move(along: Float, across: Float) {
-            position = Point(
-                position.x + (direction.x * along + up.x * across) * SIZE,
-                position.y + (direction.y * along + up.y * across) * SIZE,
-            )
-        }
-    }
+    private fun lineStarts(glyphs: List<Glyph>) = WordBreaker.words(glyphs).filter { it.startsLine }.map { it.word.text }
 
     private companion object {
-        const val SIZE = 12f
-        const val WIDTH = 0.5f
-        const val ASCENT = 0.8f
-        const val DESCENT = -0.2f
-        const val LEADING = 1.2f
         const val EPSILON = 1e-3f
 
         /** Valeurs typographiques usuelles, en corps : l'espace de Helvetica, un crénage, un exposant. */

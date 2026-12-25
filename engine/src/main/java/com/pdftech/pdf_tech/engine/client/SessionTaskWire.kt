@@ -3,6 +3,7 @@ package com.pdftech.pdf_tech.engine.client
 import android.os.Parcelable
 import com.pdftech.pdf_tech.engine.contract.Failure
 import com.pdftech.pdf_tech.engine.contract.PageWord
+import com.pdftech.pdf_tech.engine.contract.TextMatch
 import kotlinx.parcelize.Parcelize
 
 // Ce qui traverse la frontière pour une tâche de session (D-062, D.2.3), comme `SessionWire.kt` pour la session. Les
@@ -13,6 +14,10 @@ internal sealed interface SessionDemand : Parcelable {
     /** Les mots de la page de rang [page]. */
     @Parcelize
     data class Text(val page: Int) : SessionDemand
+
+    /** Les occurrences de [query], de la page [from] à la dernière, puis de la première à celle d'avant [from] (D.3). */
+    @Parcelize
+    data class Search(val query: String, val from: Int) : SessionDemand
 }
 
 /** L'enveloppe d'une demande ; [id], unique dans sa session, vient du client, qui l'annule et l'accuse par lui. */
@@ -24,6 +29,15 @@ internal sealed interface SessionPart : Parcelable {
     /** Des mots de la page, qui suivent ceux du morceau d'avant. */
     @Parcelize
     class Words(val words: List<PageWord>) : SessionPart
+
+    /** Des occurrences de la page [page], qui suivent celles du morceau d'avant ; [endsPage] : le dernier de la page. */
+    @Parcelize
+    class Matches(
+        val page: Int,
+        val matches: List<TextMatch>,
+        val isComplete: Boolean,
+        val endsPage: Boolean,
+    ) : SessionPart
 }
 
 /** L'enveloppe d'un morceau : [MAX_BYTES] octets sur le fil au plus. */
@@ -32,7 +46,7 @@ internal class TaskPart(val part: SessionPart) : Parcelable {
     companion object {
         /**
          * Le tampon des appels `oneway` que reçoit l'appli fait un demi-Mio, pour tout son processus. Quatre morceaux en vol
-         * pour chacune des trois tâches d'une session en prennent 384 Kio.
+         * pour chacune des trois sortes de tâche (texte, recherche, calque) en prennent 384 Kio.
          */
         const val MAX_BYTES = 32 * 1024
     }
@@ -43,6 +57,10 @@ internal sealed interface SessionTaskEnd : Parcelable {
     /** La page est lue, ses mots tous envoyés ; [isComplete] : elle les portait tous. */
     @Parcelize
     data class TextRead(val isComplete: Boolean) : SessionTaskEnd
+
+    /** La recherche a fini ; [isTruncated] : à sa borne d'occurrences, sans tout lire. */
+    @Parcelize
+    data class Searched(val isTruncated: Boolean) : SessionTaskEnd
 
     @Parcelize
     data class Failed(val failure: Failure) : SessionTaskEnd

@@ -64,21 +64,27 @@ internal class SessionCalls(
 
     /**
      * La fin de la tâche [demand] de la session [remote], servie sous [link] ; [onPart] en reçoit chaque morceau avant elle,
-     * sur un fil du Binder, puis `:pdf` peut en envoyer un autre. `:pdf` arrêté, ou l'appel échoué, la tâche finit en
-     * [SessionTaskEnd.Unavailable].
+     * dans la coroutine de l'appelant, puis `:pdf` peut en envoyer un autre : un appelant lent retient la tâche. `:pdf`
+     * arrêté, ou l'appel échoué, elle finit en [SessionTaskEnd.Unavailable].
      */
-    suspend fun task(link: EngineConnection, remote: ISession, demand: SessionDemand, onPart: (SessionPart) -> Unit): SessionTaskEnd {
+    suspend fun task(
+        link: EngineConnection,
+        remote: ISession,
+        demand: SessionDemand,
+        onPart: suspend (SessionPart) -> Unit,
+    ): SessionTaskEnd {
         val id = ids.incrementAndGet()
-        val listener = SessionTaskListener { part ->
-            onPart(part)
-            reached { remote.acknowledge(id) }
-        }
-        val engineStopped = link.whenStopped { listener.end.complete(SessionTaskEnd.Unavailable) }
+        val listener = SessionTaskListener()
+        val engineStopped = link.whenStopped { listener.finish(SessionTaskEnd.Unavailable) }
         var started = false
         try {
             // Assigné dans le bloc : une coroutine annulée au retour de l'appel sait qu'il est parti.
             withContext(io) { started = reached { remote.start(SessionTaskRequest(id, demand), listener) } }
-            if (!started) listener.end.complete(SessionTaskEnd.Unavailable)
+            if (!started) listener.finish(SessionTaskEnd.Unavailable)
+            for (part in listener.parts) {
+                onPart(part)
+                reached { remote.acknowledge(id) }
+            }
             return listener.end.await()
         } finally {
             engineStopped.dispose()

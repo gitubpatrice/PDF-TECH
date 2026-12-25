@@ -11,7 +11,7 @@ import com.pdftech.pdf_tech.engine.contract.Failure
 import com.pdftech.pdf_tech.engine.job.JobCancelledException
 
 /**
- * Les tâches d'une session (D-062, D.2.3) : [MAX_TASKS] au plus, qui avancent tour à tour sur son fil. Chaque passage ([post])
+ * Les tâches d'une session (D-062, D.2.3) : une de chaque sorte, qui avancent tour à tour sur son fil. Chaque passage ([post])
  * fait un pas ([step]), et remet la tâche au bout de la file ; [MAX_IN_FLIGHT] morceaux envoyés sans accusé, elle se suspend,
  * sans retenir le fil, jusqu'au prochain accusé. Le client sait toujours comment une tâche a fini, et une fois.
  *
@@ -25,7 +25,8 @@ internal class SessionTasks(
 ) {
     private enum class State { QUEUED, RUNNING, SUSPENDED, ENDED }
 
-    private class Task(val id: Long, val work: SessionWork, val listener: ISessionTaskListener) {
+    private class Task(val request: SessionTaskRequest, val work: SessionWork, val listener: ISessionTaskListener) {
+        val id get() = request.id
         var state = State.QUEUED
         var inFlight = 0
 
@@ -46,37 +47,38 @@ internal class SessionTasks(
     private var closed = false
 
     /**
-     * Met [request] en file ; [listener] en reçoit les morceaux, puis la fin. Une tâche de trop est une erreur du client. Une
-     * tâche annulée ne compte plus, même si elle n'a pas encore rendu la main : l'écran qui change vite de page en laisse.
+     * Met [request] en file ; [listener] en reçoit les morceaux, puis la fin. Elle annule et remplace la tâche de sa sorte : le
+     * client n'en demande une que s'il n'attend plus l'autre, mais le Binder n'ordonne pas l'annulation (`oneway`) et la
+     * demande qui la suit. Un identifiant déjà pris est une erreur du client.
      */
     fun start(request: SessionTaskRequest, listener: ISessionTaskListener) {
-        val task = Task(request.id, workOf(request.demand), listener)
+        val task = Task(request, workOf(request.demand), listener)
+        var replaced = emptyList<Task>()
         val refusal = synchronized(lock) {
             when {
                 closed -> SessionTaskEnd.Unavailable
-                task.id in tasks || tasks.values.count { !it.cancelled } >= MAX_TASKS -> SessionTaskEnd.Failed(Failure.Internal)
+                task.id in tasks -> SessionTaskEnd.Failed(Failure.Internal)
                 else -> {
+                    replaced = tasks.values.filter { it.request.demand::class == request.demand::class }
+                        .onEach { it.cancelled = true }
+                        .filter(::endedIdle)
                     tasks[task.id] = task
                     queue(task)
                     null
                 }
             }
         }
+        replaced.forEach { it.say(SessionTaskEnd.Cancelled) }
         refusal?.let(task::say)
     }
 
     /** Annule la tâche [id] : en cours, elle finit à son prochain point d'annulation ; sinon aussitôt. */
     fun cancel(id: Long) {
-        val ended = synchronized(lock) {
-            tasks[id]?.let { task ->
-                task.cancelled = true
-                task.takeIf(::endedIdle)
-            }
-        }
+        val ended = synchronized(lock) { tasks[id]?.also { it.cancelled = true }?.takeIf(::endedIdle) }
         ended?.say(SessionTaskEnd.Cancelled)
     }
 
-    /** L'appli a reçu un morceau de la tâche [id]. */
+    /** L'appli a employé un morceau de la tâche [id]. */
     fun acknowledge(id: Long) {
         synchronized(lock) {
             tasks[id]?.let { task ->
@@ -148,9 +150,6 @@ internal class SessionTasks(
     }
 
     companion object {
-        /** Une tâche de chaque sorte : le texte, la recherche, le calque. */
-        const val MAX_TASKS = 3
-
         /** Les morceaux d'une tâche que l'appli n'a pas accusés ([TaskPart.MAX_BYTES]). */
         const val MAX_IN_FLIGHT = 4
     }

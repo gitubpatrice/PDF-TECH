@@ -22,14 +22,15 @@ import com.pdftech.pdf_tech.engine.contract.Quad
 import com.pdftech.pdf_tech.engine.contract.Session
 import com.pdftech.pdf_tech.engine.contract.SessionLoss
 import com.pdftech.pdf_tech.engine.contract.SessionState
-import com.pdftech.pdf_tech.engine.document.HandWrittenPdf
+import com.pdftech.pdf_tech.engine.contract.TextMatch
+import com.pdftech.pdf_tech.engine.document.ContentPdf
 import com.pdftech.pdf_tech.engine.document.PageTree
 import com.pdftech.pdf_tech.engine.document.PdfBoxSetup
 import com.pdftech.pdf_tech.engine.document.StaticTables
 import com.pdftech.pdf_tech.engine.document.TestOpenings
+import com.pdftech.pdf_tech.engine.text.FoldedPage
 import com.pdftech.pdf_tech.engine.text.PageWords
 import com.pdftech.pdf_tech.engine.text.WordBreaker
-import com.pdftech.pdf_tech.engine.text.WordParts
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
@@ -56,7 +57,7 @@ internal class SessionTextTest : SessionHarness() {
     fun aLongPageArrivesWholeAndInOrder() {
         val file = longPage()
         val expected = wordsOf(file)
-        assertThat(WordParts.of(expected).size).isGreaterThan(SessionTasks.MAX_IN_FLIGHT + 1)
+        assertThat(splitIntoParts(expected, SessionPart::Words).size).isGreaterThan(SessionTasks.MAX_IN_FLIGHT + 1)
 
         val read = text(open(file, analysis = true)) as PageText.Read
 
@@ -107,6 +108,8 @@ internal class SessionTextTest : SessionHarness() {
 
         runBlocking {
             val reading = async(start = CoroutineStart.UNDISPATCHED) { session.text(0) }
+            // Le temps que la demande parte : annulée avant, elle ne laisserait rien à annuler dans `:probe`.
+            delay(WAITING_MILLIS)
             reading.cancel()
             reading.join()
         }
@@ -123,8 +126,10 @@ internal class SessionTextTest : SessionHarness() {
         analysed(session)
 
         runBlocking {
-            repeat(5) {
+            repeat(5) { round ->
                 val reading = async(start = CoroutineStart.UNDISPATCHED) { session.text(0) }
+                // À des moments étalés : la demande partie, la page en cours de lecture, des morceaux en vol.
+                delay(round * 20L)
                 reading.cancel()
                 reading.join()
             }
@@ -220,14 +225,23 @@ internal class SessionTextTest : SessionHarness() {
         val words = List(3_000) { PageWord("m$it", quad, startsLine = it % 2 == 0) } +
             List(20) { PageWord("é".repeat(WordBreaker.MAX_WORD), quad, startsLine = false) }
 
-        val parts = WordParts.of(words)
+        val parts = splitIntoParts(words, SessionPart::Words)
 
-        assertThat(parts.flatMap { (it as SessionPart.Words).words }).isEqualTo(words)
-        parts.map(::bytesOf).let { sizes ->
+        assertThat(parts.flatten()).isEqualTo(words)
+        parts.map { bytesOf(SessionPart.Words(it)) }.let { sizes ->
             assertThat(sizes.max()).isAtMost(TaskPart.MAX_BYTES)
             // Un morceau de mots courts se remplit : sinon chaque mot ferait son aller et retour.
             assertThat(sizes.first()).isAtLeast(TaskPart.MAX_BYTES * 9 / 10)
         }
+    }
+
+    /** L'occurrence la plus longue tient seule dans un morceau : elle ne se coupe pas. */
+    @Test
+    fun theLongestOccurrenceFitsInAPart() {
+        val corner = Point(1f, 2f)
+        val match = TextMatch(List(FoldedPage.MAX_QUADS) { Quad(corner, corner, corner, corner) })
+
+        assertThat(bytesOf(SessionPart.Matches(1, listOf(match), isComplete = true, endsPage = true))).isAtMost(TaskPart.MAX_BYTES)
     }
 
     private fun text(session: Session): PageText = runBlocking { withTimeout(TIMEOUT_MILLIS) { session.text(0) } }
@@ -265,18 +279,7 @@ internal class SessionTextTest : SessionHarness() {
         val line = (1..WORDS_OF_A_FORM).joinToString(" ") { "mot$it" }
         val form = "BT /H 1 Tf 0 0 Td ($line) Tj ET"
         val content = "$STRAY " + (1..WORDS / WORDS_OF_A_FORM).joinToString(" ") { "q 1 0 0 1 10 ${it * 5} cm /F0 Do Q" }
-        return HandWrittenPdf()
-            .put(1, "<< /Type /Catalog /Pages 2 0 R >>")
-            .put(2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>")
-            .put(3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources 4 0 R /Contents 6 0 R >>")
-            .put(4, "<< /Font << /H 5 0 R >> /XObject << /F0 7 0 R >> >>")
-            .put(5, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>")
-            .put(6, "<< /Length ${content.length} >>\nstream\n$content\nendstream")
-            .put(
-                7,
-                "<< /Type /XObject /Subtype /Form /BBox [0 0 612 792] /Resources 4 0 R /Length ${form.length} >>" +
-                    "\nstream\n$form\nendstream",
-            )
+        return ContentPdf.document(content, more = "/Type /Page").put(ContentPdf.FORM, ContentPdf.form(form))
             .write(File(directoryOf(newWorkspace()), "longue.pdf"))
     }
 

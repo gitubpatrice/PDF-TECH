@@ -8,8 +8,6 @@ import com.pdftech.pdf_tech.engine.client.exhaustsEngine
 import com.pdftech.pdf_tech.engine.contract.Failure
 import com.pdftech.pdf_tech.engine.document.OpenedDocument
 import com.pdftech.pdf_tech.engine.document.PageTree
-import com.pdftech.pdf_tech.engine.text.PageWords
-import com.pdftech.pdf_tech.engine.text.WordParts
 import com.tom_roush.pdfbox.cos.COSDictionary
 
 /**
@@ -23,6 +21,7 @@ internal fun interface SessionWork {
         /** Le travail que [demand] demande ; une page y porte [pageCharacters] caractères au plus. */
         fun of(demand: SessionDemand, pageCharacters: Int): SessionWork = when (demand) {
             is SessionDemand.Text -> TextWork(demand.page, pageCharacters)
+            is SessionDemand.Search -> SearchWork(demand, pageCharacters)
         }
     }
 }
@@ -52,28 +51,9 @@ internal class AnalysedDocument(val opened: OpenedDocument, private val file: Se
     /** L'original n'est plus celui de l'ouverture (D-062, C.1, point 4). */
     val hasChanged: Boolean get() = file.hasChanged
 
-    /** La page de rang [rank], celui de PdfRenderer : l'analyse a relié les deux (B.4, point 8). */
-    fun page(rank: Int, checkpoint: () -> Unit): COSDictionary {
-        val known = slots ?: PageTree.of(opened.document.documentCatalog.cosObject, checkpoint).slots.also { slots = it }
-        return known[rank]
-    }
+    /** Ses pages, au rang de PdfRenderer : l'analyse a relié les deux (B.4, point 8). */
+    fun pages(checkpoint: () -> Unit): List<COSDictionary> =
+        slots ?: PageTree.of(opened.document.documentCatalog.cosObject, checkpoint).slots.also { slots = it }
 
     override fun close() = opened.close()
-}
-
-/** Les mots de la page de rang [page] : lus au premier pas, envoyés un morceau par pas. */
-private class TextWork(private val page: Int, private val pageCharacters: Int) : SessionWork {
-    private var parts: Iterator<SessionPart>? = null
-    private var isComplete = false
-
-    override fun next(document: AnalysedDocument, checkpoint: () -> Unit): SessionStep {
-        val left = parts ?: read(document, checkpoint).also { parts = it }
-        return if (left.hasNext()) SessionStep.Partial(left.next()) else SessionStep.Ended(SessionTaskEnd.TextRead(isComplete))
-    }
-
-    private fun read(document: AnalysedDocument, checkpoint: () -> Unit): Iterator<SessionPart> {
-        val reading = PageWords(document.opened, pageCharacters).of(document.page(page, checkpoint), checkpoint)
-        isComplete = reading.isComplete
-        return WordParts.of(reading.words).iterator()
-    }
 }

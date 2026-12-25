@@ -25,7 +25,12 @@ class SessionTasksTest {
     /** Ce qui arrive pendant le prochain pas, avant qu'il finisse. */
     private var during: () -> Unit = {}
     private val tasks: SessionTasks = SessionTasks(
-        workOf = { demand -> CountedWork((demand as SessionDemand.Text).page) },
+        workOf = { demand ->
+            when (demand) {
+                is SessionDemand.Text -> CountedWork(demand.page)
+                is SessionDemand.Search -> CountedWork(demand.from)
+            }
+        },
         step = { work, checkpoint ->
             during()
             during = {}
@@ -50,7 +55,7 @@ class SessionTasksTest {
     @Test
     fun `two tasks take turns`() {
         start(1, parts = 2)
-        start(2, parts = 2)
+        search(2, parts = 2)
         turns()
 
         assertThat(log).containsExactly("1 morceau", "2 morceau", "1 morceau", "2 morceau", "1 $READ", "2 $READ").inOrder()
@@ -135,52 +140,72 @@ class SessionTasksTest {
     }
 
     @Test
-    fun `a task too many, or of an id in use, is an error of the client`() {
-        (1L..SessionTasks.MAX_TASKS).forEach { start(it, parts = 1) }
-
-        start(9, parts = 1)
-
-        assertThat(log).containsExactly("9 $INTERNAL")
-        tasks.cancel(3)
+    fun `an id in use is an error of the client`() {
         start(1, parts = 1)
-        assertThat(log.last()).isEqualTo("1 $INTERNAL")
+
+        search(1, parts = 1)
+
+        assertThat(log).containsExactly("1 $INTERNAL")
+        turns()
+        assertThat(log).containsExactly("1 $INTERNAL", "1 morceau", "1 $READ").inOrder()
     }
 
-    /** Un écran qui change vite de page laisse une tâche annulée qui n'a pas encore rendu la main. */
+    /** L'annulation, `oneway`, peut arriver après la demande qui la suit : celle-ci suffit à finir l'ancienne. */
     @Test
-    fun `a cancelled task that still runs leaves its place`() {
-        (1L..SessionTasks.MAX_TASKS).forEach { start(it, parts = 1) }
-        during = {
-            tasks.cancel(1)
-            start(9, parts = 1)
-        }
+    fun `a task replaces the one of its kind, and no other`() {
+        search(1, parts = 1)
+        start(2, parts = 1)
+
+        start(3, parts = 1)
+
+        assertThat(log).containsExactly("2 $CANCELLED")
+        turns()
+        assertThat(log).containsExactly("2 $CANCELLED", "1 morceau", "3 morceau", "1 $READ", "3 $READ").inOrder()
+    }
+
+    @Test
+    fun `a task replaces the one of its kind that runs, at its checkpoint`() {
+        start(1, parts = 1)
+        during = { start(2, parts = 1) }
 
         turns()
 
-        assertThat(log).contains("9 $READ")
+        assertThat(log).containsExactly("1 $CANCELLED", "2 morceau", "2 $READ").inOrder()
     }
 
     @Test
-    fun `closing ends every task, whatever it was doing`() {
-        start(1, parts = 5)
+    fun `closing ends a suspended task and the one that runs`() {
+        search(1, parts = 5)
         turns()
         start(2, parts = 1)
-        start(3, parts = 1)
         during = tasks::close
 
         turns()
 
-        assertThat(log.drop(SessionTasks.MAX_IN_FLIGHT)).containsExactly("1 $UNAVAILABLE", "2 $UNAVAILABLE", "3 $UNAVAILABLE")
+        assertThat(log.drop(SessionTasks.MAX_IN_FLIGHT)).containsExactly("1 $UNAVAILABLE", "2 $UNAVAILABLE")
         assertThat(queue).isEmpty()
     }
 
-    /** La fermeture arrive pendant que le morceau s'envoie, après le dernier point d'annulation du pas. */
+    @Test
+    fun `closing ends a waiting task`() {
+        start(1, parts = 1)
+
+        tasks.close()
+        turns()
+
+        assertThat(log).containsExactly("1 $UNAVAILABLE")
+    }
+
+    /**
+     * La fermeture arrive pendant que le morceau s'envoie, après le dernier point d'annulation du pas : la tâche finit dans ce
+     * tour-là, car un tour posté après la libération ne viendrait pas.
+     */
     @Test
     fun `closing while a part leaves ends its task`() {
         start(1, parts = 5)
         onPart = tasks::close
 
-        turns()
+        turns(1)
 
         assertThat(log).containsExactly("1 morceau", "1 $UNAVAILABLE").inOrder()
         assertThat(queue).isEmpty()
@@ -213,6 +238,10 @@ class SessionTasksTest {
     private var onPart: () -> Unit = {}
 
     private fun start(id: Long, parts: Int) = tasks.start(SessionTaskRequest(id, SessionDemand.Text(parts)), listener(id))
+
+    /** Comme [start], une tâche d'une autre sorte. */
+    private fun search(id: Long, parts: Int) =
+        tasks.start(SessionTaskRequest(id, SessionDemand.Search("", from = parts)), listener(id))
 
     /** Au plus [count] passages sur le fil de la session. */
     private fun turns(count: Int = Int.MAX_VALUE) {

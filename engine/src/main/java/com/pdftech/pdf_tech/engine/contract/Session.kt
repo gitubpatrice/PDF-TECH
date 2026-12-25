@@ -1,6 +1,7 @@
 package com.pdftech.pdf_tech.engine.contract
 
 import android.graphics.Bitmap
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 
 /**
@@ -44,10 +45,27 @@ public interface Session : AutoCloseable {
     public suspend fun text(page: Int): PageText
 
     /**
+     * Cherche [query] dans le document, de la page [from] à la dernière, puis de la première à celle d'avant : la première
+     * occurrence dite est celle qui suit, en avançant. Sans casse, et ligatures défaites ; les accents comptent ; un saut de ligne vaut
+     * une espace. Une demande vide, ou de seuls blancs, ne lit rien et finit.
+     *
+     * Rien ne commence avant la collecte ; la cesser arrête la recherche, et qui collecte lentement la ralentit. Demandée
+     * pendant l'analyse, elle en attend la fin. Une recherche à la fois : une seconde attend la fin de la première.
+     *
+     * @throws IllegalArgumentException [from] n'est pas une page du document, ou [query] dépasse [MAX_QUERY] caractères.
+     */
+    public fun search(query: String, from: Int): Flow<SearchEvent>
+
+    /**
      * Ferme la session sans attendre : plus rien ne s'y rend. Idempotent. Son espace de travail reste au moteur
      * jusqu'à [SessionState.Ended] (B4).
      */
     override fun close()
+
+    public companion object {
+        /** Les caractères d'une recherche, au plus. */
+        public const val MAX_QUERY: Int = 256
+    }
 }
 
 /**
@@ -129,8 +147,8 @@ public sealed interface SessionLoss {
     public data class PageStopped(val page: Int) : SessionLoss
 
     /**
-     * Le tas de `:pdf` s'est épuisé pendant l'analyse de ce document (C.1, point 3) : rouvrir entame le budget. Rouvert
-     * sans analyse, il se rend encore ; la visionneuse en décide.
+     * Le tas de `:pdf` s'est épuisé pendant l'analyse de ce document (C.1, point 3), ou une lecture de son texte (D.2.3) :
+     * rouvrir entame le budget. Rouvert sans analyse, il se rend encore ; la visionneuse en décide.
      */
     public data object OutOfMemory : SessionLoss
 

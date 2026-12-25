@@ -17,8 +17,8 @@ oneway interface ISessionListener {
     void analysed();
     // La session n'est ouverte que pour le rendu : `reason` est le rang d'un `RenderOnlyReason` (`SessionWire.kt`).
     void renderOnly(int reason);
-    // Le tas de `:pdf` s'est épuisé pendant l'analyse (B.4, point 10), à la place de son issue, que la session soit
-    // encore ouverte ou non : le client arrête `:pdf`.
+    // Le tas de `:pdf` s'est épuisé pendant l'analyse (B.4, point 10), à la place de son issue, ou pendant une tâche
+    // (D.2.3), que la session soit encore ouverte ou non : le client arrête `:pdf`.
     void exhausted();
     // L'original que lit la session a changé depuis son ouverture (« Précisions de C », C.1, point 4) : `:pdf` la perd,
     // et la libère. Une fois au plus, avant `released`.

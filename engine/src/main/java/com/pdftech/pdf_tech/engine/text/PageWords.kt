@@ -13,7 +13,10 @@ import java.io.IOException
  * que le téléphone n'en peut tenir, garde les mots lus avant l'arrêt ; [isComplete] est faux, et qui les emploie le dit :
  * une recherche ne peut pas répondre « absent » d'une page qu'elle n'a pas lue en entier.
  */
-internal class PageReading(val words: List<PageWord>, val isComplete: Boolean)
+internal class PageReading(val placed: List<PlacedWord>, val isComplete: Boolean) {
+    /** Les mots tels que l'appli les reçoit. */
+    val words: List<PageWord> get() = placed.map(PlacedWord::word)
+}
 
 /** Les mots des pages de [opened], une page à la fois, chacune de [maxCharacters] caractères au plus (D-062, D.1). */
 internal class PageWords(private val opened: OpenedDocument, private val maxCharacters: Int) {

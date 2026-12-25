@@ -66,9 +66,23 @@ class PageWordsCorpusTest {
                 val missing = if (reading.isComplete) emptyList() else listOf("lecture incomplète")
                 // Rien de ce que la première lecture a rendu, tampons ou polices du cache, ne manque à la seconde.
                 val again = if (reader.of(slot) {}.words == reading.words) emptyList() else listOf("relue autrement")
-                (missing + again + differences(reading.words, page, inOrder = label !in REORDERED)).map { "$label : $it" }
+                val differences = differences(reading.words, page, inOrder = label !in REORDERED)
+                (missing + again + unfound(reading.placed) + differences).map { "$label : $it" }
             }
         }
+
+    /**
+     * Les mots de la page que la recherche n'y retrouve pas à leur place (D-062, D.3). Un mot dont le début répète la fin
+     * (« papa ») peut se trouver décalé, les occurrences ne se chevauchant pas : il ne se juge pas.
+     */
+    private fun unfound(words: List<PlacedWord>): List<String> {
+        val page = FoldedPage(words) {}
+        return words.map(PlacedWord::word).distinctBy(PageWord::text).filterNot { word ->
+            val query = FoldedPage.foldedQuery(word.text)
+            query.isEmpty() || (1 until query.length).any { query.endsWith(query.take(it)) } ||
+                page.matches(query, Int.MAX_VALUE) {}.any { it.quads == listOf(word.quad) }
+        }.map { "« ${it.text} » introuvable à sa place" }
+    }
 
     private fun differences(words: List<PageWord>, page: JSONObject, inOrder: Boolean): List<String> {
         val read = words.flatMap { word -> visible(word.text).map { it to word } }

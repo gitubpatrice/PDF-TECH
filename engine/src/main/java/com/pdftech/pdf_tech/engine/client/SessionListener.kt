@@ -33,7 +33,7 @@ internal class SessionListener(private val link: EngineConnection) : ISessionLis
     val released = CompletableDeferred<Unit>()
 
     /**
-     * La perte que `:pdf` a dite de cette session, la première : son tas épuisé par l'analyse ([exhausted]), l'original
+     * La perte que `:pdf` a dite de cette session, la première : son tas épuisé par elle ([exhausted]), l'original
      * changé ([originalChanged]). Rangée ici avant ce qui finit la session, sa libération ou la mort de `:pdf`, dont elle
      * est la raison (C.1, points 3 et 4) : la `ClientSession`, qui n'existe peut-être pas encore, la lit d'abord ([loss]).
      */
@@ -70,7 +70,10 @@ internal class SessionListener(private val link: EngineConnection) : ISessionLis
         state.compareAndSet(SessionState.Analysing, outcome)
     }
 
-    /** Le tas de `:pdf` épuisé pendant l'analyse (B.4, point 10) : le client l'arrête, et ses sessions finissent. */
+    /**
+     * Le tas de `:pdf` épuisé pendant l'analyse (B.4, point 10) ou une tâche (D.2.3) : le client l'arrête, et ses sessions
+     * finissent.
+     */
     override fun exhausted() {
         lost.complete(SessionLoss.OutOfMemory)
         link.stop(StopCause.Exhausted)

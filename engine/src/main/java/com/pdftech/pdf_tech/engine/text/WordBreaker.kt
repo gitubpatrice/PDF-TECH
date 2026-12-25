@@ -1,8 +1,6 @@
 package com.pdftech.pdf_tech.engine.text
 
-import com.pdftech.pdf_tech.engine.contract.PageWord
 import com.pdftech.pdf_tech.engine.contract.Point
-import com.pdftech.pdf_tech.engine.contract.Quad
 import kotlin.math.abs
 import kotlin.math.max
 
@@ -16,19 +14,20 @@ import kotlin.math.max
  * tour, ce que produit Pivoter.
  */
 internal object WordBreaker {
-    fun words(glyphs: List<Glyph>): List<PageWord> {
-        val words = mutableListOf<PageWord>()
+    fun words(glyphs: List<Glyph>): List<PlacedWord> {
+        val words = mutableListOf<PlacedWord>()
         val word = mutableListOf<Glyph>()
         var length = 0
         var before: Glyph? = null
         fun closeWord() {
             if (word.isEmpty()) return
-            words += wordOf(word, startsLine = before?.let { !reaches(it, word.first(), ANYWHERE_AHEAD) } ?: true)
+            words += PlacedWord(word.toList(), startsLine = before?.let { !reaches(it, word.first(), ANYWHERE_AHEAD) } ?: true)
             before = word.last()
             word.clear()
             length = 0
         }
-        glyphs.forEach { glyph ->
+        glyphs.forEach { placed ->
+            val glyph = bounded(placed)
             if (glyph.isBlank || (word.isNotEmpty() && !reaches(word.last(), glyph, WORD_GAP))) closeWord()
             if (length + glyph.text.length > MAX_WORD) closeWord()
             if (!glyph.isBlank) {
@@ -52,21 +51,14 @@ internal object WordBreaker {
             gap in -BACKTRACK * size..farthest * size
     }
 
-    private fun wordOf(glyphs: List<Glyph>, startsLine: Boolean): PageWord {
-        val first = glyphs.first().quad
-        val last = glyphs.last().quad
-        return PageWord(
-            text = bounded(glyphs.joinToString("") { it.text }),
-            quad = Quad(first.upperLeft, last.upperRight, first.lowerLeft, last.lowerRight),
-            startsLine = startsLine,
-        )
-    }
-
-    /** Les [MAX_WORD] premiers caractères de [text], sans séparer une paire de substitution. */
-    private fun bounded(text: String): String = when {
-        text.length <= MAX_WORD -> text
-        text[MAX_WORD - 1].isHighSurrogate() -> text.take(MAX_WORD - 1)
-        else -> text.take(MAX_WORD)
+    /** [glyph], son texte arrêté à [MAX_WORD] caractères, sans séparer une paire de substitution. */
+    private fun bounded(glyph: Glyph): Glyph {
+        val text = glyph.text
+        return when {
+            text.length <= MAX_WORD -> glyph
+            text[MAX_WORD - 1].isHighSurrogate() -> glyph.copy(text = text.take(MAX_WORD - 1))
+            else -> glyph.copy(text = text.take(MAX_WORD))
+        }
     }
 
     private fun dot(a: Point, b: Point) = a.x * b.x + a.y * b.y
@@ -74,7 +66,7 @@ internal object WordBreaker {
     /**
      * En caractères. Rien de réel n'en approche, et un mot doit tenir dans un envoi à l'appli : au-delà, il se coupe entre
      * deux glyphes. Un seul glyphe peut les dépasser, PdfBox y fusionnant tous les accents posés sur lui : son texte
-     * s'arrête alors là.
+     * s'arrête alors là ([bounded]).
      */
     const val MAX_WORD = 4096
 

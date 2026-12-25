@@ -4,6 +4,13 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.google.common.truth.Truth.assertThat
 import com.pdftech.pdf_tech.engine.contract.LimitKind
 import com.pdftech.pdf_tech.engine.contract.PageWord
+import com.pdftech.pdf_tech.engine.document.ContentPdf.CONTENT
+import com.pdftech.pdf_tech.engine.document.ContentPdf.FORM
+import com.pdftech.pdf_tech.engine.document.ContentPdf.PAGE
+import com.pdftech.pdf_tech.engine.document.ContentPdf.document
+import com.pdftech.pdf_tech.engine.document.ContentPdf.form
+import com.pdftech.pdf_tech.engine.document.ContentPdf.stream
+import com.pdftech.pdf_tech.engine.document.ContentPdf.text
 import com.pdftech.pdf_tech.engine.document.HandWrittenPdf
 import com.pdftech.pdf_tech.engine.document.Limit
 import com.pdftech.pdf_tech.engine.document.OpenedDocument
@@ -371,24 +378,6 @@ class PageWordsTest {
     /** Un document d'une page de contenu [content], qui peut dessiner le formulaire [FORM] sous le nom `/F0`. */
     private fun page(content: String, more: String = "") = document(content, more = more)
 
-    /** Un document dont chaque page porte l'un de [contents], sans `/Type` ; [more] s'ajoute à leur dictionnaire. */
-    private fun document(vararg contents: String, more: String = ""): HandWrittenPdf {
-        val kids = contents.indices.joinToString(" ") { "${PAGE + it} 0 R" }
-        val pdf = HandWrittenPdf()
-            .put(1, "<< /Type /Catalog /Pages 2 0 R >>")
-            .put(2, "<< /Type /Pages /Kids [$kids] /Count ${contents.size} /MediaBox [0 0 612 792] /Resources 3 0 R >>")
-            .put(3, "<< /Font << /H 4 0 R >> /XObject << /F0 $FORM 0 R >> >>")
-            .put(4, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>")
-        contents.forEachIndexed { index, content ->
-            pdf.put(PAGE + index, "<< /Parent 2 0 R /Contents ${CONTENT + index} 0 R $more >>")
-            pdf.put(CONTENT + index, stream(content))
-        }
-        return pdf
-    }
-
-    private fun form(content: String, resources: String = "/Font << /H 4 0 R >>", more: String = "") =
-        stream(content, more = "/Type /XObject /Subtype /Form /BBox [0 0 612 792] /Resources << $resources >> $more")
-
     /**
      * Un formulaire, qui peut aussi servir de contenu, de [decoded] espaces : `RunLengthDecode` en rend 128 pour deux
      * octets, eux-mêmes écrits en hexadécimal. Deux filtres, donc un tampon entre les deux.
@@ -399,12 +388,6 @@ class PageWordsTest {
     private fun strays(count: Int) = (1..count).joinToString(" ") { number ->
         number.toString().map { 'a' + it.digitToInt() }.joinToString("", prefix = "zz")
     }
-
-    /** Un flux de [content], de dictionnaire [more]. */
-    private fun stream(content: String, more: String = "") =
-        "<< /Length ${content.length} $more >>\nstream\n$content\nendstream"
-
-    private fun text(text: String, y: Int = 700) = "BT /H 12 Tf 50 $y Td ($text) Tj ET"
 
     /** Annulée au [limit]ᵉ appel, et à chacun des suivants, comme le drapeau d'une tâche. */
     private class CancelledAfter(calls: Int) : () -> Unit {
@@ -444,9 +427,7 @@ class PageWordsTest {
         const val WORKING_BYTES = 1024L * 1024
         const val DECODED_BYTES = 64 * 1024
 
-        const val PAGE = 10
-        const val CONTENT = 20
+        /** Le premier objet des fils d'article. */
         const val BEAD = 30
-        const val FORM = 40
     }
 }

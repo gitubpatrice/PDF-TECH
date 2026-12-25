@@ -15,7 +15,7 @@ interface ISession {
     void start(in SessionTaskRequest request, ISessionTaskListener listener);
     // Annule la tâche `id` ; sa fin suit. Sans effet si elle a fini.
     oneway void cancel(long id);
-    // L'appli a reçu un morceau de la tâche `id` : un autre peut partir.
+    // L'appli a employé un morceau de la tâche `id` : un autre peut partir.
     oneway void acknowledge(long id);
     // Ferme la session ; sa libération suit, puis `ISessionListener.released` (B8). Idempotent.
     oneway void close();
