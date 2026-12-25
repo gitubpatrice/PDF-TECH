@@ -4,7 +4,6 @@ import com.pdftech.pdf_tech.engine.document.PdfBoxCaches
 import com.pdftech.pdf_tech.engine.document.meansOutOfMemory
 import com.pdftech.pdf_tech.engine.job.JobCancelledException
 import java.util.concurrent.CountDownLatch
-import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Un travail d'une session de la visionneuse sur la voie « outil » (D-062, B.5, points 4 et 5) : sa sonde de
@@ -19,9 +18,7 @@ import java.util.concurrent.atomic.AtomicReference
  * session ne se libère donc jamais pendant qu'il tourne.
  */
 internal class PriorityTask<T>(private val work: () -> T) {
-    private enum class State { WAITING, RUNNING, ENDED }
-
-    private val state = AtomicReference(State.WAITING)
+    private val life = TaskLife()
     private val ended = CountDownLatch(1)
 
     // Écrit sur le fil de la voie avant que [ended] s'ouvre, lu ensuite par le fil qui l'attend : la porte ordonne les
@@ -33,7 +30,7 @@ internal class PriorityTask<T>(private val work: () -> T) {
 
     /** Le finit sans qu'il tourne s'il est encore en file ; sans effet sinon. */
     fun cancel() {
-        if (state.compareAndSet(State.WAITING, State.ENDED)) ended.countDown()
+        if (life.cancel()) ended.countDown()
     }
 
     /**
@@ -49,7 +46,7 @@ internal class PriorityTask<T>(private val work: () -> T) {
 
     /** Sur le fil de la voie. */
     private fun run() {
-        if (!state.compareAndSet(State.WAITING, State.RUNNING)) return
+        if (!life.begin()) return
         try {
             // Rien n'est avalé : ce que lève le travail, tas épuisé compris, repart sur le fil qui l'attend. Le tas
             // épuisé l'est ici d'abord, sur le fil de la voie : la tâche qui suit n'y commence pas (D-062, B.5.2).
@@ -57,7 +54,7 @@ internal class PriorityTask<T>(private val work: () -> T) {
                 .onFailure { if (it.meansOutOfMemory()) EngineRuntime.exhaust() }
         } finally {
             PdfBoxCaches.clear()
-            state.set(State.ENDED)
+            life.end()
             ended.countDown()
         }
     }
