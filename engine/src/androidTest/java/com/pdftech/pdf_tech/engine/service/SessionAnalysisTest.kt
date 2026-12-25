@@ -36,6 +36,7 @@ import com.pdftech.pdf_tech.engine.raster.RasterDocument
 import com.pdftech.pdf_tech.engine.raster.RasterOpener
 import com.pdftech.pdf_tech.engine.raster.RasterOpening
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
+import com.tom_roush.pdfbox.cos.COSName
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -46,6 +47,8 @@ import org.junit.Test
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -482,30 +485,52 @@ internal class SessionAnalysisTest : SessionHarness() {
     }
 
     /**
-     * Les noms qu'une tâche laisse à PdfBox ne s'oublient pas sous une session analysée, qui lit encore son document ;
-     * ils s'oublient à sa libération, dans le même `:probe`, sans attendre la fin d'une tâche (point 11). La dernière
-     * recherche est planifiée sous la session : le plan est une tâche, dont la fin viderait aussi la table. Seule son
-     * exécution suit la libération, sur le fil des outils, derrière le vidage que la place rendue y a posté avant de dire
-     * `released`.
+     * Les noms qu'une tâche laisse à PdfBox s'oublient à sa fin, même sous une session analysée, qui lit encore son
+     * document (C.3.2) : la table ne grossit pas avec les tâches.
      */
     @Test
-    fun theNamesLeftToPdfBoxOutliveTheJobsUntilTheAnalysedSessionEnds() {
+    fun theNamesAJobLeavesToPdfBoxAreForgottenUnderAnAnalysedSession() {
         val session = open(analysis = true)
         assertThat(analysed(session)).isEqualTo(SessionState.Analysed)
         val pid = checkNotNull(pidOf(PROBE))
-        assertThat(outcome(Probe.LEAVES_A_NAME.request(workspaceOf(Probe.LEAVES_A_NAME)))).isInstanceOf(Outcome.Done::class.java)
-        val underTheSession = workspaceOf(Probe.LOOKS_FOR_THE_NAME)
-        assertThat(outcome(Probe.LOOKS_FOR_THE_NAME.request(underTheSession))).isInstanceOf(Outcome.Done::class.java)
-        val afterTheSession = workspaceOf(Probe.LOOKS_FOR_THE_NAME)
-        val lookingAfter = accepted(Probe.LOOKS_FOR_THE_NAME.request(afterTheSession))
+        val left = workspaceOf(Probe.LEAVES_A_NAME)
+        assertThat(outcome(Probe.LEAVES_A_NAME.request(left))).isInstanceOf(Outcome.Done::class.java)
 
-        session.close()
-        ended(session)
-        assertThat(finished(events(lookingAfter))).isInstanceOf(Outcome.Done::class.java)
+        val looked = workspaceOf(Probe.LOOKS_FOR_THE_NAME)
+        assertThat(outcome(Probe.LOOKS_FOR_THE_NAME.request(looked))).isInstanceOf(Outcome.Done::class.java)
 
         assertThat(pidOf(PROBE)).isEqualTo(pid)
-        assertThat(seenIn(underTheSession)).containsExactly("gardé")
-        assertThat(seenIn(afterTheSession)).containsExactly("oublié")
+        assertThat(session.state.value).isEqualTo(SessionState.Analysed)
+        assertThat(seenIn(left)).containsExactly("gardé")
+        assertThat(seenIn(looked)).containsExactly("oublié")
+    }
+
+    /**
+     * Les noms que l'analyse d'une session laisse à PdfBox s'oublient à sa libération, sans attendre la fin d'une tâche.
+     * Le vidage est posté sur le fil des outils avant que la place se dise libérée : le travail mis derrière lui le voit
+     * fait.
+     */
+    @Test
+    fun theNamesAnAnalysisLeavesToPdfBoxAreForgottenWhenItsSessionEnds() {
+        val recorder = Recorder()
+        val naming = PdfBoxOpener { channel, password, memory, checkpoint ->
+            COSName.getPDFName(LEFT_NAME)
+            DocumentOpener.open(channel, password, memory, checkpoint)
+        }
+        val seen = mutableListOf<String>()
+
+        servedInThisProcess(recorder, rawRequest(analysis = true), rules = rulesInThisProcess(pdfBox = naming))
+        val remote = awaited(recorder.opened)
+        outcomeOf(recorder)
+        seen += whetherPdfBoxKeeps(LEFT_NAME)
+        remote.close()
+        awaited(recorder.released)
+        val behind = CountDownLatch(1)
+        EngineRuntime.toolThread.execute(behind::countDown)
+        assertThat(behind.await(TIMEOUT_MILLIS, TimeUnit.MILLISECONDS)).isTrue()
+        seen += whetherPdfBoxKeeps(LEFT_NAME)
+
+        assertThat(seen).containsExactly("gardé", "oublié").inOrder()
     }
 
     /** Une session de [file] analysée par `:probe` avec [password], son analyse entrée dans sa boucle ([ProbeAnalysis]). */

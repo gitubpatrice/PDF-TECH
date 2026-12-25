@@ -22,9 +22,8 @@ internal fun interface ToolDispatcher {
 /**
  * La voie « outil » (§3) : une tâche à la fois, sur le fil unique du processus ([EngineRuntime.toolThread]), pour que
  * deux outils lourds ne se disputent pas le tas d'un processus borné. Rien d'un document n'y reste à la tâche suivante
- * ([PdfBoxCaches]), sauf celui d'une session analysée, oublié à sa libération ([EngineRuntime.forgetDocuments]) : un
- * manque de mémoire y vient du document de la tâche, et le dit (D-060, F1 à F4). Elle lit l'étape de la tâche (R-12) :
- * `check` rend les termes du plan, `run` la valeur de l'outil.
+ * ([PdfBoxCaches]) : un manque de mémoire y vient du document de la tâche, et le dit (D-060, F1 à F4). Elle lit l'étape
+ * de la tâche (R-12) : `check` rend les termes du plan, `run` la valeur de l'outil.
  *
  * Une fin qui épuise le moteur (un tas épuisé) fait arrêter `:pdf` par le client, à la réception (§3). D'ici là, le
  * processus ne commence plus rien ([EngineRuntime.isExhausted]) : chaque tâche qui suit finit en `EngineStopped`, comme
@@ -44,7 +43,7 @@ internal class ToolLane(private val dispatcher: ToolDispatcher, private val onEx
                 }
             }
         } finally {
-            EngineRuntime.forgetDocuments()
+            PdfBoxCaches.clear()
         }
     }
 

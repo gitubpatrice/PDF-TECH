@@ -44,10 +44,4 @@ internal class AnalysedPlace {
 
     /** Une session qui attend la place s'est fermée : celles qui attendent relisent leur annulation. */
     fun wake() = lock.withLock { changed.signalAll() }
-
-    /**
-     * Fait [action] sous le verrou de la place, si personne ne la tient : aucune analyse ne la prend pendant [action]
-     * (D-062, B.4, point 11).
-     */
-    fun whenFree(action: () -> Unit) = lock.withLock { if (holder == null) action() }
 }

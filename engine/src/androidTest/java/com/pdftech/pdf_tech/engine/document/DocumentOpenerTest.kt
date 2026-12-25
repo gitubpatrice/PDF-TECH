@@ -61,13 +61,27 @@ class DocumentOpenerTest {
     }
 
     @Test
-    fun everySoundFileOpensWithTheFactsItsProducerReadBack() {
+    fun everySoundFileOpensWithTheFactsItsProducerReadBack() = assertSoundFilesOpen(checkpoint = {})
+
+    /**
+     * De même quand la table des noms de PdfBox se vide pendant l'ouverture, à chaque point d'annulation : une tâche
+     * d'outil la vide sous l'analyse d'une session (D-062, C.3.2).
+     */
+    @Test
+    fun everySoundFileOpensTheSameWhilePdfBoxForgetsItsNames() {
+        var forgotten = 0
+        assertSoundFilesOpen(checkpoint = { PdfBoxCaches.clear().also { forgotten++ } })
+        assertThat(forgotten).isAtLeast(Corpus.facts.size)
+    }
+
+    /** Chaque fichier sain du corpus, ouvert sous [checkpoint], a les faits que son producteur a relus. */
+    private fun assertSoundFilesOpen(checkpoint: () -> Unit) {
         val sound = Corpus.facts.filterValues { !it.damaged && (it.encryption == null || it.encryption.filter == STANDARD) }
         assertCovers(sound.values)
 
         for ((name, expected) in sound) {
             val password = expected.encryption?.user?.takeIf { it.isNotEmpty() }?.let(::Password)
-            opened(name, password).use { document ->
+            opened(name, password, checkpoint).use { document ->
                 val facts = document.facts
                 val signatures = facts.signatures
                 assertWithMessage("$name : pages").that(facts.pages).isEqualTo(expected.pages)
@@ -422,13 +436,14 @@ class DocumentOpenerTest {
         name: String,
         password: Password?,
         memory: PdfMemory = PdfMemory(scratch, UNBOUNDED, TestLimits.NO_WORKING_CEILING),
+        checkpoint: () -> Unit = {},
     ): Pair<Opening, FileChannel> {
         val channel = channel(name)
-        return DocumentOpener.open(channel, password, memory) {} to channel
+        return DocumentOpener.open(channel, password, memory, checkpoint) to channel
     }
 
-    private fun opened(name: String, password: Password?): OpenedDocument {
-        val opening = open(name, password).first
+    private fun opened(name: String, password: Password?, checkpoint: () -> Unit = {}): OpenedDocument {
+        val opening = open(name, password, checkpoint = checkpoint).first
         assertWithMessage(name).that(opening).isInstanceOf(Opening.Opened::class.java)
         return (opening as Opening.Opened).document
     }

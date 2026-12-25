@@ -14,6 +14,7 @@ import com.pdftech.pdf_tech.engine.document.DocumentOpener
 import com.pdftech.pdf_tech.engine.document.InputReadException
 import com.pdftech.pdf_tech.engine.document.OpenedDocument
 import com.pdftech.pdf_tech.engine.document.Opening
+import com.pdftech.pdf_tech.engine.document.PdfBoxCaches
 import com.pdftech.pdf_tech.engine.document.PdfMemory
 import com.pdftech.pdf_tech.engine.document.TooLargeException
 import com.pdftech.pdf_tech.engine.job.JobCancelledException
@@ -89,8 +90,8 @@ internal class SessionAnalysis(
             document = null
             slot.during(NOTHING_TO_CANCEL) { held.close() }
         }
-        // Ce que son document a laissé à PdfBox s'oublie entre deux tâches d'outil, si la place reste libre (point 11).
-        if (EngineRuntime.analysedPlace.give(this)) EngineRuntime.toolThread.execute(EngineRuntime::forgetDocuments)
+        // Ce que son document a laissé à PdfBox s'oublie entre deux tâches d'outil (C.3.2).
+        if (EngineRuntime.analysedPlace.give(this)) EngineRuntime.toolThread.execute(PdfBoxCaches::clear)
     }
 
     /**

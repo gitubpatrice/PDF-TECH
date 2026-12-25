@@ -1,5 +1,6 @@
 package com.pdftech.pdf_tech.engine.service
 
+import com.pdftech.pdf_tech.engine.document.PdfBoxCaches
 import com.pdftech.pdf_tech.engine.document.meansOutOfMemory
 import com.pdftech.pdf_tech.engine.job.JobCancelledException
 import java.util.concurrent.CountDownLatch
@@ -55,7 +56,7 @@ internal class PriorityTask<T>(private val work: () -> T) {
             result = runCatching { if (EngineRuntime.isExhausted) throw ExhaustedEngineException() else work() }
                 .onFailure { if (it.meansOutOfMemory()) EngineRuntime.exhaust() }
         } finally {
-            EngineRuntime.forgetDocuments()
+            PdfBoxCaches.clear()
             state.set(State.ENDED)
             ended.countDown()
         }

@@ -84,8 +84,8 @@ Suites :
     processus, attendue derrière une session qui se ferme, refusée sur-le-champ derrière une qui reste, rendue par son
     seul tenant (`AnalysedPlaceTest`) ; le chien de garde d'une session fermée, par une analyse que la sonde bloque : un
     rendu servi pendant l'analyse, la session libérée si l'analyse lit son point d'annulation, `:probe` arrêté sinon ;
-    le tas épuisé pendant l'analyse, dit au client qui arrête `:probe` ; les noms de PdfBox gardés sous une session
-    analysée, oubliés à sa libération ; l'original changé sous la session, vu avant un rendu qui le lirait et autour de
+    le tas épuisé pendant l'analyse, dit au client qui arrête `:probe` ; les noms de PdfBox oubliés à chaque tâche,
+    même sous une session analysée, et à sa libération ; l'original changé sous la session, vu avant un rendu qui le lirait et autour de
     l'analyse, dit à l'appli qui ferme la sienne (`FileStampTest`) ; le tas épuisé par un rendu, dit au client qui
     arrête `:probe` sans accuser de session, et l'image qui ne passe pas la frontière (`RenderReplyTest`).
 
@@ -616,8 +616,8 @@ FRONTIER = [Sabotage(*entry) for entry in [
      "WorkspaceTest"),
     # Rien d'un document ne reste à la tâche suivante (D-060, F4).
     ("noms de PdfBox gardés d'une tâche à l'autre", "service/ToolLane.kt",
-     "            EngineRuntime.forgetDocuments()",
-     "            EngineRuntime.hashCode()",
+     "            PdfBoxCaches.clear()",
+     "            PdfBoxCaches.hashCode()",
      "theNamesReadByAJobDoNotOutliveIt"),
 ]]
 
@@ -3207,7 +3207,7 @@ SESSIONS = [Sabotage(*entry) for entry in [
      "",
      "SessionAnalysisTest#oneSessionAtATimeIsAnalysedInAProcess"),
     ("place analysée jamais rendue", "service/SessionAnalysis.kt",
-     "        if (EngineRuntime.analysedPlace.give(this)) EngineRuntime.toolThread.execute(EngineRuntime::forgetDocuments)"
+     "        if (EngineRuntime.analysedPlace.give(this)) EngineRuntime.toolThread.execute(PdfBoxCaches::clear)"
      + NL,
      "",
      "SessionAnalysisTest#oneSessionAtATimeIsAnalysedInAProcess"),
@@ -3245,19 +3245,17 @@ SESSIONS = [Sabotage(*entry) for entry in [
      "    private val releaseMillis = graceMillis + renderMillis",
      "    private val releaseMillis = graceMillis",
      "aSessionClosedDuringASlowRenderWaitsForItThenGivesItsPlace"),
-    # B.4, point 11 : les noms de PdfBox, gardés sous une session analysée, oubliés à sa libération.
-    ("noms de PdfBox vidés sous une session analysée", "service/ToolLane.kt",
-     "            EngineRuntime.forgetDocuments()",
+    # C.3.2 : les noms de PdfBox, oubliés à chaque tâche, même sous une session analysée, et à la libération de celle-ci.
+    ("noms de PdfBox gardés sous une session analysée", "service/ToolLane.kt",
      "            PdfBoxCaches.clear()",
-     "SessionAnalysisTest#theNamesLeftToPdfBoxOutliveTheJobsUntilTheAnalysedSessionEnds"),
+     "            val free = object : AnalysedPlace.Holder { override val leaving = false }" + NL +
+     "            val place = EngineRuntime.analysedPlace" + NL +
+     "            if (place.take(free, 0) { true } && place.give(free)) PdfBoxCaches.clear()",
+     "SessionAnalysisTest#theNamesAJobLeavesToPdfBoxAreForgottenUnderAnAnalysedSession"),
     ("place analysée rendue sans oublier ses noms", "service/SessionAnalysis.kt",
-     "if (EngineRuntime.analysedPlace.give(this)) EngineRuntime.toolThread.execute(EngineRuntime::forgetDocuments)",
+     "if (EngineRuntime.analysedPlace.give(this)) EngineRuntime.toolThread.execute(PdfBoxCaches::clear)",
      "EngineRuntime.analysedPlace.give(this)",
-     "SessionAnalysisTest#theNamesLeftToPdfBoxOutliveTheJobsUntilTheAnalysedSessionEnds"),
-    ("vidage qui ne regarde pas la place", "service/AnalysedPlace.kt",
-     "lock.withLock { if (holder == null) action() }",
-     "lock.withLock { action() }",
-     "AnalysedPlaceTest#an action for a free place is done only while nobody holds it"),
+     "SessionAnalysisTest#theNamesAnAnalysisLeavesToPdfBoxAreForgottenWhenItsSessionEnds"),
     # B.4, point 10 : le tas épuisé pendant l'analyse, dit au client, qui arrête `:pdf`.
     ("manque de mémoire de l'analyse tu au client", "client/SessionListener.kt",
      "        lost.complete(SessionLoss.OutOfMemory)" + NL + "        link.stop(StopCause.Exhausted)" + NL,
@@ -3516,8 +3514,8 @@ SESSIONS = [Sabotage(*entry) for entry in [
      "",
      "SessionEncryptionTest#aCancellationJustBeforeTheProbeIsQueuedEndsItUnrun"),
     ("noms de la sonde gardés", "service/PriorityTask.kt",
-     "            EngineRuntime.forgetDocuments()",
-     "            EngineRuntime.hashCode()",
+     "            PdfBoxCaches.clear()",
+     "            PdfBoxCaches.hashCode()",
      "SessionEncryptionTest#theNamesReadByAProbeDoNotOutliveIt"),
     ("sonde lancée dans un processus épuisé", "service/PriorityTask.kt",
      "if (EngineRuntime.isExhausted) throw ExhaustedEngineException() else work()",
