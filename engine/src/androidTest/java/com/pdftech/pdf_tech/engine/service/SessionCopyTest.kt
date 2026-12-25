@@ -135,6 +135,22 @@ internal class SessionCopyTest : SessionHarness() {
     }
 
     /**
+     * Une session montrée par la copie ne vérifie pas l'original à ses rendus (« Précisions de C », C.1, point 4) : la
+     * copie ne change pas avec lui, et ses pages se rendent encore.
+     */
+    @Test
+    fun aSessionShownByTheCopyRendersOnWhenItsOriginalChanges() {
+        val original = changeable(Corpus.file(P_REWRITTEN))
+        val session = opening(original, password = null, rulesInThisProcess(TestOpener()))
+        awaited(session.listener.opened)
+
+        redate(original)
+
+        assertRendersAs(session, Corpus.twinOf(P_REWRITTEN), P_REWRITTEN)
+        released(session)
+    }
+
+    /**
      * Une copie qui ne se fait pas laisse place à l'original, là où il y en a un : un chiffré trop grand pour la copie
      * (plafonds resserrés) ou que PdfBox refuse, sous Android 8 ; un fichier dont PdfRenderer cacherait une révision,
      * qui le dit alors (Android 11 à 15). Ailleurs, l'original directement.

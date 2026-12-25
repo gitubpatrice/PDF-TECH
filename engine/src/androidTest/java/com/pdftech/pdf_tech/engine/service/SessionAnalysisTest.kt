@@ -22,11 +22,13 @@ import com.pdftech.pdf_tech.engine.contract.Outcome
 import com.pdftech.pdf_tech.engine.contract.PageSize
 import com.pdftech.pdf_tech.engine.contract.Password
 import com.pdftech.pdf_tech.engine.contract.RenderOnlyReason
+import com.pdftech.pdf_tech.engine.contract.Rendering
 import com.pdftech.pdf_tech.engine.contract.Session
 import com.pdftech.pdf_tech.engine.contract.SessionLoss
 import com.pdftech.pdf_tech.engine.contract.SessionState
 import com.pdftech.pdf_tech.engine.document.Corpus
 import com.pdftech.pdf_tech.engine.document.DiskFullException
+import com.pdftech.pdf_tech.engine.document.DocumentOpener
 import com.pdftech.pdf_tech.engine.document.HandWrittenPdf
 import com.pdftech.pdf_tech.engine.document.InputReadException
 import com.pdftech.pdf_tech.engine.raster.PdfRendererOpener
@@ -141,6 +143,28 @@ internal class SessionAnalysisTest : SessionHarness() {
         assertThat(session.state.value).isEqualTo(SessionState.RenderOnly(RenderOnlyReason.PLACE_TAKEN))
     }
 
+    /**
+     * La perte dite par `:pdf` ferme la session de l'appli, même dite avant qu'elle existe, et en est la fin (C.1,
+     * point 4) : à sa libération, comme à la mort de `:probe` ; la première dite compte.
+     */
+    @Test
+    fun aLossThatTheEngineTellsIsTheEndOfItsSession() = withLink { link ->
+        checkNotNull(runBlocking { withTimeout(TIMEOUT_MILLIS) { link.ready() } })
+        val releasedListener = SessionListener(link).apply { originalChanged() }
+        val released = clientSession(link, releasedListener) {}
+        val stoppedListener = SessionListener(link)
+        val stopped = clientSession(link, stoppedListener) {}
+        assertThat(released.state.value).isEqualTo(SessionState.Closing)
+        assertThat(stopped.state.value).isEqualTo(SessionState.Analysing)
+
+        releasedListener.released()
+        stoppedListener.originalChanged()
+        stoppedListener.exhausted()
+
+        assertThat(ended(released)).isEqualTo(SessionState.Ended(SessionLoss.OriginalChanged))
+        assertThat(ended(stopped)).isEqualTo(SessionState.Ended(SessionLoss.OriginalChanged))
+    }
+
     /** L'issue ne recouvre ni la fermeture, ni la fin, ni une première issue (point 9). */
     @Test
     fun anOutcomeCoversNeitherClosingNorTheEndNorAnotherOutcome() = withLink { link ->
@@ -223,6 +247,68 @@ internal class SessionAnalysisTest : SessionHarness() {
             remote.close()
             awaited(recorder.released)
         }
+    }
+
+    /**
+     * L'original changé avant l'analyse (C.1, point 4), ici pendant que PdfRenderer l'ouvrait : PdfBox ne le lit pas, et
+     * la session, perdue, se libère d'elle-même, sans issue.
+     */
+    @Test
+    fun anOriginalChangedBeforeItsAnalysisIsNotReadByPdfBox() {
+        val original = changeable()
+        val read = AtomicInteger()
+        val rules = rulesInThisProcess(
+            raster = TestOpener(beforeOriginal = { redate(original) }),
+            pdfBox = PdfBoxOpener { channel, password, memory, checkpoint ->
+                read.incrementAndGet()
+                DocumentOpener.open(channel, password, memory, checkpoint)
+            },
+        )
+
+        assertThat(callsOfALostSession(original, rules)).containsExactly(OPENED, ORIGINAL_CHANGED, RELEASED).inOrder()
+        assertThat(read.get()).isEqualTo(0)
+    }
+
+    /**
+     * L'original changé pendant que PdfBox le lisait (C.1, point 4) : l'issue ne vaut rien, une analyse comme une lecture
+     * en échec. La session est perdue, sans issue, et se libère d'elle-même.
+     */
+    @Test
+    fun anOriginalChangedDuringItsAnalysisHasNoOutcome() {
+        val outcomes = mapOf<String, PdfBoxOpener>(
+            "analysée" to PdfBoxOpener(DocumentOpener::open),
+            "illisible" to PdfBoxOpener { channel, _, _, _ ->
+                channel.close()
+                throw InputReadException(IOException("fichier raccourci"))
+            },
+        )
+        for ((outcome, opener) in outcomes) {
+            val original = changeable()
+            val changing = PdfBoxOpener { channel, password, memory, checkpoint ->
+                redate(original)
+                opener.open(channel, password, memory, checkpoint)
+            }
+
+            val calls = callsOfALostSession(original, rulesInThisProcess(pdfBox = changing))
+
+            assertWithMessage(outcome).that(calls).containsExactly(OPENED, ORIGINAL_CHANGED, RELEASED).inOrder()
+        }
+    }
+
+    /**
+     * L'original changé pendant une analyse qui dort sans lire son point d'annulation (C.1, point 4) : `:pdf` ne peut pas
+     * libérer la session qu'il perd, et l'appli ne l'a pas fermée. La perte la ferme chez l'appli aussi : le chien de
+     * garde arrête `:probe`, et la perte reste la raison de la fin.
+     */
+    @Test
+    fun anOriginalChangedUnderADeafAnalysisStillEndsItsSession() {
+        val original = changeable()
+        val session = openWhileAnalysing(ProbeAnalysis.DEAF, original)
+
+        redate(original)
+        assertThat(render(session, 0, FRAME)).isEqualTo(Rendering.Ended)
+
+        assertThat(ended(session)).isEqualTo(SessionState.Ended(SessionLoss.OriginalChanged))
     }
 
     /** Un document plus grand que le plafond de l'analyse : la passe d'avant PdfBox le dit `TOO_LARGE` (point 4). */
@@ -422,10 +508,10 @@ internal class SessionAnalysisTest : SessionHarness() {
         assertThat(seenIn(afterTheSession)).containsExactly("oublié")
     }
 
-    /** Une session analysée par `:probe` avec [password], une fois son analyse entrée dans sa boucle ([ProbeAnalysis]). */
-    private fun openWhileAnalysing(password: Password): Session {
+    /** Une session de [file] analysée par `:probe` avec [password], son analyse entrée dans sa boucle ([ProbeAnalysis]). */
+    private fun openWhileAnalysing(password: Password, file: File = document): Session {
         val workspace = newWorkspace()
-        val session = open(workspace = workspace, analysis = true, password = password)
+        val session = open(file, workspace, analysis = true, password = password)
         val blocked = { directoryOf(workspace).walk().any { it.name == ProbeAnalysis.BLOCKED } }
         assertThat(waitUntil(TIMEOUT_MILLIS, blocked)).isTrue()
         return session
@@ -466,6 +552,14 @@ internal class SessionAnalysisTest : SessionHarness() {
         remote.close()
         awaited(recorder.released)
         return served
+    }
+
+    /** Les appels d'une session de [file] analysée dans ce processus selon [rules], qui se libère sans être fermée. */
+    private fun callsOfALostSession(file: File, rules: SessionRules): List<String> {
+        val recorder = Recorder()
+        servedInThisProcess(recorder, rawRequest(analysis = true), opener(file), rules)
+        awaited(recorder.released)
+        return recorder.calls
     }
 
     /**
@@ -560,6 +654,10 @@ internal class SessionAnalysisTest : SessionHarness() {
             calls += EXHAUSTED
         }
 
+        override fun originalChanged() {
+            calls += ORIGINAL_CHANGED
+        }
+
         override fun released() {
             calls += RELEASED
             released.complete(Unit)
@@ -573,6 +671,7 @@ internal class SessionAnalysisTest : SessionHarness() {
         const val NOT_ASKED = "$RENDER_ONLY NOT_ASKED"
         const val PLACE_TAKEN = "$RENDER_ONLY PLACE_TAKEN"
         const val EXHAUSTED = "exhausted"
+        const val ORIGINAL_CHANGED = "originalChanged"
         const val RELEASED = "released"
 
         /** L'attente de la place analysée d'une session servie ici : bien plus longue que ce qui doit venir tout de suite. */

@@ -6,8 +6,10 @@ import com.pdftech.pdf_tech.engine.contract.Failure
 import com.pdftech.pdf_tech.engine.contract.Outcome
 import com.pdftech.pdf_tech.engine.contract.PageSize
 import com.pdftech.pdf_tech.engine.contract.Refusal
+import com.pdftech.pdf_tech.engine.contract.SessionLoss
 import com.pdftech.pdf_tech.engine.contract.SessionState
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
@@ -29,6 +31,18 @@ internal class SessionListener(private val link: EngineConnection) : ISessionLis
      */
     val state = MutableStateFlow<SessionState>(SessionState.Analysing)
     val released = CompletableDeferred<Unit>()
+
+    /**
+     * La perte que `:pdf` a dite de cette session, la première : son tas épuisé par l'analyse ([exhausted]), l'original
+     * changé ([originalChanged]). Rangée ici avant ce qui finit la session, sa libération ou la mort de `:pdf`, dont elle
+     * est la raison (C.1, points 3 et 4) : la `ClientSession`, qui n'existe peut-être pas encore, la lit d'abord ([loss]).
+     */
+    val lost = CompletableDeferred<SessionLoss>()
+
+    /** [lost], si `:pdf` l'a dite ; nulle sinon. */
+    // ExperimentalCoroutinesApi : `getCompleted`, lu une fois la perte rangée.
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val loss: SessionLoss? get() = if (lost.isCompleted) lost.getCompleted() else null
 
     override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean =
         callerIsThisApp() && super.onTransact(code, data, reply, flags)
@@ -56,18 +70,15 @@ internal class SessionListener(private val link: EngineConnection) : ISessionLis
         state.compareAndSet(SessionState.Analysing, outcome)
     }
 
-    /**
-     * Le tas de `:pdf` épuisé par l'analyse de cette session, rangé avant que le client l'arrête (C.1, point 3) : la mort
-     * qui suit en vient, et la `ClientSession`, qui n'existe peut-être pas encore, le lit d'abord.
-     */
-    @Volatile
-    var exhaustedByItsAnalysis = false
-        private set
-
     /** Le tas de `:pdf` épuisé pendant l'analyse (B.4, point 10) : le client l'arrête, et ses sessions finissent. */
     override fun exhausted() {
-        exhaustedByItsAnalysis = true
+        lost.complete(SessionLoss.OutOfMemory)
         link.stop(StopCause.Exhausted)
+    }
+
+    /** L'original a changé (C.1, point 4) : `:pdf` vit, et libère cette seule session. */
+    override fun originalChanged() {
+        lost.complete(SessionLoss.OriginalChanged)
     }
 
     override fun released() {

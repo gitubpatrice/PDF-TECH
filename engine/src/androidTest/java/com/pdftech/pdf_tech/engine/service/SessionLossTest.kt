@@ -97,6 +97,28 @@ internal class SessionLossTest : SessionHarness() {
     }
 
     /**
+     * L'original réécrit entre deux rendus (C.1, point 4) : le rendu suivant n'entre pas dans PdfRenderer, où son cadre
+     * arrêterait `:probe`, et la session finit d'elle-même, `OriginalChanged`. `:probe` vit, l'autre session rend encore,
+     * et le fichier rouvert se montre dans sa nouvelle version.
+     */
+    @Test
+    fun anOriginalRewrittenBetweenTwoRendersLosesItsSessionAlone() {
+        val original = changeable()
+        val session = open(original)
+        val other = open()
+        val probePid = checkNotNull(pidOf(PROBE))
+        assertRendersAsPdfRenderer(session, file = original)
+
+        original.writeBytes(pages.readBytes())
+        assertThat(render(session, 0, DYING)).isEqualTo(Rendering.Ended)
+
+        assertThat(ended(session)).isEqualTo(SessionState.Ended(SessionLoss.OriginalChanged))
+        assertRendersAsPdfRenderer(other)
+        assertRendersAsPdfRenderer(open(original), PAGE, file = pages)
+        assertThat(pidOf(PROBE)).isEqualTo(probePid)
+    }
+
+    /**
      * Un arrêt que le client demande pendant un rendu (ici, pour le chien de garde d'une tâche) n'est pas imputé à la
      * session, bien que la marque de sa page soit restée : l'arrêt a sa propre raison.
      */

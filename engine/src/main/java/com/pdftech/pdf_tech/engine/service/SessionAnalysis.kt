@@ -40,12 +40,16 @@ import java.nio.channels.FileChannel
  * à la place de l'issue, le client l'apprend (`exhausted`), arrête `:pdf` (point 10), et la session finit
  * `OutOfMemory` (C.1, point 3). Après un premier épuisement, par une tâche ou une autre session, rien n'est dit : le
  * client arrête déjà `:pdf`, et la session finit `EngineStopped`.
+ *
+ * L'original changé depuis l'ouverture, avant que PdfBox le lise ou avant l'issue, perd la session ([originalChanged]) à
+ * la place de l'issue (C.1, point 4) : elle serait fausse, un refus compris, et elle est définitive.
  */
 internal class SessionAnalysis(
     private val request: SessionRequest,
     private val rules: SessionRules,
     private val listener: ISessionListener,
     private val open: () -> Boolean,
+    private val originalChanged: () -> Unit,
     private val exhausted: () -> Boolean,
 ) : AnalysedPlace.Holder {
     private val limits = rules.analysisLimits
@@ -58,11 +62,11 @@ internal class SessionAnalysis(
     override val leaving: Boolean get() = !open()
 
     /** L'analyse du document de [file], que PdfRenderer a ouvert en [rasterPages] rangs, dans [workspace]. */
-    fun run(file: ParcelFileDescriptor, workspace: Workspace, rasterPages: Int) {
+    fun run(file: SessionInput.Readable, workspace: Workspace, rasterPages: Int) {
         val end = when {
             !request.analysis -> notAsked
             !EngineRuntime.analysedPlace.take(this, rules.placeWaitMillis) { leaving } -> placeTaken
-            else -> analysed(file, workspace, rasterPages)
+            else -> unlessChanged(file) { analysed(file.descriptor, workspace, rasterPages) }
         }
         if (end != AnalysisEnd.Analysed) close()
         when (end) {
@@ -71,6 +75,7 @@ internal class SessionAnalysis(
             AnalysisEnd.Cancelled -> Unit
             // Dit même à une session fermée : le client arrête un `:pdf` épuisé (point 10).
             AnalysisEnd.Exhausted -> if (exhausted()) sent { listener.exhausted() }
+            AnalysisEnd.OriginalChanged -> originalChanged()
         }
     }
 
@@ -86,6 +91,17 @@ internal class SessionAnalysis(
         }
         // Ce que son document a laissé à PdfBox s'oublie entre deux tâches d'outil, si la place reste libre (point 11).
         if (EngineRuntime.analysedPlace.give(this)) EngineRuntime.toolThread.execute(EngineRuntime::forgetDocuments)
+    }
+
+    /**
+     * L'issue [analysed] de [file], s'il est resté l'original de l'ouverture (C.1, point 4) : changé, PdfBox ne le lit
+     * pas ; changé pendant qu'il le lisait, son issue ne vaut rien. L'annulation et le tas épuisé restent les leurs : la
+     * session se ferme, ou `:pdf` s'arrête.
+     */
+    private inline fun unlessChanged(file: SessionInput.Readable, analysed: () -> AnalysisEnd): AnalysisEnd {
+        val end = if (file.hasChanged) AnalysisEnd.OriginalChanged else analysed()
+        val judged = end == AnalysisEnd.Analysed || end is AnalysisEnd.RenderOnly
+        return if (judged && file.hasChanged) AnalysisEnd.OriginalChanged else end
     }
 
     /** L'issue de l'analyse ; ce qui la fait finir avant son terme, traduit par [analysisEndOf] (R-22). */
@@ -170,6 +186,9 @@ internal sealed interface AnalysisEnd {
 
     /** Le tas épuisé : le processus s'arrête (§3, point 10). */
     data object Exhausted : AnalysisEnd
+
+    /** L'original changé depuis l'ouverture : la session est perdue (C.1, point 4). */
+    data object OriginalChanged : AnalysisEnd
 }
 
 /**

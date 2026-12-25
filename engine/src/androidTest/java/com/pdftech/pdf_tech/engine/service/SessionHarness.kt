@@ -177,6 +177,14 @@ internal abstract class SessionHarness(
             }
         }
 
+    /** Une copie de [from] que le test peut changer sous une session : les fichiers du corpus servent à tous. */
+    protected fun changeable(from: File = document): File =
+        from.copyTo(File(directoryOf(newWorkspace()), "original.pdf"))
+
+    /** Recule la date de [file], ses octets laissés : ce qui change le moins un fichier, et suffit à le dire changé. */
+    protected fun redate(file: File) =
+        check(file.setLastModified(file.lastModified() - REDATED_MILLIS)) { "date de ${file.name} inchangée" }
+
     protected fun rendererOf(file: File) = PdfRenderer(ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY))
 
     private fun transformOf(plan: PageRender) = Matrix().apply {
@@ -319,6 +327,8 @@ internal abstract class SessionHarness(
 
         override fun exhausted() = Unit
 
+        override fun originalChanged() = Unit
+
         override fun released() {
             releases.incrementAndGet()
             released.complete(Unit)
@@ -339,6 +349,9 @@ internal abstract class SessionHarness(
 
             override fun close() = Unit
         }
+
+        /** Le recul d'une date ([redate]) : plusieurs secondes, l'API 26 n'en lisant pas la fraction. */
+        const val REDATED_MILLIS = 10_000L
 
         const val COLUMN = 300
         val FRAME = PageFrame(COLUMN, maxPixels = COLUMN * COLUMN * PageFit.MAX_ASPECT.toLong())

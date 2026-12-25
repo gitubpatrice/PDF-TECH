@@ -20,6 +20,9 @@ oneway interface ISessionListener {
     // Le tas de `:pdf` s'est épuisé pendant l'analyse (B.4, point 10), à la place de son issue, que la session soit
     // encore ouverte ou non : le client arrête `:pdf`.
     void exhausted();
+    // L'original que lit la session a changé depuis son ouverture (« Précisions de C », C.1, point 4) : `:pdf` la perd,
+    // et la libère. Une fois au plus, avant `released`.
+    void originalChanged();
     // La session fermée, `:pdf` a rendu ce qu'elle tenait : son espace de travail est à l'appli. Le dernier appel.
     void released();
 }

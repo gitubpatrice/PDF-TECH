@@ -104,7 +104,7 @@ internal class RenderSource(
         val answer = answered(file, shown.password, workspace)
         val rescue = shown.rescue
         return when (val opening = answer.opening) {
-            is RasterOpening.Opened -> answer.ready(opening, file, workspace, shown.hidesRevisions)
+            is RasterOpening.Opened -> answer.ready(opening, showsOriginal = true, workspace, shown.hidesRevisions)
             RasterOpening.Encrypted, RasterOpening.Unreadable ->
                 if (rescue != null && !answer.spoiled) {
                     rewritten(file, workspace, rescue, otherwise = null)
@@ -138,7 +138,7 @@ internal class RenderSource(
         val answer = reader.use { answered(it, password = null, workspace) }
         return when (val opening = answer.opening) {
             // La copie montre la dernière révision de chaque page, sous la forme standard (B.5, point 5).
-            is RasterOpening.Opened -> answer.ready(opening, file, workspace, hidesRevisions = false)
+            is RasterOpening.Opened -> answer.ready(opening, showsOriginal = false, workspace, hidesRevisions = false)
             RasterOpening.Encrypted, RasterOpening.Unreadable ->
                 if (otherwise != null && !answer.spoiled) {
                     original(file, workspace, otherwise)
@@ -177,9 +177,9 @@ internal class RenderSource(
 
     /** Ce que PdfRenderer a répondu ([opening]), sous [mark] ; [spoiled] : il est perdu, lu sous le verrou après lui (B6). */
     private class Answer(val opening: RasterOpening, val mark: RenderMark, val spoiled: Boolean) {
-        /** La session prête sur le document [opened], qui montre [file], analysé dans [workspace]. */
-        fun ready(opened: RasterOpening.Opened, file: ParcelFileDescriptor, workspace: Workspace, hidesRevisions: Boolean) =
-            ServedOpening.Ready(opened.document, opened.firstPage, mark, file, workspace, hidesRevisions)
+        /** La session prête sur le document [opened], l'original ([showsOriginal]) ou la copie, analysé dans [workspace]. */
+        fun ready(opened: RasterOpening.Opened, showsOriginal: Boolean, workspace: Workspace, hidesRevisions: Boolean) =
+            ServedOpening.Ready(opened.document, opened.firstPage, mark, showsOriginal, workspace, hidesRevisions)
 
         /**
          * Le refus de l'original [shown] : sous Android 8, il perd PdfRenderer pour le processus ([spoiled], B6). Un

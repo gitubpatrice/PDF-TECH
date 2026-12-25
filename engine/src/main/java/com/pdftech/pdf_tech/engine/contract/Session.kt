@@ -58,7 +58,10 @@ public sealed interface SessionState {
     /** Ouverte pour le rendu seul : les pages se rendent, et c'est tout, pour [reason] (B1, D-062 B.4). */
     public data class RenderOnly(val reason: RenderOnlyReason) : SessionState
 
-    /** Fermée par l'appli ; `:pdf` n'a pas fini de rendre ce qu'elle tenait (B8). */
+    /**
+     * Fermée, par l'appli ou par une perte qui laisse `:pdf` en vie ([SessionLoss.OriginalChanged]) ; il n'a pas fini de
+     * rendre ce qu'elle tenait (B8).
+     */
     public data object Closing : SessionState
 
     /**
@@ -121,6 +124,13 @@ public sealed interface SessionLoss {
      * sans analyse, il se rend encore ; la visionneuse en décide.
      */
     public data object OutOfMemory : SessionLoss
+
+    /**
+     * Le fichier a été modifié pendant que la session le lisait (C.1, point 4) : ce qu'elle a montré ou analysé n'est
+     * plus lui. Rouvrir lit la nouvelle version, et ne coûte rien au budget. Une détection au mieux, par sa taille et sa
+     * date ; un fichier remplacé par un autre, et non réécrit, ne la déclenche pas : la session montre l'ancien.
+     */
+    public data object OriginalChanged : SessionLoss
 }
 
 /** L'issue d'un rendu de page. */

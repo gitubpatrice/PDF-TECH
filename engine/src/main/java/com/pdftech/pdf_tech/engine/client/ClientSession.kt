@@ -22,9 +22,10 @@ import java.util.concurrent.atomic.AtomicBoolean
  *
  * Son état est celui que tient l'écouteur ([SessionListener.state]) : l'issue de l'analyse y est déjà si elle est
  * arrivée avant elle (B.4, point 9). Sa fin vient de `:pdf` : l'accusé de sa libération qui suit [close]
- * ([SessionListener.released]), attendu à temps (B.4, point 6), ou sa mort ([link]) ; la première compte.
- * Une mort que personne n'a demandée, ou une échéance passée, pendant que PdfRenderer rendait l'une de ses pages, lui
- * est imputée ([mark]).
+ * ([SessionListener.released]), attendu à temps (B.4, point 6), ou sa mort ([link]) ; la première compte. Une perte que
+ * `:pdf` a dite ([SessionListener.lost]) la ferme, et en reste la raison, de quelque façon qu'elle finisse. Sinon, une
+ * mort que personne n'a demandée, ou une échéance passée, pendant que PdfRenderer rendait l'une de ses pages, lui est
+ * imputée ([mark]).
  */
 internal class ClientSession(
     opened: SessionOpening.Opened,
@@ -51,11 +52,14 @@ internal class ClientSession(
     override val state: StateFlow<SessionState> = current.asStateFlow()
 
     init {
-        listener.released.invokeOnCompletion { end { null } }
+        listener.released.invokeOnCompletion { end { listener.loss } }
         val watch = link.whenStopped { cause -> end { lossAt(cause) } }
         engineWatch = watch
         // `:pdf` arrêté pendant que la surveillance se posait : [end] n'a peut-être pas pu la retirer.
         if (ending.get()) watch.dispose()
+        // Perdue sans que `:pdf` s'arrête, sa libération s'attend comme celle d'une session fermée : une analyse sourde la
+        // garderait sinon sans fin (C.1, point 4).
+        listener.lost.invokeOnCompletion { close() }
     }
 
     override suspend fun render(page: Int, frame: PageFrame): Rendering {
@@ -91,16 +95,14 @@ internal class ClientSession(
     }
 
     /**
-     * Ce que la mort de `:pdf`, arrêté pour [cause], fait perdre à la session : le tas que son analyse a épuisé, d'abord
-     * (C.1, point 3) ; sinon sa page, si elle lui est imputée (B.3).
+     * Ce que la mort de `:pdf`, arrêté pour [cause], fait perdre à la session : la perte qu'il a dite, d'abord (C.1,
+     * points 3 et 4) ; sinon sa page, si elle lui est imputée (B.3).
      */
-    private fun lossAt(cause: StopCause?): SessionLoss = when {
-        listener.exhaustedByItsAnalysis -> SessionLoss.OutOfMemory
-        else -> mark.blamedFor(cause)?.let(SessionLoss::PageStopped) ?: SessionLoss.EngineStopped
-    }
+    private fun lossAt(cause: StopCause?): SessionLoss =
+        listener.loss ?: mark.blamedFor(cause)?.let(SessionLoss::PageStopped) ?: SessionLoss.EngineStopped
 
     /**
-     * La session a fini, par sa libération (une perte nulle) ou par une perte : elle cesse d'être un usager de `:pdf`,
+     * La session a fini, par sa libération ou par la mort de `:pdf` : elle cesse d'être un usager de `:pdf`,
      * PUIS son état le dit. Qui voit la fin trouve donc `:pdf` délié si elle en était le dernier usager : sous Android 8
      * à 10, un lien neuf lié avant cette déliaison attendrait en vain ([EngineProcess] ; vu en CI). [loss] ne se lit
      * qu'une fois : une perte peut lire sa marque.

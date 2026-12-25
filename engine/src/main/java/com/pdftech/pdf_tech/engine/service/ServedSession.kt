@@ -83,9 +83,14 @@ internal class ServedSession(
     private val thread: ExecutorService = Executors.newSingleThreadExecutor { Thread(it, "pdf-session") }
     private val binder = SessionBinder(this)
     private val source = RenderSource(request, support.rules, cancelled::get)
-    private val analysis = SessionAnalysis(request, support.rules, listener, { state.get() == State.OPEN }) {
-        EngineRuntime.exhaust().also { first -> if (first) stopAfterGrace { true } }
-    }
+    private val analysis = SessionAnalysis(
+        request,
+        support.rules,
+        listener,
+        open = { state.get() == State.OPEN },
+        originalChanged = { close(originalChanged = true) },
+        exhausted = { EngineRuntime.exhaust().also { first -> if (first) stopAfterGrace { true } } },
+    )
     private val clientDeath = IBinder.DeathRecipient {
         cancel()
         close()
@@ -96,7 +101,10 @@ internal class ServedSession(
     private var place = false
     private var input: ParcelFileDescriptor? = null
 
-    // Lus aussi par les rendus, sous le verrou de rendu ; posés par l'ouverture, avant que la session soit ouverte.
+    // Lus aussi par les rendus, sous le verrou de rendu ; posés par l'ouverture, avant que la session soit ouverte. Ce
+    // que lit la session ([file]), et si PdfRenderer en a ouvert l'original, plutôt qu'une copie qui ne change pas.
+    private lateinit var file: SessionInput.Readable
+    private var showsOriginal = false
     private lateinit var mark: RenderMark
 
     @Volatile
@@ -136,10 +144,12 @@ internal class ServedSession(
 
     /**
      * Ferme la session (B8) : plus rien ne s'y rend, et sa libération suit sur son fil, sans que l'appelant l'attende.
-     * Sans effet hors de `OPEN` : pendant l'ouverture, c'est [cancel] qui l'arrête.
+     * Sans effet hors de `OPEN` : pendant l'ouverture, c'est [cancel] qui l'arrête. [originalChanged] : `:pdf` la perd de
+     * lui-même, l'original changé (C.1, point 4) ; le client l'apprend avant que la libération soit postée.
      */
-    fun close() {
+    fun close(originalChanged: Boolean = false) {
         if (!state.compareAndSet(State.OPEN, State.CLOSING)) return
+        if (originalChanged) sent { listener.originalChanged() }
         // Son analyse attend peut-être la place analysée : elle cesse d'attendre, et la libération suit.
         EngineRuntime.analysedPlace.wake()
         thread.execute { release { listener.released() } }
@@ -162,13 +172,19 @@ internal class ServedSession(
 
     /**
      * Sous le verrou de rendu : une session fermée pendant que son rendu l'attendait ne rend plus rien (B8), ni une
-     * session d'un processus dont PdfRenderer est perdu, qui va s'arrêter (B6). Le rendu passe sous sa marque (A3).
+     * session d'un processus dont PdfRenderer est perdu, qui va s'arrêter (B6). L'original que PdfRenderer lirait, changé
+     * depuis l'ouverture, perd la session (C.1, point 4). Le rendu passe sous sa marque (A3).
      */
     private fun renderedNow(page: Int, frame: PageFrame): RenderResult {
         val open = document?.takeIf { state.get() == State.OPEN && !support.rules.raster.isSpoiled }
-            ?: return RenderResult.Ended
-        val image = if (page in 0 until open.pages) mark.around(page) { open.render(page, frame) } else null
-        return image?.let { RenderResult.Rendered(it.image, it.page) } ?: RenderResult.PageUnrenderable
+        return when {
+            open == null -> RenderResult.Ended
+            showsOriginal && file.hasChanged -> RenderResult.Ended.also { close(originalChanged = true) }
+            page !in 0 until open.pages -> RenderResult.PageUnrenderable
+            else -> mark.around(page) { open.render(page, frame) }
+                ?.let { RenderResult.Rendered(it.image, it.page) }
+                ?: RenderResult.PageUnrenderable
+        }
     }
 
     /**
@@ -184,7 +200,7 @@ internal class ServedSession(
         if (opening is Ready && !cancelled.get() && state.compareAndSet(State.OPENING, State.OPEN)) {
             val pages = opening.document.pages
             val told = sent { listener.opened(binder, pages, opening.firstPage, opening.hidesRevisions) }
-            if (told && !cancelled.get()) analysis.run(opening.file, opening.workspace, pages) else close()
+            if (told && !cancelled.get()) analysis.run(file, opening.workspace, pages) else close()
         } else {
             val notOpened = opening as? NotOpened ?: NotOpened(JobEnd.Cancelled)
             val end = notOpened.end
@@ -217,14 +233,16 @@ internal class ServedSession(
      */
     private fun rendered(workspace: Workspace): ServedOpening {
         val given = inputs.openInput(request.input).also { input = it }
-        val file = when (val readable = SessionInput.of(given, request.input, workspace, support.rules.inputLimits, cancelled::get)) {
-            is SessionInput.Readable -> readable.descriptor.also { input = it }
+        when (val readable = SessionInput.of(given, request.input, workspace, support.rules.inputLimits, cancelled::get)) {
+            is SessionInput.Readable -> file = readable
             is SessionInput.Refused -> return NotOpened(JobEnd.Refused(readable.reasons))
         }
+        input = file.descriptor
         if (cancelled.get()) throw JobCancelledException()
-        return source.opened(file, workspace).also { opening ->
+        return source.opened(file.descriptor, workspace).also { opening ->
             if (opening is Ready) {
                 mark = opening.mark
+                showsOriginal = opening.showsOriginal
                 document = opening.document
             }
         }
@@ -232,18 +250,18 @@ internal class ServedSession(
 
     /**
      * La seule transition vers `RELEASED` (B2, B8), sur le fil de la session : sous le verrou de rendu, que le rendu en
-     * cours rend en finissant, le document se ferme ; puis celui de PdfBox, s'il a été analysé (B.4), l'entrée, la place
-     * et la surveillance du client ; son binder la lâche ; puis [say] le dit au client. Plus rien ne passe ensuite sur
-     * ce fil.
+     * cours rend en finissant, le document et l'entrée se ferment ; puis celui de PdfBox, s'il a été analysé (B.4), sur
+     * son propre descripteur ; la place et la surveillance du client ; son binder la lâche ; puis [say] le dit au client.
+     * Plus rien ne passe ensuite sur ce fil.
      */
     private fun release(say: () -> Unit) {
         EngineRuntime.renderLock.withLock {
             document?.close()
             document = null
+            input?.closeQuietly()
+            input = null
         }
         analysis.close()
-        input?.closeQuietly()
-        input = null
         if (place) EngineRuntime.sessions.give()
         place = false
         listener.asBinder().unlinkToDeath(clientDeath, 0)
@@ -257,14 +275,15 @@ internal class ServedSession(
 /** Ce qu'a donné l'ouverture d'une session : la session prête, ou la fin qui l'en a empêchée. */
 internal sealed interface ServedOpening {
     /**
-     * Ouverte par PdfRenderer : [document], rendu sous [mark] (A3), et la taille de sa première page ; [file] et
-     * [workspace], ceux qu'analyse la session (B.4) ; [hidesRevisions], ce que dit `Session.hidesRevisions` (B.5).
+     * Ouverte par PdfRenderer : [document], rendu sous [mark] (A3), et la taille de sa première page ; [showsOriginal] :
+     * il lit l'entrée de la session, et non une copie réécrite (B.5.3) ; [workspace], celui où elle s'analyse (B.4) ;
+     * [hidesRevisions], ce que dit `Session.hidesRevisions` (B.5).
      */
     class Ready(
         val document: RasterDocument,
         val firstPage: PageSize,
         val mark: RenderMark,
-        val file: ParcelFileDescriptor,
+        val showsOriginal: Boolean,
         val workspace: Workspace,
         val hidesRevisions: Boolean,
     ) : ServedOpening

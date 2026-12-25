@@ -410,6 +410,17 @@ internal class SessionTest : SessionHarness() {
         assertRendersAsPdfRenderer(session)
     }
 
+    /** La copie d'un tube n'est qu'à la session, qui ne la vérifie pas (C.1, point 4) : redatée, elle se rend. */
+    @Test
+    fun thePipeCopyIsNotWatchedForChanges() {
+        val workspace = newWorkspace()
+        val session = (openOutcome(pipeOf(document.readBytes()), workspace) as Outcome.Done).value
+
+        redate(copyIn(workspace))
+
+        assertRendersAsPdfRenderer(session)
+    }
+
     /** Un tube que son fournisseur ferme en erreur rend l'entrée indisponible (B5.1), comme pour une tâche. */
     @Test
     fun aPipeClosedWithAnErrorMakesTheInputUnavailable() {

@@ -64,8 +64,23 @@ internal inline fun <T> AdmittedRead<T>.orIfRefused(refused: (List<Refusal.TooLa
 
 /** L'entrée d'une session telle que PdfRenderer la lit (D-062, B5.1), ou ce qui la refuse. */
 internal sealed interface SessionInput {
-    /** Le fichier que PdfRenderer lira ; il est à l'appelant, qui le ferme. */
-    class Readable(val descriptor: ParcelFileDescriptor) : SessionInput
+    /**
+     * Le fichier que PdfRenderer lira ; il est à l'appelant, qui le ferme. [opened] : l'état de l'original à l'ouverture,
+     * qu'une appli peut réécrire sous la session (« Précisions de C », C.1, point 4) ; nul pour la copie d'un tube, que la
+     * session seule a écrite.
+     */
+    class Readable(val descriptor: ParcelFileDescriptor, private val opened: FileStamp?) : SessionInput {
+        /**
+         * L'original a changé depuis l'ouverture ([FileStamp]) : ce qui s'en lirait ne serait plus ce que la session a
+         * ouvert. Un état qui ne se lit plus vaut un changement : plus rien ne se vérifie.
+         */
+        val hasChanged: Boolean
+            get() = opened != null && try {
+                FileStamp.of(descriptor) != opened
+            } catch (expected: InputReadException) {
+                true
+            }
+    }
 
     /** Les plafonds des sessions refusent l'entrée. */
     class Refused(val reasons: List<Refusal>) : SessionInput
@@ -92,7 +107,11 @@ internal sealed interface SessionInput {
             limits: ToolLimits,
             cancelled: () -> Boolean,
         ): SessionInput = try {
-            if (InputCopy.isRegularFile(given)) Readable(given) else copied(given, workspace, limits, cancelled)
+            if (InputCopy.isRegularFile(given)) {
+                Readable(given, FileStamp.of(given))
+            } else {
+                copied(given, workspace, limits, cancelled)
+            }
         } catch (expected: InputReadException) {
             throw InputUnavailableException(input, InputProblem.READ_FAILED)
         }
@@ -108,7 +127,7 @@ internal sealed interface SessionInput {
                 is Copying.Copied -> {
                     copying.input.close()
                     given.closeQuietly()
-                    Readable(InputCopy.openForReading(workspace))
+                    Readable(InputCopy.openForReading(workspace), opened = null)
                 }
                 is Copying.TooLarge -> Refused(copying.reasons)
                 // La place d'un tube ne se réserve pas : ce refus n'est que d'un fichier ordinaire, qui ne passe pas ici.
