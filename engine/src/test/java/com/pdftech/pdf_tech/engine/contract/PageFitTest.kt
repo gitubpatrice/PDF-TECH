@@ -64,6 +64,15 @@ class PageFitTest {
     }
 
     @Test
+    fun `a region one pixel thin is not rendered past the engine's cap either`() {
+        val column = 50_000_000
+        for (thin in listOf(PixelRect(0, 0, 1, column), PixelRect(0, 0, column, 1))) {
+            val render = requireNotNull(PageFit.render(a4, PageFrame(column, thin, Long.MAX_VALUE)))
+            assertThat(render.width.toLong() * render.height).isAtMost(PageFit.MAX_PIXELS)
+        }
+    }
+
+    @Test
     fun `a page clamped in its box is centred in it, with a margin`() {
         val render = requireNotNull(PageFit.render(PageSize(1f, 100f), whole(160)))
 

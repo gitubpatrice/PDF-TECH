@@ -2,7 +2,6 @@ package com.pdftech.pdf_tech.engine.contract
 
 import android.os.Parcelable
 import kotlinx.parcelize.Parcelize
-import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -75,16 +74,18 @@ public object PageFit {
     /**
      * Le rendu que demande [frame] de la boîte de [page], toute la boîte sans région, en [PageFrame.maxPixels] pixels
      * au plus, jamais plus de [MAX_PIXELS] : au-delà, l'image est plus petite que la région, et se dessine étirée sur
-     * elle. Nul si la région manque la boîte.
+     * elle. Une page n'est donc jamais trop grande pour se rendre (D-062, C.2). Nul si la région manque la boîte.
      */
     public fun render(page: PageSize, frame: PageFrame): PageRender? {
         val box = PixelRect(0, 0, frame.width, boxHeight(page, frame.width))
         val wanted = (frame.region ?: box).intersect(box)
         if (wanted.isEmpty) return null
         val area = wanted.width.toLong() * wanted.height
-        val shrink = min(1.0, sqrt(min(frame.maxPixels, MAX_PIXELS).toDouble() / area))
-        val outWidth = max(1, floor(wanted.width * shrink).toInt())
-        val outHeight = max(1, floor(wanted.height * shrink).toInt())
+        val budget = min(frame.maxPixels, MAX_PIXELS)
+        val shrink = min(1.0, sqrt(budget.toDouble() / area))
+        // Un côté réduit à moins d'un pixel en garde un : l'autre fait alors tous les pixels, et se borne au plafond.
+        val outWidth = (wanted.width * shrink).toLong().coerceIn(1, budget).toInt()
+        val outHeight = (wanted.height * shrink).toLong().coerceIn(1, budget).toInt()
         return if (page.usable) placed(page, box, wanted, outWidth, outHeight) else PageRender(outWidth, outHeight, 0f, 0f, 0f)
     }
 

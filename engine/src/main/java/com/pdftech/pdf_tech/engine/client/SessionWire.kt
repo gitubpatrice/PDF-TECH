@@ -36,44 +36,81 @@ internal val RenderOnlyReason.wire: Int get() = ordinal
 internal fun renderOnlyReasonOf(wire: Int): RenderOnlyReason =
     RenderOnlyReason.entries.getOrElse(wire) { RenderOnlyReason.INTERNAL }
 
-/** L'enveloppe de la réponse d'un rendu : la souche AIDL lit son `CREATOR` (voir [JobRequest]). */
+/**
+ * La réponse d'un rendu sur le fil : le rang de son [result], puis, d'une page rendue, la taille de la page et son image.
+ * Les pixels voyagent hors du tampon de la transaction (`Bitmap.writeToParcel`, comme Read Files Tech).
+ *
+ * Une image qui ne s'écrit pas (la mémoire partagée manque), ou que l'appli ne sait pas lire, se dit
+ * [RenderResult.PageUnrenderable], et la session continue (D-062, C.2). Écrite en réponse, l'image est recyclée aussitôt,
+ * même si son écriture a échoué : `:pdf` n'en garde rien. Un tas épuisé pendant l'écriture n'est pas rattrapé : le
+ * Binder arrête un processus dont une transaction lève une `Error`.
+ */
 @Parcelize
-internal class RenderReply(val result: RenderResult) : Parcelable
+internal class RenderReply(val result: RenderResult) : Parcelable {
+    companion object : Parceler<RenderReply> {
+        private const val RENDERED = 0
 
-/** Ce que `:pdf` répond à un rendu (B7). */
-internal sealed interface RenderResult : Parcelable {
-    /**
-     * L'image de la page, et la taille de la page. Ses pixels voyagent hors du tampon de la transaction
-     * (`Bitmap.writeToParcel`, comme Read Files Tech) ; écrite en réponse, elle est recyclée aussitôt, même si son
-     * écriture a échoué : `:pdf` n'en garde rien.
-     */
-    @Parcelize
-    class Rendered(val image: Bitmap, val page: PageSize) : RenderResult {
-        companion object : Parceler<Rendered> {
-            override fun Rendered.write(parcel: Parcel, flags: Int) {
-                try {
-                    image.writeToParcel(parcel, flags)
-                    parcel.writeFloat(page.width)
-                    parcel.writeFloat(page.height)
-                } finally {
-                    if (flags and Parcelable.PARCELABLE_WRITE_RETURN_VALUE != 0) image.recycle()
-                }
+        /** Les réponses sans image, dont les rangs sur le fil suivent [RENDERED]. */
+        private val bare =
+            listOf(RenderResult.PageUnrenderable, RenderResult.Ended, RenderResult.Busy, RenderResult.Exhausted)
+
+        override fun RenderReply.write(parcel: Parcel, flags: Int) = when (result) {
+            is RenderResult.Rendered -> parcel.writeRendered(result, flags)
+            else -> parcel.writeBare(result)
+        }
+
+        override fun create(parcel: Parcel): RenderReply {
+            val wire = parcel.readInt()
+            val result = if (wire == RENDERED) parcel.readRendered() else bare.getOrNull(wire - 1)
+            return RenderReply(result ?: RenderResult.PageUnrenderable)
+        }
+
+        private fun Parcel.writeBare(result: RenderResult) = writeInt(1 + bare.indexOf(result))
+
+        // TooGenericExceptionCaught : `Bitmap` lève une `RuntimeException` nue quand ses pixels ne passent pas.
+        @Suppress("TooGenericExceptionCaught")
+        private fun Parcel.writeRendered(rendered: RenderResult.Rendered, flags: Int) {
+            val start = dataPosition()
+            try {
+                writeInt(RENDERED)
+                writeFloat(rendered.page.width)
+                writeFloat(rendered.page.height)
+                rendered.image.writeToParcel(this, flags)
+            } catch (expected: RuntimeException) {
+                // Ce qui en est déjà écrit s'enlève : la réponse ne dit que son échec.
+                setDataSize(start)
+                setDataPosition(start)
+                writeBare(RenderResult.PageUnrenderable)
+            } finally {
+                if (flags and Parcelable.PARCELABLE_WRITE_RETURN_VALUE != 0) rendered.image.recycle()
             }
+        }
 
-            override fun create(parcel: Parcel): Rendered =
-                Rendered(Bitmap.CREATOR.createFromParcel(parcel), PageSize(parcel.readFloat(), parcel.readFloat()))
+        // TooGenericExceptionCaught : `Bitmap` lève une `RuntimeException` nue quand ses pixels ne passent pas.
+        @Suppress("TooGenericExceptionCaught")
+        private fun Parcel.readRendered(): RenderResult = try {
+            val page = PageSize(readFloat(), readFloat())
+            RenderResult.Rendered(Bitmap.CREATOR.createFromParcel(this), page)
+        } catch (expected: RuntimeException) {
+            RenderResult.PageUnrenderable
         }
     }
+}
 
-    /** La session n'est plus ouverte : fermée, ou en cours de libération. */
-    @Parcelize
+/** Ce que `:pdf` répond à un rendu (B7). */
+internal sealed interface RenderResult {
+    /** L'image de la page, et la taille de la page. */
+    class Rendered(val image: Bitmap, val page: PageSize) : RenderResult
+
+    /** La session ne rend plus rien : fermée, en cours de libération, ou servie par un processus qui va s'arrêter. */
     data object Ended : RenderResult
 
     /** Un rendu de la session est déjà en vol (B7) : le client les fait l'un après l'autre. */
-    @Parcelize
     data object Busy : RenderResult
 
-    /** PdfRenderer n'a pas su rendre la page ; la session continue (B6). */
-    @Parcelize
+    /** PdfRenderer n'a pas su rendre la page, ou son image n'a pas passé la frontière ; la session continue (B6, C.2). */
     data object PageUnrenderable : RenderResult
+
+    /** Le rendu a épuisé le tas de `:pdf`, le premier : le client arrête le processus (C.2). */
+    data object Exhausted : RenderResult
 }

@@ -7,7 +7,9 @@ import android.os.Process
 import android.os.SystemClock
 import com.google.common.truth.Truth.assertThat
 import com.pdftech.pdf_tech.engine.client.EngineProcess
+import com.pdftech.pdf_tech.engine.client.InputSource
 import com.pdftech.pdf_tech.engine.client.RenderMark
+import com.pdftech.pdf_tech.engine.client.RenderResult
 import com.pdftech.pdf_tech.engine.client.SessionCalls
 import com.pdftech.pdf_tech.engine.client.StopCause
 import com.pdftech.pdf_tech.engine.contract.Failure
@@ -116,6 +118,51 @@ internal class SessionLossTest : SessionHarness() {
         assertRendersAsPdfRenderer(other)
         assertRendersAsPdfRenderer(open(original), PAGE, file = pages)
         assertThat(pidOf(PROBE)).isEqualTo(probePid)
+    }
+
+    /**
+     * Un rendu qui épuise le tas (C.2), sous ses deux formes : il rend `Ended`, et le client arrête `:probe`, que la sonde
+     * patiente ne quitterait jamais d'elle-même. Ni sa page ni sa session n'en sont accusées : toutes finissent
+     * `EngineStopped`, et une suivante rend dans un `:probe` neuf.
+     */
+    @Test
+    fun aRenderThatExhaustsTheHeapGetsTheEngineStoppedAndBlamesNoSession() {
+        val patient = sessionsOf(probeProcess(PatientProbeService::class.java))
+        for (exhausting in listOf(EXHAUSTING, EXHAUSTING_DISGUISED)) {
+            val other = open(client = patient)
+            val session = open(pages, client = patient)
+            val probePid = checkNotNull(pidOf(PROBE))
+
+            assertThat(render(session, PAGE, exhausting)).isEqualTo(Rendering.Ended)
+
+            for (lost in listOf(session, other)) {
+                assertThat(ended(lost)).isEqualTo(SessionState.Ended(SessionLoss.EngineStopped))
+            }
+            val next = open()
+            assertRendersAsPdfRenderer(next)
+            assertThat(pidOf(PROBE)).isNotEqualTo(probePid)
+            next.close()
+            ended(next)
+        }
+    }
+
+    /**
+     * Un processus que son rendu a épuisé ne rend plus rien (C.2), le temps qu'on l'arrête : le rendu coupable dit
+     * l'épuisement, une fois ; celui d'une autre session, que son cadre ferait mourir `:probe`, n'entre pas dans
+     * PdfRenderer. Par le binder seul, sur une sonde patiente : rien ne l'arrête.
+     */
+    @Test
+    fun anExhaustedEngineRendersNothingMore() = onAPatientProbe { engine, _ ->
+        InputSource(listOf(InputRef(0)), readsDocument).use { source ->
+            val (guilty, other) = listOf(RAW_SESSION_ID, RAW_SESSION_ID + 1).map { id ->
+                HeldListener().also { engine.openSession(rawRequest(id), source, it) }
+            }.map { awaited(it.opened) }
+
+            assertThat(guilty.render(0, EXHAUSTING).result).isEqualTo(RenderResult.Exhausted)
+
+            assertThat(other.render(0, DYING).result).isEqualTo(RenderResult.Ended)
+            assertThat(guilty.render(0, DYING).result).isEqualTo(RenderResult.Ended)
+        }
     }
 
     /**
@@ -379,6 +426,11 @@ internal class SessionLossTest : SessionHarness() {
 
         /** Le cadre que [ProbeRaster] rend en levant. */
         val FAILING = PageFrame(ProbeRaster.FAILING_WIDTH, maxPixels = ProbeRaster.FAILING_WIDTH * 1_000L)
+
+        /** Les cadres que [ProbeRaster] rend en épuisant le tas, sous ses deux formes. */
+        val EXHAUSTING = PageFrame(ProbeRaster.EXHAUSTING_WIDTH, maxPixels = ProbeRaster.EXHAUSTING_WIDTH * 1_000L)
+        val EXHAUSTING_DISGUISED =
+            PageFrame(ProbeRaster.EXHAUSTING_DISGUISED_WIDTH, maxPixels = ProbeRaster.EXHAUSTING_DISGUISED_WIDTH * 1_000L)
 
         /** Le cadre que [ProbeRaster] rend sans rendre la main. */
         val STUCK = PageFrame(ProbeRaster.STUCK_WIDTH, maxPixels = ProbeRaster.STUCK_WIDTH * 1_000L)

@@ -22,6 +22,7 @@ import com.pdftech.pdf_tech.engine.contract.PageSize
 import com.pdftech.pdf_tech.engine.contract.Refusal
 import com.pdftech.pdf_tech.engine.document.DocumentOpener
 import com.pdftech.pdf_tech.engine.document.ToolLimits
+import com.pdftech.pdf_tech.engine.document.meansOutOfMemory
 import com.pdftech.pdf_tech.engine.job.JobCancelledException
 import com.pdftech.pdf_tech.engine.raster.RasterDocument
 import com.pdftech.pdf_tech.engine.raster.RasterOpener
@@ -83,13 +84,16 @@ internal class ServedSession(
     private val thread: ExecutorService = Executors.newSingleThreadExecutor { Thread(it, "pdf-session") }
     private val binder = SessionBinder(this)
     private val source = RenderSource(request, support.rules, cancelled::get)
+
+    // Le tas de `:pdf` est épuisé : le processus s'arrête, de lui-même si le client ne le fait pas. Vrai au premier.
+    private val exhausted = { EngineRuntime.exhaust().also { first -> if (first) stopAfterGrace { true } } }
     private val analysis = SessionAnalysis(
         request,
         support.rules,
         listener,
         open = { state.get() == State.OPEN },
         originalChanged = { close(originalChanged = true) },
-        exhausted = { EngineRuntime.exhaust().also { first -> if (first) stopAfterGrace { true } } },
+        exhausted = exhausted,
     )
     private val clientDeath = IBinder.DeathRecipient {
         cancel()
@@ -164,7 +168,7 @@ internal class ServedSession(
         state.get() != State.OPEN -> RenderResult.Ended
         !rendering.compareAndSet(false, true) -> RenderResult.Busy
         else -> try {
-            EngineRuntime.renderLock.withLock { renderedNow(page, frame) }
+            EngineRuntime.renderLock.withLock { answered(exhausted) { renderedNow(page, frame) } }
         } finally {
             rendering.set(false)
         }
@@ -172,11 +176,12 @@ internal class ServedSession(
 
     /**
      * Sous le verrou de rendu : une session fermée pendant que son rendu l'attendait ne rend plus rien (B8), ni une
-     * session d'un processus dont PdfRenderer est perdu, qui va s'arrêter (B6). L'original que PdfRenderer lirait, changé
-     * depuis l'ouverture, perd la session (C.1, point 4). Le rendu passe sous sa marque (A3).
+     * session d'un processus qui va s'arrêter, son tas épuisé (C.2) ou PdfRenderer perdu (B6). L'original que PdfRenderer
+     * lirait, changé depuis l'ouverture, perd la session (C.1, point 4). Le rendu passe sous sa marque (A3).
      */
     private fun renderedNow(page: Int, frame: PageFrame): RenderResult {
-        val open = document?.takeIf { state.get() == State.OPEN && !support.rules.raster.isSpoiled }
+        val stopping = EngineRuntime.isExhausted || support.rules.raster.isSpoiled
+        val open = document?.takeIf { state.get() == State.OPEN && !stopping }
         return when {
             open == null -> RenderResult.Ended
             showsOriginal && file.hasChanged -> RenderResult.Ended.also { close(originalChanged = true) }
@@ -314,23 +319,26 @@ private class SessionBinder(session: ServedSession) : ISession.Stub() {
         callerIsThisApp() && super.onTransact(code, data, reply, flags)
 
     override fun render(page: Int, frame: PageFrame): RenderReply =
-        RenderReply(answer { session?.render(page, frame) ?: RenderResult.Ended })
+        RenderReply(session?.render(page, frame) ?: RenderResult.Ended)
 
     override fun close() {
         session?.close()
     }
+}
 
-    /**
-     * Ce que PdfRenderer lève sur une page hostile la dit impossible à rendre ; la session continue (B6). Une image qui
-     * ne s'alloue pas aussi, pour l'heure : la partie C distinguera la page trop grande et le tas épuisé (C1, C4).
-     */
-    // TooGenericExceptionCaught : ce que lèvent PdfRenderer et l'allocation d'une image, une issue (R-22).
-    @Suppress("TooGenericExceptionCaught")
-    private inline fun answer(render: () -> RenderResult): RenderResult = try {
-        render()
-    } catch (expected: Exception) {
-        RenderResult.PageUnrenderable
-    } catch (expected: OutOfMemoryError) {
-        RenderResult.PageUnrenderable
+/**
+ * La réponse de [render], qui ne lève pas (R-22). Ce qu'il lève, sur une page hostile à PdfRenderer, la dit impossible à
+ * rendre, et la session continue (B6). Un tas épuisé, sous toute forme ([meansOutOfMemory]), épuise le processus
+ * ([exhausted], vrai la première fois) : le client l'apprend une fois, et l'arrête (C.2).
+ */
+// TooGenericExceptionCaught : ce que lèvent PdfRenderer et l'allocation d'une image, une issue (R-22).
+@Suppress("TooGenericExceptionCaught")
+private inline fun answered(exhausted: () -> Boolean, render: () -> RenderResult): RenderResult = try {
+    render()
+} catch (expected: Throwable) {
+    when {
+        !expected.meansOutOfMemory() -> RenderResult.PageUnrenderable
+        exhausted() -> RenderResult.Exhausted
+        else -> RenderResult.Ended
     }
 }

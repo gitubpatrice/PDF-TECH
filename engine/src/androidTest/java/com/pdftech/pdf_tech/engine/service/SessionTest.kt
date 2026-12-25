@@ -202,6 +202,19 @@ internal class SessionTest : SessionHarness() {
     }
 
     /**
+     * Une image qui ne s'écrit pas dans la réponse (C.2) dit la page impossible à rendre, explicitement, et la session
+     * rend la suivante, dans le même `:probe`.
+     */
+    @Test
+    fun anImageThatCannotBeWrittenIsAnUnrenderablePage() = rawSession { remote ->
+        val unwritable = PageFrame(ProbeRaster.UNWRITABLE_WIDTH, maxPixels = ProbeRaster.UNWRITABLE_WIDTH * 1_000L)
+
+        assertThat(remote.render(0, unwritable).result).isEqualTo(RenderResult.PageUnrenderable)
+
+        assertThat(remote.render(0, FRAME).result).isInstanceOf(RenderResult.Rendered::class.java)
+    }
+
+    /**
      * Une session cesse d'être un usager de `:pdf` avant que son état ne dise sa fin : qui voit la fin, puis lie un lien
      * neuf, trouve l'ancien délié s'il en était le dernier usager. Sous Android 8 à 10, le lien neuf attendrait sinon
      * jusqu'à `Frontier.START_MILLIS` (vu en CI, sous l'API 29, d'un test à l'autre).

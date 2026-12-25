@@ -80,12 +80,12 @@ internal class ClientSession(
     private fun rendered(page: Int, frame: PageFrame): Rendering = try {
         when (val result = remote.render(page, frame)?.result) {
             is RenderResult.Rendered -> Rendering.Rendered(result.image, result.page)
-            // Une réponse vide : l'image n'a pas pu s'écrire dans la réponse (`Bitmap.writeToParcel` lève quand la
-            // mémoire partagée manque ; son exception ne traverse pas, et le Binder rend une réponse vide). Comme un
-            // manque de mémoire au rendu, jusqu'à la partie C (C1, C4).
+            // Une réponse vide : une exception de `:pdf` que rien n'y a traduite ne traverse pas le Binder.
             null, RenderResult.PageUnrenderable -> Rendering.PageUnrenderable
             // Fermée pendant que le rendu attendait son tour : son état le dira.
             RenderResult.Ended -> Rendering.Ended
+            // Le tas de `:pdf` épuisé par ce rendu : l'arrêt finit toutes ses sessions, sans en accuser aucune (C.2).
+            RenderResult.Exhausted -> Rendering.Ended.also { link.stop(StopCause.Exhausted) }
             // Les rendus d'une session passent l'un après l'autre ([renders]) : un second en vol est une erreur du moteur.
             RenderResult.Busy -> error("deux rendus en vol pour une session")
         }

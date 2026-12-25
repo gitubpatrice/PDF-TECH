@@ -4,6 +4,7 @@ import android.os.ParcelFileDescriptor
 import android.os.Process
 import com.pdftech.pdf_tech.engine.contract.PageFrame
 import com.pdftech.pdf_tech.engine.contract.Password
+import com.pdftech.pdf_tech.engine.document.disguisedOutOfMemory
 import com.pdftech.pdf_tech.engine.raster.PdfRendererOpener
 import com.pdftech.pdf_tech.engine.raster.RasterDocument
 import com.pdftech.pdf_tech.engine.raster.RasterImage
@@ -19,7 +20,10 @@ import com.pdftech.pdf_tech.engine.raster.RasterOpening
  * - [DYING_WIDTH] : il arrête `:probe`, comme une page qui fait planter PdfRenderer ;
  * - [FAILING_WIDTH] : il lève, comme une page que PdfRenderer refuse ;
  * - [STUCK_WIDTH] : il ne rend pas la main avant [STUCK_MILLIS], bien au-delà de toute échéance des tests, comme une
- *   page qui bloque PdfRenderer.
+ *   page qui bloque PdfRenderer ;
+ * - [EXHAUSTING_WIDTH] : il manque de mémoire ; [EXHAUSTING_DISGUISED_WIDTH] : de même, sous la forme qu'Android lui
+ *   donne parfois (`meansOutOfMemory`) ;
+ * - [UNWRITABLE_WIDTH] : il rend une image déjà recyclée, que rien ne peut écrire dans la réponse.
  * Un test choisit ainsi ce que fait un rendu, comme la sonde des outils lit ce qu'elle fait dans l'espace de travail.
  */
 internal object ProbeRaster : RasterOpener {
@@ -30,6 +34,9 @@ internal object ProbeRaster : RasterOpener {
     const val FAILING_WIDTH = 324
     const val STUCK_WIDTH = 325
     const val STUCK_MILLIS = 60_000L
+    const val EXHAUSTING_WIDTH = 326
+    const val EXHAUSTING_DISGUISED_WIDTH = 327
+    const val UNWRITABLE_WIDTH = 328
 
     override val isSpoiled: Boolean get() = PdfRendererOpener.isSpoiled
 
@@ -49,8 +56,10 @@ internal object ProbeRaster : RasterOpener {
                 DYING_WIDTH -> die()
                 FAILING_WIDTH -> error("page refusée par la sonde")
                 STUCK_WIDTH -> Thread.sleep(STUCK_MILLIS)
+                EXHAUSTING_WIDTH -> throw OutOfMemoryError("la sonde épuise le tas dans un rendu")
+                EXHAUSTING_DISGUISED_WIDTH -> throw disguisedOutOfMemory()
             }
-            return document.render(page, frame)
+            return document.render(page, frame).also { if (frame.width == UNWRITABLE_WIDTH) it?.image?.recycle() }
         }
 
         /** Le ramasse-miettes, puis les finalisations : deux fois, ce qu'une finalisation libère y passant aussi. */
