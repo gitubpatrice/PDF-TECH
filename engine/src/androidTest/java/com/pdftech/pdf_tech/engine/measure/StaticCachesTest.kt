@@ -3,8 +3,8 @@ package com.pdftech.pdf_tech.engine.measure
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.Truth.assertWithMessage
+import com.pdftech.pdf_tech.engine.document.PdfBoxSetup
 import com.pdftech.pdf_tech.engine.service.ProofExport
-import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.pdmodel.font.encoding.GlyphList
 import org.json.JSONObject
 import org.junit.Test
@@ -26,7 +26,7 @@ class StaticCachesTest {
     @Test
     fun theStaticCachesAtTheirFullest() {
         Measures.assumeAsked()
-        PDFBoxResourceLoader.init(context)
+        PdfBoxSetup.init(context)
         val summary = JSONObject()
 
         val glyphs = grownBy { GlyphList.getAdobeGlyphList() to GlyphList.getZapfDingbats() }

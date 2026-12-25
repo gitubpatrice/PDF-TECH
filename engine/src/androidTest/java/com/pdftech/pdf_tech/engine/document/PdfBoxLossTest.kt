@@ -5,7 +5,6 @@ import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.Truth.assertWithMessage
 import com.pdftech.pdf_tech.engine.contract.Refusal
 import com.pdftech.pdf_tech.engine.document.HandWrittenPdf.Table
-import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
@@ -24,7 +23,7 @@ class PdfBoxLossTest {
 
     @Before
     fun setUp() {
-        PDFBoxResourceLoader.init(context)
+        PdfBoxSetup.init(context)
         folder.deleteRecursively()
         File(folder, "scratch").mkdirs()
     }

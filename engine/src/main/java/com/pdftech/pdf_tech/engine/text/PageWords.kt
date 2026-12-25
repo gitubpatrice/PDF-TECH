@@ -2,6 +2,8 @@ package com.pdftech.pdf_tech.engine.text
 
 import com.pdftech.pdf_tech.engine.document.DocumentOpener
 import com.pdftech.pdf_tech.engine.document.OpenedDocument
+import com.pdftech.pdf_tech.engine.document.PdfBoxCaches
+import com.pdftech.pdf_tech.engine.document.TooLargeException
 import com.tom_roush.pdfbox.cos.COSDictionary
 import java.io.IOException
 
@@ -18,22 +20,28 @@ internal class PageWords(private val opened: OpenedDocument, private val maxChar
      * Les mots de [page], une place de `PageTree` (D-056).
      *
      * [checkpoint] lève quand la lecture est annulée, et lève encore si on le rappelle : PdfBox, ou le filet des fichiers
-     * mal formés, a pu avaler la première fois. L'annulation, un tas épuisé, une lecture abîmée et un manque de place ne
-     * disent rien de la page : ils remontent ([OpenedDocument.checked]).
+     * mal formés, a pu avaler la première fois. L'annulation, un tas épuisé et un disque plein ne disent rien de la page :
+     * ils remontent. Le plafond de la mémoire de travail, si : la page s'arrête là, et la suivante se lit
+     * ([OpenedDocument.reading]).
      */
     fun of(page: COSDictionary, checkpoint: () -> Unit): PageReading {
-        val collector = GlyphCollector(opened.document.resourceCache, ContentBudget(maxCharacters), checkpoint)
-        val finished = opened.checked {
-            DocumentOpener.orIfMalformed(false) {
-                try {
-                    collector.read(page)
-                    true
-                } catch (expected: IOException) {
-                    false
-                }
-            }
+        val collector = GlyphCollector(opened, ContentBudget(maxCharacters), checkpoint)
+        val finished = try {
+            PdfBoxCaches.parsing { opened.reading { reads(collector, page) } }
+        } catch (expected: TooLargeException) {
+            false
         }
         checkpoint()
         return PageReading(WordBreaker.words(collector.glyphs()), isComplete = finished && !collector.hasSkipped)
+    }
+
+    /** Vrai si [collector] a lu [page] jusqu'au bout. */
+    private fun reads(collector: GlyphCollector, page: COSDictionary): Boolean = DocumentOpener.orIfMalformed(false) {
+        try {
+            collector.read(page)
+            true
+        } catch (expected: IOException) {
+            false
+        }
     }
 }

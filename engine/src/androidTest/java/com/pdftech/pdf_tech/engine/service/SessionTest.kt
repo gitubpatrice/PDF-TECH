@@ -37,8 +37,8 @@ import com.pdftech.pdf_tech.engine.contract.SessionLoss
 import com.pdftech.pdf_tech.engine.contract.SessionState
 import com.pdftech.pdf_tech.engine.document.Corpus
 import com.pdftech.pdf_tech.engine.document.PageTreeCases
+import com.pdftech.pdf_tech.engine.document.PdfBoxSetup
 import com.pdftech.pdf_tech.engine.write.Workspace
-import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.cos.COSInteger
 import com.tom_roush.pdfbox.cos.COSName
 import com.tom_roush.pdfbox.pdmodel.PDDocument
@@ -646,7 +646,7 @@ internal class SessionTest : SessionHarness() {
         rendererOf(file).use { renderer -> PageTreeCases.loaded(renderer, page) { true } ?: false }
 
     private fun countingAPageItLacks(pages: Int): File = File(directoryOf(newWorkspace()), "compte-menteur.pdf").also { file ->
-        PDFBoxResourceLoader.init(context)
+        PdfBoxSetup.init(context)
         PDDocument().use { pdf ->
             repeat(pages) { pdf.addPage(PDPage()) }
             pdf.pages.cosObject.getCOSArray(COSName.KIDS).add(COSInteger.get(NOT_A_PAGE))

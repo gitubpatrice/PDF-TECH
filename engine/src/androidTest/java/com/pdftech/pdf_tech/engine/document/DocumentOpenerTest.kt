@@ -13,7 +13,6 @@ import com.pdftech.pdf_tech.engine.document.ExpectedEncryption.Companion.STANDAR
 import com.pdftech.pdf_tech.engine.job.JobCancelledException
 import com.pdftech.pdf_tech.engine.write.Ballast
 import com.pdftech.pdf_tech.engine.write.onEmulator
-import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import org.junit.After
 import org.junit.Assert.assertThrows
 import org.junit.Assume.assumeTrue
@@ -49,7 +48,7 @@ class DocumentOpenerTest {
 
     @Before
     fun setUp() {
-        PDFBoxResourceLoader.init(context)
+        PdfBoxSetup.init(context)
         owned.deleteRecursively()
         scratch.mkdirs()
     }

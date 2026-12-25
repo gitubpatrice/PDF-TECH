@@ -15,6 +15,7 @@ import com.pdftech.pdf_tech.engine.contract.Rotation
 import com.pdftech.pdf_tech.engine.contract.WorkspaceRef
 import com.pdftech.pdf_tech.engine.document.Corpus
 import com.pdftech.pdf_tech.engine.document.HandWrittenPdf
+import com.pdftech.pdf_tech.engine.document.PdfBoxSetup
 import com.pdftech.pdf_tech.engine.document.TestLimits
 import com.pdftech.pdf_tech.engine.service.AppFiles
 import com.pdftech.pdf_tech.engine.service.CorpusPart
@@ -25,7 +26,6 @@ import com.pdftech.pdf_tech.engine.service.Tools
 import com.pdftech.pdf_tech.engine.write.DiskSpace
 import com.pdftech.pdf_tech.engine.write.Workspace
 import com.pdftech.pdf_tech.engine.write.Workspaces
-import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
@@ -66,7 +66,7 @@ class CancelledInEachPhaseTest {
     private val created = mutableListOf<File>()
 
     @Before
-    fun setUp() = PDFBoxResourceLoader.init(context)
+    fun setUp() = PdfBoxSetup.init(context)
 
     @After
     fun tearDown() = created.forEach { it.deleteRecursively() }

@@ -127,6 +127,28 @@ class WordBreakerTest {
         }
     }
 
+    /** Un mot sans fin ne tiendrait dans aucun envoi à l'appli : il se coupe entre deux glyphes, sur la même ligne. */
+    @Test
+    fun `a word without end is cut between two glyphs`() {
+        val glyphs = Pen(Point(100f, 700f)).write("a".repeat(WordBreaker.MAX_WORD + 5)).glyphs
+
+        assertThat(texts(glyphs).map(String::length)).containsExactly(WordBreaker.MAX_WORD, 5).inOrder()
+        assertThat(lineStarts(glyphs)).hasSize(1)
+    }
+
+    /** PdfBox fusionne à une lettre tous les accents posés sur elle : un seul glyphe peut porter plus qu'un mot. */
+    @Test
+    fun `a glyph without end is cut, but never inside a surrogate pair`() {
+        val glyph = Pen(Point(100f, 700f)).write("a").glyphs.single()
+        val emoji = "\uD83D\uDE00"
+
+        val whole = texts(listOf(glyph.copy(text = "e" + "\u0301".repeat(WordBreaker.MAX_WORD)))).single()
+        val paired = texts(listOf(glyph.copy(text = "a" + emoji.repeat(WordBreaker.MAX_WORD)))).single()
+
+        assertThat(whole).hasLength(WordBreaker.MAX_WORD)
+        assertThat(paired).isEqualTo("a" + emoji.repeat(WordBreaker.MAX_WORD / 2 - 1))
+    }
+
     private fun texts(glyphs: List<Glyph>) = WordBreaker.words(glyphs).map(PageWord::text)
 
     private fun lineStarts(glyphs: List<Glyph>) = WordBreaker.words(glyphs).filter { it.startsLine }.map(PageWord::text)

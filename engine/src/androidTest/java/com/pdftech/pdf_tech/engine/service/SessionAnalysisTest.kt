@@ -31,11 +31,11 @@ import com.pdftech.pdf_tech.engine.document.DiskFullException
 import com.pdftech.pdf_tech.engine.document.DocumentOpener
 import com.pdftech.pdf_tech.engine.document.HandWrittenPdf
 import com.pdftech.pdf_tech.engine.document.InputReadException
+import com.pdftech.pdf_tech.engine.document.PdfBoxSetup
 import com.pdftech.pdf_tech.engine.raster.PdfRendererOpener
 import com.pdftech.pdf_tech.engine.raster.RasterDocument
 import com.pdftech.pdf_tech.engine.raster.RasterOpener
 import com.pdftech.pdf_tech.engine.raster.RasterOpening
-import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.cos.COSName
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
@@ -80,7 +80,7 @@ internal class SessionAnalysisTest : SessionHarness() {
     /** PdfBox s'ouvre aussi dans ce processus, pour les sessions qui y sont servies. */
     @Before
     fun initPdfBox() {
-        PDFBoxResourceLoader.init(context)
+        PdfBoxSetup.init(context)
     }
 
     @After

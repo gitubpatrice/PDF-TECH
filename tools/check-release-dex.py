@@ -23,6 +23,10 @@ Ce qui est refusé, dans chaque classes*.dex, par `dexdump -d` :
     elle est reconnue au texte fixe relu qu'elle porte (STDIO_REVIEWED_SYNTHETIC, égalité exacte d'une chaîne
     du dex), et à son nom seulement si elle n'en porte aucun ; un texte changé fait échouer le contrôle, du côté
     sûr.
+
+Il vérifie aussi que R8 a gardé, sous leur nom, les champs que le moteur lit par réflexion (REFLECTED_FIELDS) :
+renommés, `:pdf` lèverait à la première page de texte lue, et en release seulement.
+
 Le code natif (Tesseract, le pdfium d'Android) n'est pas concerné : un test sur la release relit logcat. Un crash
 non rattrapé écrit aussi son message dans logcat : hors de portée de ce contrôle comme de R8.
 
@@ -83,6 +87,15 @@ def synthetic_key(text: str) -> str:
 
 REVIEWED = STDIO_REVIEWED | {synthetic_key(text): entry for text, entry in STDIO_REVIEWED_SYNTHETIC.items()}
 
+# Les champs de PdfBox que `PdfBoxCaches` vide par réflexion (D-062, D.2.1), et leur classe, gardés par
+# engine/consumer-rules.pro. L'APK les porte sous leur nom d'origine, ou `:pdf` lève.
+REFLECTED_FIELDS = [
+    ("com.tom_roush.pdfbox.contentstream.operator.Operator", "operators"),
+    ("com.tom_roush.pdfbox.pdmodel.font.CMapManager", "CMAP_CACHE"),
+    ("com.tom_roush.pdfbox.pdmodel.font.encoding.GlyphList", "uniNameToUnicodeCache"),
+    ("com.tom_roush.pdfbox.text.LegacyPDFStreamEngine", "GLYPHLIST"),
+]
+
 INVOKE = r"invoke-[a-z]+(?:/range)? \{[^}]*\}, "
 FORBIDDEN_CALLS = [
     ("android.util.Log", re.compile(INVOKE + r"(Landroid/util/Log;\.\w+:\S+)")),
@@ -95,6 +108,9 @@ FORBIDDEN_CALLS = [
 STDIO_READ = re.compile(r"sget-object v\d+, (Ljava/lang/System;\.(?:out|err):Ljava/io/PrintStream;)")
 CONST_STRING = re.compile(r'const-string(?:/jumbo)? v\d+, "(.*)" // string@')
 CLASS_DESCRIPTOR = re.compile(r"^\s*Class descriptor\s*:\s*'L([^']+);'")
+
+SECTION = re.compile(r"^  (\w+) (fields|methods)\s*-")
+MEMBER_NAME = re.compile(r"^\s+name\s+: '(.*)'")
 
 SHOWN = 20
 
@@ -136,6 +152,21 @@ def scan(lines: list[str], names: dict[str, str]) -> tuple[list[str], Counter[st
     for cls, count in reads.items():
         stdio[reviewed_as(cls, strings.get(cls, set()))] += count
     return calls, stdio
+
+
+def missing_fields(lines: list[str]) -> list[str]:
+    """Les champs de REFLECTED_FIELDS que le dex ne déclare pas sous leur nom, dans leur classe."""
+    declared: set[tuple[str, str]] = set()
+    current, in_fields = "?", False
+    for line in lines:
+        if match := CLASS_DESCRIPTOR.match(line):
+            current, in_fields = match.group(1).replace("/", "."), False
+        elif match := SECTION.match(line):
+            in_fields = match.group(2) == "fields"
+        elif in_fields and (match := MEMBER_NAME.match(line)):
+            declared.add((current, match.group(1)))
+    return [f"champ lu par réflexion, absent sous son nom : {cls}.{field}"
+            for cls, field in REFLECTED_FIELDS if (cls, field) not in declared]
 
 
 def reviewed_as(cls: str, strings: set[str]) -> str:
@@ -213,6 +244,23 @@ SELF_TEST_CALLS = [
 ]
 
 
+# Un champ gardé ; un renommé ; un nom porté par une méthode seulement ; le quatrième, dans une autre classe.
+SELF_TEST_FIELDS = "".join(f"""\
+  Class descriptor  : 'L{cls.replace(".", "/")};'
+  Static fields     -
+    #0              : (in L{cls.replace(".", "/")};)
+      name          : '{field}'
+  Direct methods    -
+    #0              : (in L{cls.replace(".", "/")};)
+      name          : '{method}'
+""" for cls, field, method in [
+    (*REFLECTED_FIELDS[0], "a"),
+    (REFLECTED_FIELDS[1][0], "a", "b"),
+    (REFLECTED_FIELDS[2][0], "a", REFLECTED_FIELDS[2][1]),
+    ("com.example.Other", REFLECTED_FIELDS[3][1], "a"),
+])
+
+
 def self_test() -> int:
     """Chaque forme d'appel est vue, et rien de ce qui ne journalise pas ; la liste relue joue dans les deux sens."""
     calls, stdio = scan(SELF_TEST_DUMP.splitlines(), SELF_TEST_MAPPING)
@@ -228,7 +276,9 @@ def self_test() -> int:
         f"{cls} : 0 lecture(s), {count}" for cls, (count, _) in REVIEWED.items() if cls not in in_dump}
     ok = seen == SELF_TEST_CALLS and len(problems) == len(expected_problems) and all(
         any(fragment in problem for problem in problems) for fragment in expected_problems)
-    for line in seen + problems:
+    missing = missing_fields(SELF_TEST_FIELDS.splitlines())
+    ok = ok and [each.split(" : ")[1] for each in missing] == [f"{cls}.{field}" for cls, field in REFLECTED_FIELDS[1:]]
+    for line in seen + problems + missing:
         print(f"  {line}")
     print(f"auto-test : {'RÉUSSI' if ok else 'ÉCHEC'}")
     return 0 if ok else 1
@@ -270,7 +320,7 @@ def main() -> int:
             else:
                 print(f"  vu, comme attendu : {calls[0]}")
         else:
-            problems = [f"appel de journal : {call}" for call in calls] + stdio_problems(stdio)
+            problems = [f"appel de journal : {call}" for call in calls] + stdio_problems(stdio) + missing_fields(lines)
             for problem in problems[:SHOWN]:
                 print(f"ERROR: {problem}")
             if len(problems) > SHOWN:

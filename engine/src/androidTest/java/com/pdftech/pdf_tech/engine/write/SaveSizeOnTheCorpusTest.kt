@@ -11,6 +11,7 @@ import com.pdftech.pdf_tech.engine.document.Guard
 import com.pdftech.pdf_tech.engine.document.OpenedDocument
 import com.pdftech.pdf_tech.engine.document.Opening
 import com.pdftech.pdf_tech.engine.document.OracleVerdicts
+import com.pdftech.pdf_tech.engine.document.PdfBoxSetup
 import com.pdftech.pdf_tech.engine.document.PdfMemory
 import com.pdftech.pdf_tech.engine.document.SaveMode
 import com.pdftech.pdf_tech.engine.document.TestLimits
@@ -21,7 +22,6 @@ import com.pdftech.pdf_tech.engine.service.OracleCase
 import com.pdftech.pdf_tech.engine.service.PivoterOracle
 import com.pdftech.pdf_tech.engine.service.ProofExport
 import com.pdftech.pdf_tech.engine.service.Tools
-import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
@@ -54,7 +54,7 @@ class SaveSizeOnTheCorpusTest {
 
     @Before
     fun setUp() {
-        PDFBoxResourceLoader.init(context)
+        PdfBoxSetup.init(context)
         folder.deleteRecursively()
     }
 

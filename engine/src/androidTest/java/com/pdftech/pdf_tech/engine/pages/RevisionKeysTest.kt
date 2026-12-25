@@ -6,7 +6,7 @@ import com.google.common.truth.Truth.assertWithMessage
 import com.pdftech.pdf_tech.engine.document.HandWrittenPdf
 import com.pdftech.pdf_tech.engine.document.HiddenRevision
 import com.pdftech.pdf_tech.engine.document.ImageKeys
-import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
+import com.pdftech.pdf_tech.engine.document.PdfBoxSetup
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
@@ -28,7 +28,7 @@ class RevisionKeysTest {
 
     @Before
     fun setUp() {
-        PDFBoxResourceLoader.init(context)
+        PdfBoxSetup.init(context)
         folder.deleteRecursively()
         folder.mkdirs()
     }

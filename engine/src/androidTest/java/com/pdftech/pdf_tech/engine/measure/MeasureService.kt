@@ -17,6 +17,7 @@ import com.pdftech.pdf_tech.engine.contract.WorkspaceRef
 import com.pdftech.pdf_tech.engine.document.Admission
 import com.pdftech.pdf_tech.engine.document.ChannelBytes
 import com.pdftech.pdf_tech.engine.document.ChannelReads
+import com.pdftech.pdf_tech.engine.document.PdfBoxSetup
 import com.pdftech.pdf_tech.engine.document.ToolLimits
 import com.pdftech.pdf_tech.engine.job.DocumentTask
 import com.pdftech.pdf_tech.engine.job.DocumentWork
@@ -27,7 +28,6 @@ import com.pdftech.pdf_tech.engine.service.Tools
 import com.pdftech.pdf_tech.engine.write.DiskSpace
 import com.pdftech.pdf_tech.engine.write.Workspace
 import com.pdftech.pdf_tech.engine.write.Workspaces
-import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -48,7 +48,7 @@ internal class MeasureService : Service() {
     /** Les ressources de PdfBox-Android, comme `EngineService` les charge. */
     override fun onCreate() {
         super.onCreate()
-        PDFBoxResourceLoader.init(applicationContext)
+        PdfBoxSetup.init(applicationContext)
     }
 
     override fun onBind(intent: Intent): IBinder = Messenger(

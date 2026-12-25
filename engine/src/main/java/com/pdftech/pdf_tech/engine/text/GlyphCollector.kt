@@ -1,5 +1,6 @@
 package com.pdftech.pdf_tech.engine.text
 
+import com.pdftech.pdf_tech.engine.document.OpenedDocument
 import com.tom_roush.pdfbox.contentstream.operator.MissingOperandException
 import com.tom_roush.pdfbox.contentstream.operator.Operator
 import com.tom_roush.pdfbox.contentstream.operator.state.EmptyGraphicsStackException
@@ -7,7 +8,6 @@ import com.tom_roush.pdfbox.cos.COSBase
 import com.tom_roush.pdfbox.cos.COSDictionary
 import com.tom_roush.pdfbox.pdmodel.PDPage
 import com.tom_roush.pdfbox.pdmodel.PDResources
-import com.tom_roush.pdfbox.pdmodel.ResourceCache
 import com.tom_roush.pdfbox.pdmodel.graphics.form.PDFormXObject
 import com.tom_roush.pdfbox.pdmodel.graphics.form.PDTransparencyGroup
 import com.tom_roush.pdfbox.text.PDFTextStripper
@@ -17,20 +17,25 @@ import java.io.InputStream
 
 /**
  * Les glyphes d'une page, tels que `PDFTextStripper` les prépare (accents fusionnés à leur lettre, doublons du faux gras
- * écartés), AVANT qu'il ne les coupe en mots : [WordBreaker] s'en charge (D-029). Un par page, sous un [budget].
+ * écartés), AVANT qu'il ne les coupe en mots : [WordBreaker] s'en charge (D-029). Un par page de [opened], sous un
+ * [budget].
  *
  * Bytecode de PdfBox-Android 2.0.27.0 relu par `javap` (D-062, D.1) :
  * - [checkpoint] se lit à chaque glyphe, car un seul `TJ` peut en porter des milliers, et PdfBox cherche les doublons de
  *   chacun parmi ses voisins ; et à chaque opérateur, car des formulaires imbriqués peuvent se redessiner sans fin sans
  *   un glyphe ;
+ * - chaque opérateur rend à sa fin la mémoire de travail qu'il a prise, et un manque de place arrête la page, même avalé
+ *   sous un `Do` ([OpenedDocument.reading]) : mille formulaires-bombes se décoderaient sinon chacun jusqu'au plafond ;
  * - les articles ne séparent pas les glyphes : PdfBox chercherait chacun d'eux dans tous les rectangles de la page, tous
  *   deux au choix du fichier. PDFium ne les lit pas non plus.
  */
 internal class GlyphCollector(
-    private val cache: ResourceCache?,
+    private val opened: OpenedDocument,
     private val budget: ContentBudget,
     private val checkpoint: () -> Unit,
 ) : PDFTextStripper() {
+    private val cache = opened.document.resourceCache
+
     /** PdfBox a sauté une part du contenu, un formulaire abîmé par exemple, et continué. */
     var hasSkipped = false
         private set
@@ -55,7 +60,7 @@ internal class GlyphCollector(
 
     override fun processOperator(operator: Operator, operands: List<COSBase>) {
         checkpoint()
-        budget.operator { super.processOperator(operator, operands) }
+        budget.operator(operator.name) { opened.reading { super.processOperator(operator, operands) } }
     }
 
     override fun processTextPosition(text: TextPosition) {

@@ -10,10 +10,10 @@ import com.pdftech.pdf_tech.engine.contract.Rotation
 import com.pdftech.pdf_tech.engine.document.HandWrittenPdf
 import com.pdftech.pdf_tech.engine.document.HandWrittenPdf.Table
 import com.pdftech.pdf_tech.engine.document.PageTree
+import com.pdftech.pdf_tech.engine.document.PdfBoxSetup
 import com.pdftech.pdf_tech.engine.job.RecordingScope
 import com.pdftech.pdf_tech.engine.pages.MarkedPage.MARK
 import com.pdftech.pdf_tech.engine.pages.MarkedPage.PARENT
-import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import org.junit.After
 import org.junit.Before
@@ -34,7 +34,7 @@ class RotationOracleTest {
 
     @Before
     fun setUp() {
-        PDFBoxResourceLoader.init(context)
+        PdfBoxSetup.init(context)
         folder.deleteRecursively()
         folder.mkdirs()
     }

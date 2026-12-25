@@ -4,8 +4,8 @@ import com.google.common.truth.Truth.assertWithMessage
 import com.pdftech.pdf_tech.engine.contract.RenderOnlyReason
 import com.pdftech.pdf_tech.engine.contract.SessionState
 import com.pdftech.pdf_tech.engine.document.PageTreeCases
+import com.pdftech.pdf_tech.engine.document.PdfBoxSetup
 import com.pdftech.pdf_tech.engine.document.TreeCase
-import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import org.junit.Before
 import org.junit.Test
 import java.io.File
@@ -26,7 +26,7 @@ internal class SessionRanksTest : SessionHarness() {
     /** PdfBox lit aussi dans ce processus, pour les places de `PageTree`. */
     @Before
     fun initPdfBox() {
-        PDFBoxResourceLoader.init(context)
+        PdfBoxSetup.init(context)
     }
 
     /** Un arbre régulier qui a des pages : analysé, chaque rang de PdfRenderer est la place de même rang. */

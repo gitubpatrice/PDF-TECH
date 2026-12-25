@@ -2,12 +2,19 @@ package com.pdftech.pdf_tech.engine.text
 
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.common.truth.Truth.assertThat
+import com.pdftech.pdf_tech.engine.contract.LimitKind
 import com.pdftech.pdf_tech.engine.document.HandWrittenPdf
+import com.pdftech.pdf_tech.engine.document.Limit
 import com.pdftech.pdf_tech.engine.document.OpenedDocument
+import com.pdftech.pdf_tech.engine.document.Opening
 import com.pdftech.pdf_tech.engine.document.PageTree
+import com.pdftech.pdf_tech.engine.document.PdfBoxCaches
+import com.pdftech.pdf_tech.engine.document.PdfBoxSetup
+import com.pdftech.pdf_tech.engine.document.PdfMemory
+import com.pdftech.pdf_tech.engine.document.StaticTables
+import com.pdftech.pdf_tech.engine.document.TestLimits
 import com.pdftech.pdf_tech.engine.document.TestOpenings
 import com.pdftech.pdf_tech.engine.job.JobCancelledException
-import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.cos.COSObject
 import com.tom_roush.pdfbox.pdmodel.DefaultResourceCache
 import com.tom_roush.pdfbox.pdmodel.font.PDFont
@@ -27,7 +34,7 @@ class PageWordsTest {
 
     @Before
     fun setUp() {
-        PDFBoxResourceLoader.init(context)
+        PdfBoxSetup.init(context)
         owned.deleteRecursively()
         owned.mkdirs()
     }
@@ -256,11 +263,105 @@ class PageWordsTest {
         assertThat(reading(pdf).texts()).containsExactly("avant", "article").inOrder()
     }
 
+    /**
+     * PdfBox laisse ouverts le contenu décodé d'un formulaire et l'entrée de son second filtre : cent dessins en
+     * demanderaient sept fois le plafond.
+     */
+    @Test
+    fun aFormDrawnManyTimesGivesBackItsWorkingMemory() {
+        val pdf = page("/F0 Do ".repeat(100) + text("lu")).put(FORM, blanks(DECODED_BYTES))
+
+        val reading = opened(pdf, bounded).use { opened -> PageWords(opened, CEILING).of(pagesOf(opened).single()) {} }
+
+        assertThat(reading.texts()).containsExactly("lu")
+        assertThat(reading.isComplete).isTrue()
+    }
+
+    /**
+     * Un formulaire-bombe, dont PdfBox avale le dépassement : la page s'arrête là, sans décoder les suivants, et la page
+     * d'après se lit. Que le plafond vienne du document ou de la place libre.
+     */
+    @Test
+    fun aFormThatOutgrowsTheWorkingMemoryStopsItsPageAlone() {
+        val pdf = document(text("avant") + " /F0 Do " + text("suite", y = 100), text("lu"))
+            .put(FORM, blanks(2 * WORKING_BYTES.toInt()))
+
+        listOf(bounded, narrow).forEach { memory ->
+            opened(pdf, memory).use { opened ->
+                val readings = pagesOf(opened).map { PageWords(opened, CEILING).of(it) {} }
+
+                assertThat(readings.map { it.texts() }).containsExactly(listOf("avant"), listOf("lu")).inOrder()
+                assertThat(readings.map { it.isComplete }).containsExactly(false, true).inOrder()
+            }
+        }
+    }
+
+    /** Un contenu qui se décode en Mio d'espaces, sans un opérateur ni un glyphe où lire l'annulation. */
+    @Test
+    fun aReadingIsCancelledWhileAStreamIsDecoded() {
+        val cancelled = CancelledAfter(calls = 100)
+        var reading = false
+        val pdf = page("").put(CONTENT, blanks(2 * WORKING_BYTES.toInt()))
+
+        opened(pdf) { if (reading) cancelled() }.use { opened ->
+            val page = pagesOf(opened).single()
+            reading = true
+            assertThrows(JobCancelledException::class.java) { PageWords(opened, CEILING).of(page, cancelled) }
+            reading = false
+        }
+
+        assertThat(cancelled.calls).isLessThan(110)
+    }
+
+    /** Un opérateur hors norme reste dans une table de PdfBox jusqu'à la fin de la page ; répété, il n'y est qu'une fois. */
+    @Test
+    fun operatorsOutsideTheNormAreBounded() {
+        val many = ContentBudget.MAX_STRAY_BYTES / ContentBudget.STRAY_BYTES
+
+        val beyond = reading(page(strays(many) + " " + text("perdu")))
+        val within = reading(page(strays(many / 2) + " " + text("lu")))
+        val repeated = reading(page("zz ".repeat(2 * many) + text("lu")))
+
+        assertThat(beyond.texts()).isEmpty()
+        assertThat(beyond.isComplete).isFalse()
+        listOf(within, repeated).forEach { reading ->
+            assertThat(reading.texts()).containsExactly("lu")
+            assertThat(reading.isComplete).isTrue()
+        }
+    }
+
+    /** Chaque nom d'un contenu reste dans une table de PdfBox : la page les y oublie à mesure. */
+    @Test
+    fun theNamesOfAPageAreForgottenAsItIsRead() {
+        val names = 100_000
+        PdfBoxCaches.clear()
+
+        val reading = reading(page((1..names).joinToString(" ") { "/zz$it MP" } + " " + text("lu")))
+
+        assertThat(reading.texts()).containsExactly("lu")
+        assertThat(StaticTables.names.size).isLessThan(names / 2)
+    }
+
+    /** Ce qu'une page a laissé dans les tables statiques part au vidage suivant. */
+    @Test
+    fun whatAPageLeftInTheTablesIsForgotten() {
+        PdfBoxCaches.clear()
+        reading(page("zz " + text("lu")))
+        assertThat(StaticTables.operators.keys).contains("zz")
+
+        PdfBoxCaches.clear()
+
+        assertThat(StaticTables.operators.keys).doesNotContain("zz")
+    }
+
     /** Les mots de la seule page de [pdf]. */
     private fun reading(pdf: HandWrittenPdf, maxCharacters: Int = Int.MAX_VALUE, checkpoint: () -> Unit = {}): PageReading =
         opened(pdf).use { opened -> PageWords(opened, maxCharacters).of(pagesOf(opened).single(), checkpoint) }
 
-    private fun opened(pdf: HandWrittenPdf): OpenedDocument = TestOpenings.opened(pdf.write(File(owned, "page.pdf")), owned)
+    private fun opened(pdf: HandWrittenPdf, memory: PdfMemory = roomy, checkpoint: () -> Unit = {}): OpenedDocument {
+        val opening = TestOpenings.opening(pdf.write(File(owned, "page.pdf")), memory, checkpoint = checkpoint)
+        return (opening as Opening.Opened).document
+    }
 
     private fun pagesOf(opened: OpenedDocument) = PageTree.of(opened.document.documentCatalog.cosObject) {}.slots
 
@@ -286,6 +387,17 @@ class PageWordsTest {
 
     private fun form(content: String, resources: String = "/Font << /H 4 0 R >>", more: String = "") =
         stream(content, more = "/Type /XObject /Subtype /Form /BBox [0 0 612 792] /Resources << $resources >> $more")
+
+    /**
+     * Un formulaire, qui peut aussi servir de contenu, de [decoded] espaces : `RunLengthDecode` en rend 128 pour deux
+     * octets, eux-mêmes écrits en hexadécimal. Deux filtres, donc un tampon entre les deux.
+     */
+    private fun blanks(decoded: Int) = form("8120".repeat(decoded / 128) + "80>", more = "/Filter [/ASCIIHexDecode /RunLengthDecode]")
+
+    /** [count] opérateurs hors norme distincts, en lettres seules : PdfBox en arrête un au premier chiffre. */
+    private fun strays(count: Int) = (1..count).joinToString(" ") { number ->
+        number.toString().map { 'a' + it.digitToInt() }.joinToString("", prefix = "zz")
+    }
 
     /** Un flux de [content], de dictionnaire [more]. */
     private fun stream(content: String, more: String = "") =
@@ -314,10 +426,22 @@ class PageWordsTest {
         }
     }
 
+    /** Le plafond de travail du document borne, ou la place libre ; ou ni l'un ni l'autre. */
+    private val bounded get() = memory(TestOpenings.UNBOUNDED, Limit(LimitKind.WORKING_BYTES, WORKING_BYTES))
+    private val narrow get() = memory(WORKING_BYTES, TestLimits.NO_WORKING_CEILING)
+    private val roomy get() = memory(TestOpenings.UNBOUNDED, TestLimits.NO_WORKING_CEILING)
+
+    private fun memory(overflowBytes: Long, ceiling: Limit) =
+        PdfMemory(TestOpenings.scratchIn(owned), overflowBytes, ceiling, mainMemoryBytes = 0)
+
     private companion object {
         /** Les caractères de « abcd efg », espace comprise. */
         const val CEILING = 8
         const val DEPTH = 40
+
+        /** Le plafond de la mémoire de travail, et ce qu'un formulaire y décode à chaque dessin. */
+        const val WORKING_BYTES = 1024L * 1024
+        const val DECODED_BYTES = 64 * 1024
 
         const val PAGE = 10
         const val CONTENT = 20

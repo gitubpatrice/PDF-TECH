@@ -7,9 +7,9 @@ import com.google.common.truth.Truth.assertWithMessage
 import com.pdftech.pdf_tech.engine.contract.Outcome
 import com.pdftech.pdf_tech.engine.document.Corpus
 import com.pdftech.pdf_tech.engine.document.HiddenRevision
+import com.pdftech.pdf_tech.engine.document.PdfBoxSetup
 import com.pdftech.pdf_tech.engine.pages.HiddenRevisions
 import com.pdftech.pdf_tech.engine.pages.RevisionTruth
-import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import org.junit.Test
 import java.io.File
 import java.io.IOException
@@ -43,7 +43,7 @@ internal class RevisionTruthTest : OracleCaseHarness() {
     /** Chaque fichier de [part] et chaque révision que Pivoter y ajoute, jugés : aucun faux négatif. */
     private fun judgedOf(part: CorpusPart): List<Judged> {
         part.assumeOnTheDevice()
-        PDFBoxResourceLoader.init(context)
+        PdfBoxSetup.init(context)
         copies.deleteRecursively()
         copies.mkdirs()
         val cases = PivoterOracle.cases(part)

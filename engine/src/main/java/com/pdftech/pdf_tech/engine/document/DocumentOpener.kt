@@ -56,9 +56,8 @@ internal class OpenedDocument(
     private val scratch: WatchedScratch,
 ) : AutoCloseable {
     /**
-     * Relève la première erreur du descripteur depuis l'ouverture : PdfBox lit encore [source] après elle (objets
-     * chargés à la demande, préfixe d'un ajout), et peut rattraper l'erreur pour réparer ce qu'il lit. Ce qu'il en a
-     * fait ne s'écrit pas.
+     * Relève la première erreur du descripteur depuis l'ouverture : PdfBox lit encore [source] après elle (le préfixe
+     * d'un ajout), et peut rattraper l'erreur pour réparer ce qu'il lit. Ce qu'il en a fait ne s'écrit pas.
      *
      * @throws InputReadException une lecture a échoué.
      */
@@ -77,7 +76,7 @@ internal class OpenedDocument(
 
     /**
      * [step] sur ce document ; puis, quelle qu'en soit l'issue, [checkReads] et [checkRoom], dans cet ordre (D-059,
-     * D-060 décision 4). PdfBox charge encore des objets à la demande, pendant la garde, les mesures ou l'enregistrement
+     * D-060 décision 4). PdfBox décode encore des flux à la demande, pendant la garde, les mesures ou l'enregistrement
      * : ce qu'il fait d'une lecture ou d'un tampon qui ont échoué ne vaut rien, ni pour un plan ni pour une sortie. Ce
      * que [step] a levé en conséquence s'efface devant eux. Sauf un tas épuisé, sous toute forme ([meansOutOfMemory]),
      * qui l'emporte, comme sur l'annulation (§3) : le client doit l'apprendre pour arrêter `:pdf`, et il dit alors ce
@@ -100,6 +99,14 @@ internal class OpenedDocument(
             }
         }
     }
+
+    /**
+     * [step] lit ce document sans rien y créer qui dure, une page par exemple (D-062, D.2.1) : [checked], et la mémoire de
+     * travail qu'elle a prise se rend à sa fin ([WatchedScratch.operation]).
+     *
+     * @throws TooLargeException elle a demandé plus que son plafond ; la suivante repart de zéro.
+     */
+    fun <T> reading(step: () -> T): T = scratch.operation { checked(step) }
 
     override fun close() = closeTogether(document, channel, scratch)
 }
@@ -156,7 +163,7 @@ internal object DocumentOpener {
         var opening: Opening? = null
         try {
             val source = ChannelRandomAccess(channel, reads, checkpoint)
-            val streams = WatchedScratch(memory).also { scratch = it }
+            val streams = WatchedScratch(memory, checkpoint).also { scratch = it }
             val parser = FilterRecordingParser(source, password?.text.orEmpty(), streams, checkpoint)
             val result = when (val refusal = parse(parser, password)) {
                 null -> {
@@ -193,7 +200,7 @@ internal object DocumentOpener {
         var parser: FilterRecordingParser? = null
         try {
             val source = ChannelRandomAccess(channel, reads, checkpoint)
-            val streams = WatchedScratch(memory).also { scratch = it }
+            val streams = WatchedScratch(memory, checkpoint).also { scratch = it }
             val parsing = FilterRecordingParser(source, password?.text.orEmpty(), streams, checkpoint, decryptionOnly = true)
             parser = parsing
             val refusal = parse(parsing, password)
@@ -280,8 +287,8 @@ internal object DocumentOpener {
         }
 
     /**
-     * Les faits de [document], dont les octets sont [bytes] ; nul si une partie ne s'en lit pas. PdfBox charge encore
-     * des objets à la demande, et en déborde : [open] ne rend ce refus qu'après la place vérifiée.
+     * Les faits de [document], dont les octets sont [bytes] ; nul si une partie ne s'en lit pas. PdfBox décode encore
+     * des flux à la demande, et en déborde : [open] ne rend ce refus qu'après la place vérifiée.
      */
     private fun factsOf(
         document: PDDocument,

@@ -22,16 +22,22 @@ internal object WordBreaker {
     fun words(glyphs: List<Glyph>): List<PageWord> {
         val words = mutableListOf<PageWord>()
         val word = mutableListOf<Glyph>()
+        var length = 0
         var before: Glyph? = null
         fun closeWord() {
             if (word.isEmpty()) return
             words += wordOf(word, startsLine = before?.let { !reaches(it, word.first(), ANYWHERE_AHEAD) } ?: true)
             before = word.last()
             word.clear()
+            length = 0
         }
         glyphs.forEach { glyph ->
             if (glyph.isBlank || (word.isNotEmpty() && !reaches(word.last(), glyph, WORD_GAP))) closeWord()
-            if (!glyph.isBlank) word += glyph
+            if (length + glyph.text.length > MAX_WORD) closeWord()
+            if (!glyph.isBlank) {
+                word += glyph
+                length += glyph.text.length
+            }
         }
         closeWord()
         return words
@@ -53,13 +59,27 @@ internal object WordBreaker {
         val first = glyphs.first().quad
         val last = glyphs.last().quad
         return PageWord(
-            text = glyphs.joinToString("") { it.text },
+            text = bounded(glyphs.joinToString("") { it.text }),
             quad = Quad(first.upperLeft, last.upperRight, first.lowerLeft, last.lowerRight),
             startsLine = startsLine,
         )
     }
 
+    /** Les [MAX_WORD] premiers caractères de [text], sans séparer une paire de substitution. */
+    private fun bounded(text: String): String = when {
+        text.length <= MAX_WORD -> text
+        text[MAX_WORD - 1].isHighSurrogate() -> text.take(MAX_WORD - 1)
+        else -> text.take(MAX_WORD)
+    }
+
     private fun dot(a: Point, b: Point) = a.x * b.x + a.y * b.y
+
+    /**
+     * En caractères. Rien de réel n'en approche, et un mot doit tenir dans un envoi à l'appli : au-delà, il se coupe entre
+     * deux glyphes. Un seul glyphe peut les dépasser, PdfBox y fusionnant tous les accents posés sur lui : son texte
+     * s'arrête alors là.
+     */
+    const val MAX_WORD = 4096
 
     /** Cosinus de 20° : au-delà, le texte a changé de sens (mot tourné, légende verticale). */
     private const val SAME_DIRECTION = 0.94f

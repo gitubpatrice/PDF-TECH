@@ -8,7 +8,6 @@ import com.pdftech.pdf_tech.engine.contract.Refusal
 import com.pdftech.pdf_tech.engine.document.ExpectedEncryption.Companion.PUBLIC_KEY
 import com.pdftech.pdf_tech.engine.document.ExpectedEncryption.Companion.STANDARD
 import com.pdftech.pdf_tech.engine.job.JobCancelledException
-import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.encryption.AccessPermission
 import com.tom_roush.pdfbox.pdmodel.encryption.StandardProtectionPolicy
@@ -36,7 +35,7 @@ class EncryptionProbeTest {
 
     @Before
     fun setUp() {
-        PDFBoxResourceLoader.init(context)
+        PdfBoxSetup.init(context)
         owned.deleteRecursively()
         scratch.mkdirs()
     }

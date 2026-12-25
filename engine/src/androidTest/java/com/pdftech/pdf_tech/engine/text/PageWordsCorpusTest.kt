@@ -5,9 +5,9 @@ import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.Truth.assertWithMessage
 import com.pdftech.pdf_tech.engine.document.Corpus
 import com.pdftech.pdf_tech.engine.document.PageTree
+import com.pdftech.pdf_tech.engine.document.PdfBoxSetup
 import com.pdftech.pdf_tech.engine.document.TestOpenings
 import com.pdftech.pdf_tech.engine.document.objects
-import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
@@ -28,7 +28,7 @@ class PageWordsCorpusTest {
 
     @Before
     fun setUp() {
-        PDFBoxResourceLoader.init(instrumentation.targetContext)
+        PdfBoxSetup.init(instrumentation.targetContext)
         owned.deleteRecursively()
         owned.mkdirs()
     }
@@ -61,7 +61,9 @@ class PageWordsCorpusTest {
                 val label = "$name, page ${index + 1}"
                 val reading = reader.of(slot) {}
                 val missing = if (reading.isComplete) emptyList() else listOf("lecture incomplète")
-                (missing + differences(reading.words, page, inOrder = label !in REORDERED)).map { "$label : $it" }
+                // Rien de ce que la première lecture a rendu, tampons ou polices du cache, ne manque à la seconde.
+                val again = if (reader.of(slot) {}.words == reading.words) emptyList() else listOf("relue autrement")
+                (missing + again + differences(reading.words, page, inOrder = label !in REORDERED)).map { "$label : $it" }
             }
         }
 
