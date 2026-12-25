@@ -37,6 +37,11 @@
             android:name="com.pdftech.pdf_tech.engine.service.StuckOpeningProbeService"
             android:exported="false"
             android:process=":probe" />
+        <!-- La sonde dont les images dépassent le plafond de pixels : le budget natif du rendu s'y mesure. -->
+        <service
+            android:name="com.pdftech.pdf_tech.engine.service.BudgetProbeService"
+            android:exported="false"
+            android:process=":probe" />
         <service
             android:name="com.pdftech.pdf_tech.engine.service.OrphanService"
             android:exported="false"
