@@ -4,7 +4,7 @@ import com.pdftech.pdf_tech.engine.contract.Password
 import java.io.File
 import java.io.RandomAccessFile
 
-/** Les ouvertures des tests JVM : la vraie ouverture du moteur ([DocumentOpener]), sur un fichier. */
+/** Les ouvertures des tests, JVM et instrumentés : la vraie ouverture du moteur ([DocumentOpener]), sur un fichier. */
 internal object TestOpenings {
     /** Un débordement sans plafond qui compte : ces tests ne mesurent pas le disque. */
     const val UNBOUNDED = Long.MAX_VALUE

@@ -238,3 +238,10 @@ le mot de passe utilisateur vide) et des fichiers des deux parts, le corpus rée
 d'objets de la passe d'avant PdfBox, régularité et places de l'arbre des pages, par la règle du moteur réécrite en
 Python. `SessionAnalysisCorpusTest` en calcule l'issue de chaque analyse sous les plafonds de l'appareil. À régénérer
 après `pivoter.json`, donc après tout changement du corpus.
+
+## Oracle des mots d'une page (`texte.json`, D-062, D.1)
+
+`tools/make_oracle_texte.py` le tire de PDFium (pypdfium2) : pour chaque fichier versionné que PdfBox ouvre dans une
+session (`analyse.json`), et chaque page, les caractères visibles dans l'ordre où PDFium les lit, et leurs centres en
+dixièmes de point ; d'un chiffré, son jumeau en clair. `PageWordsCorpusTest` y compare les mots du moteur, au caractère
+et à la place. À régénérer après `analyse.json`, donc après tout changement du corpus.

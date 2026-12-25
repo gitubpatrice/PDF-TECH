@@ -88,6 +88,10 @@ Suites :
     même sous une session analysée, et à sa libération ; l'original changé sous la session, vu avant un rendu qui le lirait et autour de
     l'analyse, dit à l'appli qui ferme la sienne (`FileStampTest`) ; le tas épuisé par un rendu, dit au client qui
     arrête `:probe` sans accuser de session, et l'image qui ne passe pas la frontière (`RenderReplyTest`).
+  - `texte` : les mots d'une page (D-062, D.1) : le découpage et les débuts de ligne (`WordBreakerTest`) ; le plafond de
+    glyphes, dans la page et dans un formulaire, l'annulation entre deux glyphes et entre deux opérateurs, une page
+    illisible qui laisse les autres, la police lue une fois, l'ordre du contenu (`PageWordsTest`) ; chaque page du
+    corpus contre PDFium (`PageWordsCorpusTest`).
 
 Un test des mesures (`PartEMeasuresTest`, `RelaunchMeasuresTest`) se joue dans l'APK des mesures, non debuggable
 (`-Ppdftech.mesures=true`), avec `-e mesures 1`. Une méthode nommée qui se saute (un corpus absent de l'émulateur) ne
@@ -151,6 +155,9 @@ MEASURED = "mesuré"
 
 # Chaque classe de test que nomme un sabotage, sous PACKAGE, et où elle tourne.
 TESTS = {
+    "WordBreakerTest": ("text.WordBreakerTest", JVM),
+    "PageWordsTest": ("text.PageWordsTest", INSTRUMENTED),
+    "PageWordsCorpusTest": ("text.PageWordsCorpusTest", INSTRUMENTED),
     "FrontierTest": ("service.FrontierTest", INSTRUMENTED),
     "EngineProcessTest": ("service.EngineProcessTest", INSTRUMENTED),
     "DocumentStageTest": ("service.DocumentStageTest", INSTRUMENTED),
@@ -3738,7 +3745,69 @@ SESSIONS = [Sabotage(*entry) for entry in [
      "SessionRouteCorpusTest#eachVersionedOpeningTakesTheExpectedRoute", SOURCES, 0, 35),
 ]]
 
+CORPUS_WORDS = "PageWordsCorpusTest#everyPageCarriesTheWordsPdfiumSees"
+
+# Les mots d'une page (D-062, D.1).
+TEXTE = [Sabotage(*each) for each in [
+    ("écart mesuré dans la page affichée", "text/WordBreaker.kt",
+     "val gap = dx * previous.advance.x + dy * previous.advance.y - previous.width",
+     "val gap = dx - previous.width",
+     "WordBreakerTest"),
+    ("mots jamais coupés sans glyphe d'espace", "text/WordBreaker.kt",
+     "private const val WORD_GAP = 0.15f", "private const val WORD_GAP = 1f",
+     "WordBreakerTest"),
+    ("retour en arrière resté dans le mot", "text/WordBreaker.kt",
+     "gap in -BACKTRACK * size..farthest * size", "gap <= farthest * size",
+     "WordBreakerTest"),
+    ("début de ligne jugé à l'écart d'un mot", "text/WordBreaker.kt",
+     "!reaches(it, word.first(), ANYWHERE_AHEAD)", "!reaches(it, word.first(), WORD_GAP)",
+     "WordBreakerTest"),
+    ("glyphe sans texte resté dans le mot", "text/WordBreaker.kt",
+     "if (!glyph.isBlank) word += glyph", "if (glyph.text != \" \") word += glyph",
+     "WordBreakerTest"),
+    ("plafond de glyphes sans effet", "text/GlyphCollector.kt",
+     "        if (isFull) throw TooManyGlyphsException()" + NL, "",
+     "PageWordsTest#aReadingStopsAtTheCeiling"),
+    ("plafond d'un glyphe de moins", "text/GlyphCollector.kt",
+     "seen > maxGlyphs", "seen >= maxGlyphs",
+     "PageWordsTest#aPageOfAsManyGlyphsAsTheCeilingIsRead"),
+    ("plafond dépassé dit illisible", "text/PageWords.kt",
+     "collector.isFull -> PageReading.TooLarge", "false -> PageReading.TooLarge",
+     "PageWordsTest#aPageBeyondTheCeilingIsTooLarge"),
+    ("annulation sourde entre deux glyphes", "text/GlyphCollector.kt",
+     "        checkpoint()" + NL + "        seen++", "        seen++",
+     "PageWordsTest#aReadingIsCancelledInTheMiddleOfOneText"),
+    ("annulation sourde entre deux opérateurs", "text/GlyphCollector.kt",
+     "        checkpoint()" + NL + "        super.processOperator", "        super.processOperator",
+     "PageWordsTest#aReadingIsCancelledAmongFormsWithoutText"),
+    ("annulation avalée dite page illisible", "text/PageWords.kt",
+     "        checkpoint()" + NL + "        return when", "        return when",
+     "PageWordsTest#aReadingIsCancelledInTheMiddleOfOneText"),
+    ("page illisible qui arrête la lecture", "text/PageWords.kt",
+     "} catch (expected: IOException) {" + NL + "                    null",
+     "} catch (expected: IOException) {" + NL + "                    throw expected",
+     "PageWordsTest#aPagePdfBoxCannotReadLeavesTheOthers"),
+    ("page illisible dite sans texte", "text/PageWords.kt",
+     "glyphs == null -> PageReading.Unreadable", "glyphs == null -> PageReading.Words(emptyList())",
+     "PageWordsTest#aPagePdfBoxCannotReadLeavesTheOthers"),
+    ("police relue à chaque emploi", "text/PageWords.kt",
+     "PDResources(it.cosObject, cache)", "PDResources(it.cosObject, null)",
+     "PageWordsTest#aFontNamedAHundredTimesIsReadOnce"),
+    ("glyphes séparés par article", "text/GlyphCollector.kt",
+     "setShouldSeparateByBeads(false)", "setShouldSeparateByBeads(true)",
+     "PageWordsTest#wordsStayInTheOrderOfTheContentWhateverTheArticles"),
+    ("coin de la zone visible oublié", "text/GlyphCollector.kt",
+     "Point(matrix.translateX + origin.lowerLeftX, matrix.translateY + origin.lowerLeftY)",
+     "Point(matrix.translateX, matrix.translateY)",
+     CORPUS_WORDS),
+    ("avance mesurée le long de la page", "text/GlyphCollector.kt",
+     "width = hypot(position.endX - matrix.translateX, position.endY - matrix.translateY)",
+     "width = position.width",
+     CORPUS_WORDS),
+]]
+
 SUITES = {
+    "texte": ("PageWordsTest", TEXTE),
     "frontiere": ("FrontierTest", FRONTIER),
     "document": ("DocumentOpenerTest", DOCUMENT),
     "garde": ("GuardOracleTest", GARDE),
