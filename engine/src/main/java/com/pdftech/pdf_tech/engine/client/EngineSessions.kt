@@ -76,7 +76,7 @@ internal class EngineSessions(
                 // La session est l'usager de `:pdf`, jusqu'à sa fin.
                 outcome is Outcome.Done -> Unit
                 outcome != null || !started -> use.close()
-                else -> scope.abandon(link, id, listener.opening, graceMillis) { opening ->
+                else -> scope.abandon(link, listener.opening, graceMillis, { link.cancel(id) }) { opening ->
                     (opening as? SessionOpening.Opened)?.discard()
                     use.close()
                 }

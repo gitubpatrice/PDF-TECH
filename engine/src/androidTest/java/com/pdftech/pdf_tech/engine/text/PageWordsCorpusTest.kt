@@ -3,6 +3,9 @@ package com.pdftech.pdf_tech.engine.text
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.Truth.assertWithMessage
+import com.pdftech.pdf_tech.engine.contract.PageWord
+import com.pdftech.pdf_tech.engine.contract.Point
+import com.pdftech.pdf_tech.engine.contract.Quad
 import com.pdftech.pdf_tech.engine.document.Corpus
 import com.pdftech.pdf_tech.engine.document.PageTree
 import com.pdftech.pdf_tech.engine.document.PdfBoxSetup

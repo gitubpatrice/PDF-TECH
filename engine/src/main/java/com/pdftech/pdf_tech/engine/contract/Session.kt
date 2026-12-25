@@ -35,6 +35,15 @@ public interface Session : AutoCloseable {
     public suspend fun render(page: Int, frame: PageFrame): Rendering
 
     /**
+     * Le texte de la page [page] (de 0 à [pages] − 1). Demandé pendant l'analyse, il en attend la fin ; une session qui ne
+     * fait que rendre n'en a pas ([PageText.Unavailable]). Un texte à la fois : un second attend le premier. Une coroutine
+     * annulée arrête la lecture.
+     *
+     * @throws IllegalArgumentException [page] n'est pas une page du document.
+     */
+    public suspend fun text(page: Int): PageText
+
+    /**
      * Ferme la session sans attendre : plus rien ne s'y rend. Idempotent. Son espace de travail reste au moteur
      * jusqu'à [SessionState.Ended] (B4).
      */

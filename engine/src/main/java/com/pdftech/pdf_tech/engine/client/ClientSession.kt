@@ -3,6 +3,8 @@ package com.pdftech.pdf_tech.engine.client
 import android.os.RemoteException
 import com.pdftech.pdf_tech.engine.contract.PageFrame
 import com.pdftech.pdf_tech.engine.contract.PageSize
+import com.pdftech.pdf_tech.engine.contract.PageText
+import com.pdftech.pdf_tech.engine.contract.PageWord
 import com.pdftech.pdf_tech.engine.contract.Rendering
 import com.pdftech.pdf_tech.engine.contract.Session
 import com.pdftech.pdf_tech.engine.contract.SessionLoss
@@ -14,11 +16,13 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.util.Collections
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Une [Session] côté appli (D-062, B) : le binder de la session dans `:pdf`, son état, et ses rendus, l'un après
- * l'autre et sous leur échéance ([calls], B7). Elle est un usager de `:pdf` ([use]) jusqu'à sa fin.
+ * Une [Session] côté appli (D-062, B) : le binder de la session dans `:pdf`, son état, ses rendus, l'un après l'autre
+ * et sous leur échéance ([calls], B7), et le texte de ses pages, une page à la fois (D.2.3). Elle est un usager de
+ * `:pdf` ([use]) jusqu'à sa fin.
  *
  * Son état est celui que tient l'écouteur ([SessionListener.state]) : l'issue de l'analyse y est déjà si elle est
  * arrivée avant elle (B.4, point 9). Sa fin vient de `:pdf` : l'accusé de sa libération qui suit [close]
@@ -38,6 +42,7 @@ internal class ClientSession(
     private val remote = opened.remote
     private val current = listener.state
     private val renders = Mutex()
+    private val texts = Mutex()
     private val ending = AtomicBoolean(false)
 
     @Volatile
@@ -63,9 +68,28 @@ internal class ClientSession(
     }
 
     override suspend fun render(page: Int, frame: PageFrame): Rendering {
-        require(page in 0 until pages) { "page $page hors des $pages pages du document" }
+        requirePage(page)
         return renders.withLock {
             if (!current.value.isOpen) Rendering.Ended else calls.call(link, ::discard) { rendered(page, frame) }
+        }
+    }
+
+    override suspend fun text(page: Int): PageText {
+        requirePage(page)
+        return texts.withLock {
+            // Écrits par les fils du Binder, l'un après l'autre ; lus après la fin de la tâche.
+            val words = Collections.synchronizedList(mutableListOf<PageWord>())
+            val end = calls.task(link, remote, SessionDemand.Text(page)) { part ->
+                when (part) {
+                    is SessionPart.Words -> words += part.words
+                }
+            }
+            when (end) {
+                is SessionTaskEnd.TextRead -> PageText.Read(words.toList(), end.isComplete)
+                is SessionTaskEnd.Failed -> PageText.Failed(end.failure)
+                // Annulée, une tâche ne répond qu'à un client qui ne l'attend plus.
+                SessionTaskEnd.Unavailable, SessionTaskEnd.Cancelled -> PageText.Unavailable
+            }
         }
     }
 
@@ -124,6 +148,9 @@ internal class ClientSession(
         }
         return moved
     }
+
+    private fun requirePage(page: Int) =
+        require(page in 0 until pages) { "page $page hors des $pages pages du document" }
 
     private val SessionState.isOpen: Boolean get() = this !is SessionState.Closing && this !is SessionState.Ended
 

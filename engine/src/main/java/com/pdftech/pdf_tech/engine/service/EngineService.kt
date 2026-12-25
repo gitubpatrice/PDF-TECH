@@ -21,7 +21,7 @@ internal class EngineService : Service() {
     private val binder by lazy {
         val root = WorkspaceRef.rootIn(this)
         val tools = Tools.ofThisProcess()
-        val sessions = SessionRules(PdfRendererOpener, tools.sessionLimits, tools.analysisLimits)
+        val sessions = SessionRules(PdfRendererOpener, tools.sessionLimits)
         EngineBinder(tools, Workspaces(root, DiskSpace.of(this)), sessions)
     }
 

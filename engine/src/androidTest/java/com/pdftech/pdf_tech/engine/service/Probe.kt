@@ -596,8 +596,7 @@ open class ProbeService(private val graceMillis: Long = GRACE_MILLIS) : Service(
             Workspaces(root, space, mainMemoryBytes = 0),
             SessionRules(
                 raster,
-                SESSION_LIMITS,
-                Tools.ofThisProcess().analysisLimits,
+                Tools.ofThisProcess().sessionLimits.let { SessionLimits(INPUT_LIMITS, it.analysis, it.pageCharacters) },
                 PLACE_WAIT_MILLIS,
                 ProbeAnalysis,
                 ProbeEncryption,
@@ -620,8 +619,8 @@ open class ProbeService(private val graceMillis: Long = GRACE_MILLIS) : Service(
         const val SESSION_INPUT_BYTES = 64L * 1024
         val binders = AtomicInteger()
 
-        /** Les plafonds des sessions de la sonde : ceux de Pivoter, la taille d'une entrée resserrée. */
-        private val SESSION_LIMITS = tightened(inputBytes = SESSION_INPUT_BYTES, encryptedInputBytes = SESSION_INPUT_BYTES)
+        /** Les plafonds de l'entrée d'une session de la sonde : ceux de Pivoter, la taille resserrée. */
+        private val INPUT_LIMITS = tightened(inputBytes = SESSION_INPUT_BYTES, encryptedInputBytes = SESSION_INPUT_BYTES)
     }
 }
 

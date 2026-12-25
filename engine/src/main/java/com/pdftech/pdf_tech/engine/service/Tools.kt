@@ -5,7 +5,6 @@ import com.pdftech.pdf_tech.engine.contract.ToolRequest
 import com.pdftech.pdf_tech.engine.document.Limits
 import com.pdftech.pdf_tech.engine.document.Modification
 import com.pdftech.pdf_tech.engine.document.ModificationKind
-import com.pdftech.pdf_tech.engine.document.ToolLimits
 import com.pdftech.pdf_tech.engine.job.DocumentWork
 import com.pdftech.pdf_tech.engine.pages.Rotate
 
@@ -17,18 +16,16 @@ internal class Tools(heapBytes: Long) : ToolDispatcher {
     private val rotate = Limits.ROTATE.forHeap(heapBytes)
 
     /**
-     * Les plafonds de ce qu'une session de la visionneuse lit de son entrée avant PdfRenderer, au même tas : la copie
-     * d'un tube (D-062, B5.1), la sonde de chiffrement et la détection d'une révision cachée (B.5). Ceux de Pivoter,
-     * jusqu'à ce que la partie C fixe les siens.
+     * Les plafonds d'une session de la visionneuse, PROVISOIRES : la partie C mesure les siens, et retranche leur réserve
+     * du tas des outils. D'ici là, un outil et une session analysée, chacun à son plafond, peuvent manquer de mémoire
+     * ensemble. Son entrée a ceux de Pivoter, au même tas ; son analyse, ceux de Pivoter sur le sixième du tas, la valeur
+     * prudente de C1 ; une page, [PAGE_CHARACTERS].
      */
-    val sessionLimits: ToolLimits get() = rotate
-
-    /**
-     * Les plafonds de l'analyse d'une session (D-062, B.4, point 4) : ceux de Pivoter sur le sixième du tas, la valeur
-     * prudente de C1. PROVISOIRES : la partie C mesure ceux de la visionneuse, et retranche leur réserve du tas des
-     * outils. D'ici là, un outil et une session analysée, chacun à son plafond, peuvent manquer de mémoire ensemble.
-     */
-    val analysisLimits: ToolLimits = Limits.ROTATE.forHeap(heapBytes / ANALYSIS_HEAP_SHARE)
+    val sessionLimits = SessionLimits(
+        input = rotate,
+        analysis = Limits.ROTATE.forHeap(heapBytes / ANALYSIS_HEAP_SHARE),
+        pageCharacters = PAGE_CHARACTERS,
+    )
 
     override fun route(request: ToolRequest<*>): DocumentWork = when (request) {
         is RotatePages -> DocumentWork(
@@ -40,8 +37,11 @@ internal class Tools(heapBytes: Long) : ToolDispatcher {
     }
 
     companion object {
-        /** La part du tas que prennent, provisoirement, les plafonds de l'analyse d'une session ([analysisLimits]). */
+        /** La part du tas que prennent, provisoirement, les plafonds de l'analyse d'une session ([sessionLimits]). */
         private const val ANALYSIS_HEAP_SHARE = 6
+
+        /** Bien plus qu'une page de texte dense, une dizaine de milliers ; provisoire, aucune mesure ne le fixe encore. */
+        private const val PAGE_CHARACTERS = 50_000
 
         /**
          * Le répartiteur du processus qui l'appelle, `:pdf` en production. ART fixe la limite de son tas au démarrage

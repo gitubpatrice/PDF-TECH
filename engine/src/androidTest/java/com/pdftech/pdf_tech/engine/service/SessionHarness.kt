@@ -18,6 +18,7 @@ import com.pdftech.pdf_tech.engine.client.Frontier
 import com.pdftech.pdf_tech.engine.client.IEngineService
 import com.pdftech.pdf_tech.engine.client.ISession
 import com.pdftech.pdf_tech.engine.client.ISessionListener
+import com.pdftech.pdf_tech.engine.client.ISessionTaskListener
 import com.pdftech.pdf_tech.engine.client.InputOpener
 import com.pdftech.pdf_tech.engine.client.InputSource
 import com.pdftech.pdf_tech.engine.client.JobResult
@@ -27,6 +28,7 @@ import com.pdftech.pdf_tech.engine.client.SessionCalls
 import com.pdftech.pdf_tech.engine.client.SessionListener
 import com.pdftech.pdf_tech.engine.client.SessionOpening
 import com.pdftech.pdf_tech.engine.client.SessionRequest
+import com.pdftech.pdf_tech.engine.client.SessionTaskRequest
 import com.pdftech.pdf_tech.engine.contract.InputRef
 import com.pdftech.pdf_tech.engine.contract.Outcome
 import com.pdftech.pdf_tech.engine.contract.PageFit
@@ -230,11 +232,11 @@ internal abstract class SessionHarness(
     protected fun rulesInThisProcess(
         raster: RasterOpener = PdfRendererOpener,
         inputLimits: ToolLimits = Limits.ROTATE,
-        analysisLimits: ToolLimits = Tools.ofThisProcess().analysisLimits,
+        analysisLimits: ToolLimits = Tools.ofThisProcess().sessionLimits.analysis,
         placeWaitMillis: Long = 0,
         pdfBox: PdfBoxOpener = PdfBoxOpener(DocumentOpener::open),
         prober: EncryptionProber = EncryptionProber(DocumentOpener::probe),
-    ) = SessionRules(raster, inputLimits, analysisLimits, placeWaitMillis, pdfBox, prober)
+    ) = SessionRules(raster, SessionLimits(inputLimits, analysisLimits, PAGE_CHARACTERS), placeWaitMillis, pdfBox, prober)
 
     /** [test] sur un lien du service de la sonde, délié à la fin. */
     protected fun withLink(test: (EngineConnection) -> Unit) {
@@ -347,8 +349,17 @@ internal abstract class SessionHarness(
         val EMPTY = object : ISession.Stub() {
             override fun render(page: Int, frame: PageFrame): RenderReply? = null
 
+            override fun start(request: SessionTaskRequest, listener: ISessionTaskListener) = Unit
+
+            override fun cancel(id: Long) = Unit
+
+            override fun acknowledge(id: Long) = Unit
+
             override fun close() = Unit
         }
+
+        /** Les caractères d'une page que lit une session servie dans le processus du test. */
+        const val PAGE_CHARACTERS = 100_000
 
         /** Le recul d'une date ([redate]) : plusieurs secondes, l'API 26 n'en lisant pas la fraction. */
         const val REDATED_MILLIS = 10_000L

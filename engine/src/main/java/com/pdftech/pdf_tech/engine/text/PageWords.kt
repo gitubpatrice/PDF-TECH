@@ -1,5 +1,6 @@
 package com.pdftech.pdf_tech.engine.text
 
+import com.pdftech.pdf_tech.engine.contract.PageWord
 import com.pdftech.pdf_tech.engine.document.DocumentOpener
 import com.pdftech.pdf_tech.engine.document.OpenedDocument
 import com.pdftech.pdf_tech.engine.document.PdfBoxCaches

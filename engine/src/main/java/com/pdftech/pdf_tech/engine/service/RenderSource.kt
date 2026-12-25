@@ -80,7 +80,7 @@ internal class RenderSource(
                 val chain = StructureCheck.chain(bytes)
                 val encryption = if (StructureCheck.namesEncryption(bytes, chain)) probed(file, workspace) else null
                 val judged = affected && encryption !is EncryptionProbe.Refused
-                encryption to if (judged) rules.inputLimits.hiddenRevision(bytes, chain, ::checkpoint) else HiddenRevision.NONE
+                encryption to if (judged) rules.limits.input.hiddenRevision(bytes, chain, ::checkpoint) else HiddenRevision.NONE
             }
         } catch (expected: IOException) {
             // Une lecture qui échoue, ou une mémoire de travail qui manque à la sonde : rien ne se conclut.
@@ -91,7 +91,7 @@ internal class RenderSource(
 
     /** La sonde de [file] (B.5, point 2), sur la voie. */
     private fun probed(file: ParcelFileDescriptor, workspace: Workspace): EncryptionProbe = lane.run {
-        admittedRead(file, rules.inputLimits.withoutStreams(), workspace, ::checkpoint) { channel, memory ->
+        admittedRead(file, rules.limits.input.withoutStreams(), workspace, ::checkpoint) { channel, memory ->
             rules.prober.probe(channel, password, memory, ::checkpoint)
         }.orIfRefused { EncryptionProbe.Unread }
     }

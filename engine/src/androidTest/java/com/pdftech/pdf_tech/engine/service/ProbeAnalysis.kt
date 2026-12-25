@@ -5,6 +5,9 @@ import com.pdftech.pdf_tech.engine.document.DocumentOpener
 import com.pdftech.pdf_tech.engine.document.Opening
 import com.pdftech.pdf_tech.engine.document.PdfMemory
 import com.pdftech.pdf_tech.engine.document.disguisedOutOfMemory
+import com.tom_roush.pdfbox.cos.COSObject
+import com.tom_roush.pdfbox.pdmodel.DefaultResourceCache
+import com.tom_roush.pdfbox.pdmodel.font.PDFont
 import java.io.File
 import java.nio.channels.FileChannel
 import java.util.concurrent.TimeUnit
@@ -15,7 +18,8 @@ import java.util.concurrent.TimeUnit
  * - [LOOPS] : elle lit son point d'annulation toutes les [STEP_MILLIS], une minute au plus ;
  * - [DEAF] : elle dort une minute sans le lire, comme une boucle sans point d'annulation ;
  * - [EXHAUSTS] : elle lève un manque de mémoire, comme PdfBox sur un document qui épuise le tas ;
- * - [EXHAUSTS_DISGUISED] : de même, sous la forme qu'Android lui donne parfois (`meansOutOfMemory`).
+ * - [EXHAUSTS_DISGUISED] : de même, sous la forme qu'Android lui donne parfois (`meansOutOfMemory`) ;
+ * - [EXHAUSTS_LATER] : elle réussit, et c'est la première police qu'une tâche lit qui épuise le tas (D.2.3).
  *
  * Entrée dans sa boucle, elle le dit par [BLOCKED], un fichier de sa mémoire de travail, dans l'espace de la session :
  * le test sait alors l'analyse en cours. PdfRenderer ignore le mot de passe d'une session ; seule l'analyse le lit.
@@ -25,6 +29,7 @@ internal object ProbeAnalysis : PdfBoxOpener {
     val DEAF = Password("analyse-sourde")
     val EXHAUSTS = Password("analyse-qui-epuise")
     val EXHAUSTS_DISGUISED = Password("analyse-qui-epuise-deguisee")
+    val EXHAUSTS_LATER = Password("tache-qui-epuise")
     const val BLOCKED = "analyse-bloquee"
 
     private const val BLOCKED_MILLIS = 60_000L
@@ -36,8 +41,15 @@ internal object ProbeAnalysis : PdfBoxOpener {
             DEAF.text -> channel.use { blocked(memory) {} }
             EXHAUSTS.text -> channel.use { throw OutOfMemoryError("la sonde épuise le tas dans l'analyse") }
             EXHAUSTS_DISGUISED.text -> channel.use { throw disguisedOutOfMemory() }
+            EXHAUSTS_LATER.text -> DocumentOpener.open(channel, null, memory, checkpoint).also { opening ->
+                (opening as Opening.Opened).document.document.resourceCache = ExhaustingCache
+            }
             else -> DocumentOpener.open(channel, password, memory, checkpoint)
         }
+
+    private object ExhaustingCache : DefaultResourceCache() {
+        override fun getFont(indirect: COSObject): PDFont = throw OutOfMemoryError("la sonde épuise le tas dans une tâche")
+    }
 
     /** Dit l'analyse bloquée, puis fait [step] toutes les [STEP_MILLIS], une minute au plus ; n'ouvre jamais rien. */
     private fun blocked(memory: PdfMemory, step: () -> Unit): Nothing {

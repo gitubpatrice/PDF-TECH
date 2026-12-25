@@ -2,6 +2,8 @@ package com.pdftech.pdf_tech.engine.text
 
 import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.Truth.assertWithMessage
+import com.pdftech.pdf_tech.engine.contract.PageWord
+import com.pdftech.pdf_tech.engine.contract.Point
 import org.junit.jupiter.api.Test
 import kotlin.math.cos
 import kotlin.math.sin

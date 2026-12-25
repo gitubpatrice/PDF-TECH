@@ -42,7 +42,7 @@ internal class RewrittenCopy(
     private val input: InputRef,
     private val checkpoint: () -> Unit,
 ) {
-    private val limits = rules.inputLimits
+    private val limits = rules.limits.input
 
     // La copie, une fois créée : son lecteur passe à l'appelant si elle est écrite ; le reste se ferme à la fin.
     private var copy: ViewCopy? = null

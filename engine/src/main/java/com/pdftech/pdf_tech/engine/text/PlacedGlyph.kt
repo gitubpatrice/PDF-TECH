@@ -1,5 +1,6 @@
 package com.pdftech.pdf_tech.engine.text
 
+import com.pdftech.pdf_tech.engine.contract.Point
 import com.tom_roush.pdfbox.pdmodel.common.PDRectangle
 import com.tom_roush.pdfbox.text.TextPosition
 import kotlin.math.hypot

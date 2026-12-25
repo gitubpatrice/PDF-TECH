@@ -1,9 +1,10 @@
 package com.pdftech.pdf_tech.engine.service
 
-import android.os.ParcelFileDescriptor
 import com.pdftech.pdf_tech.engine.client.ISessionListener
 import com.pdftech.pdf_tech.engine.client.JobEnd
 import com.pdftech.pdf_tech.engine.client.SessionRequest
+import com.pdftech.pdf_tech.engine.client.SessionTaskEnd
+import com.pdftech.pdf_tech.engine.client.exhaustsEngine
 import com.pdftech.pdf_tech.engine.client.wire
 import com.pdftech.pdf_tech.engine.contract.Failure
 import com.pdftech.pdf_tech.engine.contract.Password
@@ -12,7 +13,6 @@ import com.pdftech.pdf_tech.engine.document.CheckpointSlot
 import com.pdftech.pdf_tech.engine.document.DocumentFacts
 import com.pdftech.pdf_tech.engine.document.DocumentOpener
 import com.pdftech.pdf_tech.engine.document.InputReadException
-import com.pdftech.pdf_tech.engine.document.OpenedDocument
 import com.pdftech.pdf_tech.engine.document.Opening
 import com.pdftech.pdf_tech.engine.document.PdfBoxCaches
 import com.pdftech.pdf_tech.engine.document.PdfMemory
@@ -53,11 +53,11 @@ internal class SessionAnalysis(
     private val originalChanged: () -> Unit,
     private val exhausted: () -> Boolean,
 ) : AnalysedPlace.Holder {
-    private val limits = rules.analysisLimits
+    private val limits = rules.limits.analysis
     private val slot = CheckpointSlot()
 
     // Le document de PdfBox, tenu jusqu'à la libération quand il est analysé ; lu et écrit sur le seul fil de la session.
-    private var document: OpenedDocument? = null
+    private var document: AnalysedDocument? = null
 
     /** Sa session n'est plus ouverte : elle rend la place analysée à sa libération. */
     override val leaving: Boolean get() = !open()
@@ -67,12 +67,13 @@ internal class SessionAnalysis(
         val end = when {
             !request.analysis -> notAsked
             !EngineRuntime.analysedPlace.take(this, rules.placeWaitMillis) { leaving } -> placeTaken
-            else -> unlessChanged(file) { analysed(file.descriptor, workspace, rasterPages) }
+            else -> unlessChanged(file) { analysed(file, workspace, rasterPages) }
         }
         if (end != AnalysisEnd.Analysed) close()
         when (end) {
-            AnalysisEnd.Analysed -> say { listener.analysed() }
-            is AnalysisEnd.RenderOnly -> say { listener.renderOnly(end.reason.wire) }
+            // Une issue ne se dit qu'à une session encore ouverte.
+            AnalysisEnd.Analysed -> if (open()) sent { listener.analysed() }
+            is AnalysisEnd.RenderOnly -> if (open()) sent { listener.renderOnly(end.reason.wire) }
             AnalysisEnd.Cancelled -> Unit
             // Dit même à une session fermée : le client arrête un `:pdf` épuisé (point 10).
             AnalysisEnd.Exhausted -> if (exhausted()) sent { listener.exhausted() }
@@ -95,6 +96,31 @@ internal class SessionAnalysis(
     }
 
     /**
+     * Un pas de [work], une tâche de la session ([SessionTasks]), sur son fil, le document analysé lu sous [checkpoint]. Sans
+     * document analysé, ou dans un processus épuisé, il n'y a rien à lire ; l'original changé perd la session (C.1, point 4).
+     * Le tas que le pas épuise épuise le processus, comme dans l'analyse. Ce qu'il laisse à PdfBox s'oublie aussitôt : sans
+     * outil, rien d'autre ne le viderait.
+     */
+    fun step(work: SessionWork, checkpoint: () -> Unit): SessionStep {
+        val held = document
+        return when {
+            held == null || EngineRuntime.isExhausted -> unavailable
+            held.hasChanged -> unavailable.also { originalChanged() }
+            else -> try {
+                endingIn(::stepEnded) { slot.during(checkpoint) { work.next(held, checkpoint) } }
+            } finally {
+                PdfBoxCaches.clear()
+            }
+        }
+    }
+
+    /** Un pas que [end] a fait finir avant son terme ; le tas épuisé, au premier épuisement, se dit au client. */
+    private fun stepEnded(end: JobEnd): SessionStep {
+        if (end.exhaustsEngine && exhausted()) sent { listener.exhausted() }
+        return SessionStep.Ended(sessionTaskEndOf(end))
+    }
+
+    /**
      * L'issue [analysed] de [file], s'il est resté l'original de l'ouverture (C.1, point 4) : changé, PdfBox ne le lit
      * pas ; changé pendant qu'il le lisait, son issue ne vaut rien. L'annulation et le tas épuisé restent les leurs : la
      * session se ferme, ou `:pdf` s'arrête.
@@ -106,7 +132,7 @@ internal class SessionAnalysis(
     }
 
     /** L'issue de l'analyse ; ce qui la fait finir avant son terme, traduit par [analysisEndOf] (R-22). */
-    private fun analysed(file: ParcelFileDescriptor, workspace: Workspace, rasterPages: Int): AnalysisEnd =
+    private fun analysed(file: SessionInput.Readable, workspace: Workspace, rasterPages: Int): AnalysisEnd =
         endingIn(::analysisEndOf) {
             try {
                 slot.during(::checkpoint) { judged(file, workspace, rasterPages) }
@@ -123,18 +149,18 @@ internal class SessionAnalysis(
      * prend, le ferme sur un refus et à la fermeture du document ; le descripteur de la session reste à la session
      * (point 5).
      */
-    private fun judged(file: ParcelFileDescriptor, workspace: Workspace, rasterPages: Int): AnalysisEnd =
-        admittedRead(file, limits, workspace, slot::check) { channel, memory ->
-            opened(rules.pdfBox.open(channel, request.password, memory, slot::check), rasterPages)
+    private fun judged(file: SessionInput.Readable, workspace: Workspace, rasterPages: Int): AnalysisEnd =
+        admittedRead(file.descriptor, limits, workspace, slot::check) { channel, memory ->
+            opened(rules.pdfBox.open(channel, request.password, memory, slot::check), file, rasterPages)
         }.orIfRefused { AnalysisEnd.RenderOnly(RenderOnlyReason.TOO_LARGE) }
 
     /**
-     * Le verdict sur ce qu'a donné l'ouverture : un refus de PdfBox (mot de passe, illisible) laisse le document se
-     * regarder (B1) ; ouvert, la session le tient, et ses faits sont jugés sous [OpenedDocument.checked].
+     * Le verdict sur ce qu'a donné l'ouverture de [file] : un refus de PdfBox (mot de passe, illisible) laisse le document se
+     * regarder (B1) ; ouvert, la session le tient, et ses faits sont jugés sous `OpenedDocument.checked`.
      */
-    private fun opened(opening: Opening, rasterPages: Int): AnalysisEnd = when (opening) {
+    private fun opened(opening: Opening, file: SessionInput.Readable, rasterPages: Int): AnalysisEnd = when (opening) {
         is Opening.Refused -> AnalysisEnd.RenderOnly(RenderOnlyReason.UNREADABLE)
-        is Opening.Opened -> opening.document.also { document = it }.let { opened ->
+        is Opening.Opened -> opening.document.also { document = AnalysedDocument(it, file) }.let { opened ->
             opened.checked { verdictOn(opened.facts, rasterPages) }
         }
     }
@@ -151,14 +177,10 @@ internal class SessionAnalysis(
         if (!open()) throw JobCancelledException()
     }
 
-    /** Dit [call] au client, si la session est encore ouverte. */
-    private inline fun say(call: () -> Unit) {
-        if (open()) sent(call)
-    }
-
     private companion object {
         val notAsked = AnalysisEnd.RenderOnly(RenderOnlyReason.NOT_ASKED)
         val placeTaken = AnalysisEnd.RenderOnly(RenderOnlyReason.PLACE_TAKEN)
+        val unavailable = SessionStep.Ended(SessionTaskEnd.Unavailable)
 
         /** Le point de la fermeture du document : rien à annuler. */
         val NOTHING_TO_CANCEL: () -> Unit = {}

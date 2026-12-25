@@ -8,12 +8,16 @@ import com.pdftech.pdf_tech.engine.client.Frontier
 import com.pdftech.pdf_tech.engine.client.IInputSource
 import com.pdftech.pdf_tech.engine.client.ISession
 import com.pdftech.pdf_tech.engine.client.ISessionListener
+import com.pdftech.pdf_tech.engine.client.ISessionTaskListener
 import com.pdftech.pdf_tech.engine.client.JobEnd
 import com.pdftech.pdf_tech.engine.client.JobResult
 import com.pdftech.pdf_tech.engine.client.RenderMark
 import com.pdftech.pdf_tech.engine.client.RenderReply
 import com.pdftech.pdf_tech.engine.client.RenderResult
 import com.pdftech.pdf_tech.engine.client.SessionRequest
+import com.pdftech.pdf_tech.engine.client.SessionTaskEnd
+import com.pdftech.pdf_tech.engine.client.SessionTaskRequest
+import com.pdftech.pdf_tech.engine.client.TaskEnd
 import com.pdftech.pdf_tech.engine.client.callerIsThisApp
 import com.pdftech.pdf_tech.engine.client.exhaustsEngine
 import com.pdftech.pdf_tech.engine.contract.Failure
@@ -37,20 +41,24 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.withLock
 
 /**
- * Les règles des sessions de la visionneuse, que le service reçoit (D-062, B) : l'ouvreur de leurs documents ; les
- * plafonds de ce que la session lit de son entrée avant PdfRenderer ([RenderSource]) : la copie d'un tube (B5.1), sa
- * sonde de chiffrement et la détection d'une révision cachée (B.5) ; les plafonds de son analyse (B.4, point 4) ;
- * l'attente d'une place tenue par une session qui se ferme (B3 ; B.4, points 3 et 6) ; l'ouverture de PdfBox de son
- * analyse ([PdfBoxOpener]) et sa sonde de chiffrement ([EncryptionProber]).
+ * Les règles des sessions de la visionneuse, que le service reçoit (D-062, B) : l'ouvreur de leurs documents ; leurs
+ * plafonds ([SessionLimits]) ; l'attente d'une place tenue par une session qui se ferme (B3 ; B.4, points 3 et 6) ;
+ * l'ouverture de PdfBox de son analyse ([PdfBoxOpener]) et sa sonde de chiffrement ([EncryptionProber]).
  */
 internal class SessionRules(
     val raster: RasterOpener,
-    val inputLimits: ToolLimits,
-    val analysisLimits: ToolLimits,
+    val limits: SessionLimits,
     val placeWaitMillis: Long = Frontier.RELEASE_MILLIS,
     val pdfBox: PdfBoxOpener = PdfBoxOpener(DocumentOpener::open),
     val prober: EncryptionProber = EncryptionProber(DocumentOpener::probe),
 )
+
+/**
+ * Les plafonds d'une session : [input], ce qu'elle lit de son entrée avant PdfRenderer ([RenderSource]), la copie d'un tube
+ * (B5.1), sa sonde de chiffrement et la détection d'une révision cachée (B.5) ; [analysis], son analyse (B.4, point 4) ;
+ * [pageCharacters], les caractères que lit une tâche d'une page (D.1).
+ */
+internal class SessionLimits(val input: ToolLimits, val analysis: ToolLimits, val pageCharacters: Int)
 
 /** Ce que le service donne à chacune de ses sessions : les espaces de travail de l'appli, et ses règles. */
 internal class SessionSupport(val workspaces: Workspaces, val rules: SessionRules)
@@ -94,6 +102,13 @@ internal class ServedSession(
         open = { state.get() == State.OPEN },
         originalChanged = { close(originalChanged = true) },
         exhausted = exhausted,
+    )
+
+    /** Ses tâches sur le document analysé (D.2.3), qui passent sur son fil, après l'analyse. */
+    val tasks = SessionTasks(
+        workOf = { SessionWork.of(it, support.rules.limits.pageCharacters) },
+        step = analysis::step,
+        post = thread::execute,
     )
     private val clientDeath = IBinder.DeathRecipient {
         cancel()
@@ -156,6 +171,7 @@ internal class ServedSession(
         if (originalChanged) sent { listener.originalChanged() }
         // Son analyse attend peut-être la place analysée : elle cesse d'attendre, et la libération suit.
         EngineRuntime.analysedPlace.wake()
+        tasks.close()
         thread.execute { release { listener.released() } }
     }
 
@@ -238,7 +254,7 @@ internal class ServedSession(
      */
     private fun rendered(workspace: Workspace): ServedOpening {
         val given = inputs.openInput(request.input).also { input = it }
-        when (val readable = SessionInput.of(given, request.input, workspace, support.rules.inputLimits, cancelled::get)) {
+        when (val readable = SessionInput.of(given, request.input, workspace, support.rules.limits.input, cancelled::get)) {
             is SessionInput.Readable -> file = readable
             is SessionInput.Refused -> return NotOpened(JobEnd.Refused(readable.reasons))
         }
@@ -320,6 +336,20 @@ private class SessionBinder(session: ServedSession) : ISession.Stub() {
 
     override fun render(page: Int, frame: PageFrame): RenderReply =
         RenderReply(session?.render(page, frame) ?: RenderResult.Ended)
+
+    /** Arrivée après la libération, une tâche finit aussitôt : le client attend toujours une fin. */
+    override fun start(request: SessionTaskRequest, listener: ISessionTaskListener) {
+        val tasks = session?.tasks
+        if (tasks == null) sent { listener.finished(TaskEnd(SessionTaskEnd.Unavailable)) } else tasks.start(request, listener)
+    }
+
+    override fun cancel(id: Long) {
+        session?.tasks?.cancel(id)
+    }
+
+    override fun acknowledge(id: Long) {
+        session?.tasks?.acknowledge(id)
+    }
 
     override fun close() {
         session?.close()

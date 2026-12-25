@@ -6,20 +6,20 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * Le client a cessé d'attendre [end], la fin de la demande [id] (une tâche, l'ouverture d'une session) : `:pdf` est prié
- * de l'arrêter, et elle finira à son prochain point d'annulation, sous le chien de garde ([watch]).
+ * Le client a cessé d'attendre [end], la fin d'une demande (une tâche, l'ouverture d'une session, une tâche de session) :
+ * [cancel] prie `:pdf` de l'arrêter, et elle finira à son prochain point d'annulation, sous le chien de garde ([watch]).
  *
  * [settle] reçoit la fin, ou rien après l'arrêt, pour défaire ce qu'elle aurait laissé : une session ouverte après que
  * le client a cessé de l'attendre se ferme. Une fin arrivée avant l'abandon lui est remise aussitôt.
  */
 internal fun <T : Any> CoroutineScope.abandon(
     link: EngineConnection,
-    id: Long,
     end: Deferred<T>,
     graceMillis: Long,
+    cancel: () -> Unit,
     settle: (T?) -> Unit = {},
 ) {
-    if (!end.isCompleted) link.cancel(id)
+    if (!end.isCompleted) cancel()
     watch(link, graceMillis, { end.await() }, settle)
 }
 

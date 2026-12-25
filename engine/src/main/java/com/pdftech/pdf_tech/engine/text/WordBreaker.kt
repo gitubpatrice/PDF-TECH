@@ -1,13 +1,10 @@
 package com.pdftech.pdf_tech.engine.text
 
+import com.pdftech.pdf_tech.engine.contract.PageWord
+import com.pdftech.pdf_tech.engine.contract.Point
+import com.pdftech.pdf_tech.engine.contract.Quad
 import kotlin.math.abs
 import kotlin.math.max
-
-/**
- * Un mot de la page, jamais vide, et le quadrilatère qui le couvre, en espace utilisateur (celui des annotations).
- * [startsLine] : il ne prolonge pas la ligne du mot d'avant ; une espace les sépare sinon.
- */
-internal data class PageWord(val text: String, val quad: Quad, val startsLine: Boolean)
 
 /**
  * Coupe en mots les glyphes d'une page, pris dans l'ordre du contenu (D-029).

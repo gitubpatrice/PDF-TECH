@@ -15,7 +15,7 @@ import org.junit.Test
  * prouvés à part ([SessionRanksTest]).
  */
 internal class SessionAnalysisCorpusTest : SessionHarness(EngineService::class.java) {
-    private val limits = Tools.ofThisProcess().analysisLimits
+    private val limits = Tools.ofThisProcess().sessionLimits.analysis
 
     /** Le corpus versionné : des documents analysés, des documents que PdfBox ne lit pas, et des sessions refusées. */
     @Test

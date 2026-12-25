@@ -1,5 +1,8 @@
 package com.pdftech.pdf_tech.engine.text
 
+import com.pdftech.pdf_tech.engine.contract.Point
+import com.pdftech.pdf_tech.engine.contract.Quad
+
 /**
  * Un glyphe posé sur la page, en espace utilisateur.
  *

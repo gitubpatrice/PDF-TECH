@@ -91,7 +91,7 @@ internal class EngineJobs(
         } finally {
             engineStopped.dispose()
             source.close()
-            if (started && !end.isCompleted) scope.abandon(link, id, end, graceMillis)
+            if (started && !end.isCompleted) scope.abandon(link, end, graceMillis, { link.cancel(id) })
         }
     }.buffer(LAST_PROGRESS_AND_OUTCOME, BufferOverflow.DROP_OLDEST).flowOn(io)
 

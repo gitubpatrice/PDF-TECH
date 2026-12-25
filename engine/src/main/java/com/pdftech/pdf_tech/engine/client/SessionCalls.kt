@@ -1,5 +1,6 @@
 package com.pdftech.pdf_tech.engine.client
 
+import android.os.RemoteException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -7,6 +8,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.CoroutineContext
 
 /**
@@ -24,14 +26,18 @@ import kotlin.coroutines.CoroutineContext
  * Une fermeture ([closed]) : la fin de la session attendue au plus [graceMillis] + [renderMillis], le temps de finir
  * son rendu en vol et d'annuler son analyse ([Frontier.RELEASE_MILLIS]), sous le chien de garde d'une tâche annulée
  * ([watch]) : une analyse bloquée hors de tout point d'annulation garderait sinon la session, et ses places, sans fin.
+ *
+ * Une tâche ([task]) : sa fin attendue sans délai, un gros document prenant son temps ; abandonnée par l'appelant, elle
+ * s'annule sur la session, sous le même chien de garde ([graceMillis]).
  */
 internal class SessionCalls(
     private val io: CoroutineDispatcher,
     private val scope: CoroutineScope,
     private val renderMillis: Long,
-    graceMillis: Long,
+    private val graceMillis: Long,
 ) {
     private val releaseMillis = graceMillis + renderMillis
+    private val ids = AtomicLong()
 
     /** La session de [link] fermée : sa fin ([ended]) doit venir à temps, sinon `:pdf` est arrêté (`Watchdog`). */
     fun closed(link: EngineConnection, ended: suspend () -> Any) = scope.watch(link, releaseMillis, ended)
@@ -55,6 +61,40 @@ internal class SessionCalls(
                 deadline.cancel()
             }
         }
+
+    /**
+     * La fin de la tâche [demand] de la session [remote], servie sous [link] ; [onPart] en reçoit chaque morceau avant elle,
+     * sur un fil du Binder, puis `:pdf` peut en envoyer un autre. `:pdf` arrêté, ou l'appel échoué, la tâche finit en
+     * [SessionTaskEnd.Unavailable].
+     */
+    suspend fun task(link: EngineConnection, remote: ISession, demand: SessionDemand, onPart: (SessionPart) -> Unit): SessionTaskEnd {
+        val id = ids.incrementAndGet()
+        val listener = SessionTaskListener { part ->
+            onPart(part)
+            reached { remote.acknowledge(id) }
+        }
+        val engineStopped = link.whenStopped { listener.end.complete(SessionTaskEnd.Unavailable) }
+        var started = false
+        try {
+            // Assigné dans le bloc : une coroutine annulée au retour de l'appel sait qu'il est parti.
+            withContext(io) { started = reached { remote.start(SessionTaskRequest(id, demand), listener) } }
+            if (!started) listener.end.complete(SessionTaskEnd.Unavailable)
+            return listener.end.await()
+        } finally {
+            engineStopped.dispose()
+            if (started && !listener.end.isCompleted) {
+                scope.abandon(link, listener.end, graceMillis, { reached { remote.cancel(id) } })
+            }
+        }
+    }
+
+    /** [call] a atteint `:pdf` ; mort, son arrêt finit ce que l'appel demandait. */
+    private inline fun reached(call: () -> Unit): Boolean = try {
+        call()
+        true
+    } catch (expected: RemoteException) {
+        false
+    }
 }
 
 /**

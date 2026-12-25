@@ -3,6 +3,7 @@ package com.pdftech.pdf_tech.engine.text
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.common.truth.Truth.assertThat
 import com.pdftech.pdf_tech.engine.contract.LimitKind
+import com.pdftech.pdf_tech.engine.contract.PageWord
 import com.pdftech.pdf_tech.engine.document.HandWrittenPdf
 import com.pdftech.pdf_tech.engine.document.Limit
 import com.pdftech.pdf_tech.engine.document.OpenedDocument
