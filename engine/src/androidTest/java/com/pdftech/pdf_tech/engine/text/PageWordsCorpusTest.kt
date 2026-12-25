@@ -19,8 +19,8 @@ import kotlin.math.hypot
 
 /**
  * Les mots de chaque page du corpus versionné contre PDFium (`corpus/texte.json`, D-062, D.1) : dans l'ordre, ils portent
- * exactement les caractères qu'il voit, et le centre de chaque caractère tombe dans le quadrilatère de son mot. Un écart
- * d'ordre ne s'admet que nommé ([REORDERED]) : la page se juge alors par les places seules.
+ * exactement les caractères qu'il voit, et le centre de chaque caractère tombe dans le quadrilatère de son mot. Aucune
+ * n'est dite incomplète. Un écart d'ordre ne s'admet que nommé ([REORDERED]) : la page se juge alors par les places seules.
  */
 class PageWordsCorpusTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -54,15 +54,14 @@ class PageWordsCorpusTest {
     /** Ce qui sépare les pages de [name] de l'oracle [expected] ; aucune si tout s'accorde. */
     private fun problemsOf(name: String, expected: JSONArray): List<String> =
         TestOpenings.opened(Corpus.file(name), owned).use { opened ->
-            val reader = PageWords(opened, maxGlyphs = Int.MAX_VALUE)
+            val reader = PageWords(opened, maxCharacters = Int.MAX_VALUE)
             val slots = PageTree.of(opened.document.documentCatalog.cosObject) {}.slots
             assertWithMessage(name).that(slots).hasSize(expected.length())
             slots.zip(expected.objects()).flatMapIndexed { index, (slot, page) ->
                 val label = "$name, page ${index + 1}"
-                when (val reading = reader.of(slot) {}) {
-                    is PageReading.Words -> differences(reading.words, page, inOrder = label !in REORDERED).map { "$label : $it" }
-                    else -> listOf("$label : $reading")
-                }
+                val reading = reader.of(slot) {}
+                val missing = if (reading.isComplete) emptyList() else listOf("lecture incomplète")
+                (missing + differences(reading.words, page, inOrder = label !in REORDERED)).map { "$label : $it" }
             }
         }
 

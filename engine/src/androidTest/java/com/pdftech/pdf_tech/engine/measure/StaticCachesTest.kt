@@ -12,9 +12,10 @@ import java.io.File
 
 /**
  * Ce que coûtent les caches statiques de PdfBox au plus haut (D-062, C.3.4) : la bibliothèque les remplit en lisant des
- * polices, et ne les vide jamais. Ils sont bornés par ce qu'elle porte : ses CMap prédéfinies, les métriques des 14
+ * polices, et ne les vide jamais. Ceux-ci sont bornés par ce qu'elle porte : ses CMap prédéfinies, les métriques des 14
  * polices standard et ses listes de glyphes, tous chargés ici, l'un après l'autre. Le tas se lit après le
- * ramasse-miettes, avant et après chacun : la différence reste prise tant que `:pdf` vit.
+ * ramasse-miettes, avant et après chacun : la différence reste prise tant que `:pdf` vit. Les tables que le fichier
+ * remplit à son choix ne se mesurent pas : elles se vident (`PdfBoxCaches`).
  *
  * Sur demande (`-e mesures 1`) ; un tas ne dépend pas de la compilation, l'APK peut être debuggable. Le résultat
  * s'exporte dans `partie-e/caches/`. Les classes de PdfBox ne sont pas publiques : elles s'appellent par réflexion.

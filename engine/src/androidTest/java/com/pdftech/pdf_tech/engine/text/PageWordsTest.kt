@@ -18,8 +18,8 @@ import org.junit.Test
 import java.io.File
 
 /**
- * La lecture des mots d'une page sur des pages écrites exprès (D-062, D.1) : son plafond, son annulation, ce qu'elle
- * refuse sans perdre les autres pages. Les fichiers sont écrits octet par octet ([HandWrittenPdf]).
+ * La lecture des mots d'une page sur des pages écrites exprès (D-062, D.1) : ce qu'elle borne, son annulation, ce qu'elle
+ * garde d'une page abîmée et dit incomplet. Les fichiers sont écrits octet par octet ([HandWrittenPdf]).
  */
 class PageWordsTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
@@ -38,10 +38,11 @@ class PageWordsTest {
     }
 
     @Test
-    fun aPageOfAsManyGlyphsAsTheCeilingIsRead() {
-        val reading = reading(page(text("abcd efg")), maxGlyphs = GLYPHS)
+    fun aPageOfAsManyCharactersAsTheCeilingIsRead() {
+        val reading = reading(page(text("abcd efg")), maxCharacters = CEILING)
 
         assertThat(reading.texts()).containsExactly("abcd", "efg").inOrder()
+        assertThat(reading.isComplete).isTrue()
     }
 
     /** Le plafond borne ce que la lecture tient, et pas seulement ce qu'elle rend. */
@@ -49,23 +50,117 @@ class PageWordsTest {
     fun aReadingStopsAtTheCeiling() {
         var calls = 0
 
-        val reading = reading(page(text("a".repeat(5_000))), maxGlyphs = GLYPHS) { calls++ }
+        val reading = reading(page(text("a".repeat(5_000))), maxCharacters = CEILING) { calls++ }
 
-        assertThat(reading).isEqualTo(PageReading.TooLarge)
-        assertThat(calls).isLessThan(5 * GLYPHS)
+        assertThat(reading.isComplete).isFalse()
+        assertThat(calls).isLessThan(5 * CEILING)
     }
 
     @Test
-    fun aPageBeyondTheCeilingIsTooLarge() {
-        assertThat(reading(page(text("abcd efgh")), maxGlyphs = GLYPHS)).isEqualTo(PageReading.TooLarge)
+    fun aPageBeyondTheCeilingKeepsWhatWasReadAndSaysSo() {
+        val reading = reading(page(text("abcd efgh")), maxCharacters = CEILING)
+
+        assertThat(reading.texts()).containsExactly("abcd", "efg").inOrder()
+        assertThat(reading.isComplete).isFalse()
     }
 
-    /** PdfBox avale toute `IOException` d'un formulaire : le plafond n'en est pas une, et reste levé. */
+    /** PdfBox avale toute `IOException` d'un formulaire, et continue la page : le plafond n'en est pas une, et l'arrête. */
     @Test
-    fun aFormBeyondTheCeilingMakesThePageTooLarge() {
-        val pdf = page("/F0 Do ${text("ab")}").put(FORM, form(text("abcdefghi")))
+    fun aFormBeyondTheCeilingStopsThePage() {
+        var calls = 0
+        val pdf = page("/F0 Do " + "q Q ".repeat(1_000)).put(FORM, form(text("abcdefghi")))
 
-        assertThat(reading(pdf, maxGlyphs = GLYPHS)).isEqualTo(PageReading.TooLarge)
+        val reading = reading(pdf, maxCharacters = CEILING) { calls++ }
+
+        assertThat(reading.texts()).containsExactly("abcdefgh")
+        assertThat(reading.isComplete).isFalse()
+        assertThat(calls).isLessThan(5 * CEILING)
+    }
+
+    /** Une `/ToUnicode` donne cent caractères à chaque « a » : le tas les tient tous, le plafond les compte tous. */
+    @Test
+    fun aGlyphCountsForAllItsCharacters() {
+        val long = "0041".repeat(100)
+        val map = "1 begincodespacerange <00> <FF> endcodespacerange 1 beginbfchar <61> <$long> endbfchar"
+        val pdf = page(text("aaa"))
+            .put(4, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding /ToUnicode 5 0 R >>")
+            .put(5, stream(map))
+
+        val reading = reading(pdf, maxCharacters = 250)
+
+        assertThat(reading.texts()).containsExactly("A".repeat(200))
+        assertThat(reading.isComplete).isFalse()
+    }
+
+    /** PdfBox empile les opérandes jusqu'à l'opérateur qui les prend, et lit un tableau d'un seul tenant. */
+    @Test
+    fun operandsAreBoundedBetweenTwoOperators() {
+        val many = ContentBudget.MAX_OPERAND_BYTES / 2 + 1
+
+        listOf("1 ".repeat(many), "[" + "1 ".repeat(many) + "] TJ").forEach { operands ->
+            val reading = reading(page(text("avant") + " " + operands + " " + text("suite")))
+
+            assertThat(reading.texts()).containsExactly("avant")
+            assertThat(reading.isComplete).isFalse()
+        }
+    }
+
+    /** Chaque opérateur rend ses opérandes : une page peut en porter bien plus en tout. */
+    @Test
+    fun operandsTakenByTheirOperatorNoLongerCount() {
+        val operands = "[" + "1 ".repeat(ContentBudget.MAX_OPERAND_BYTES / 4) + "] TJ "
+
+        val reading = reading(page("BT /H 12 Tf ET " + operands.repeat(4) + text("suite")))
+
+        assertThat(reading.texts()).containsExactly("suite")
+        assertThat(reading.isComplete).isTrue()
+    }
+
+    /** Un `Do` tient ses opérandes pendant tout le formulaire qu'il dessine : emboîtés, ils s'ajoutent. */
+    @Test
+    fun operandsHeldByNestedFormsAddUp() {
+        val heavy = "/F0 " + "1 ".repeat(ContentBudget.MAX_OPERAND_BYTES / 5) + "Do"
+        fun nested(vararg contents: String) = contents.drop(1).foldIndexed(page(contents.first())) { level, pdf, content ->
+            pdf.put(FORM + level, form(content, resources = "/Font << /H 4 0 R >> /XObject << /F0 ${FORM + level + 1} 0 R >>"))
+        }
+
+        val held = reading(nested(heavy, heavy, heavy, text("perdu")))
+        val released = reading(nested("$heavy $heavy $heavy", text("lu")))
+
+        assertThat(held.texts()).isEmpty()
+        assertThat(held.isComplete).isFalse()
+        assertThat(released.isComplete).isTrue()
+    }
+
+    /** PdfBox a un autre chemin pour un groupe de transparence, qui dessine le même texte. */
+    @Test
+    fun aTransparencyGroupIsBoundedLikeAForm() {
+        fun drawing(content: String) = reading(page("/F0 Do").put(FORM, form(content, more = "/Group << /S /Transparency >>")))
+
+        val light = drawing(text("lu"))
+        val heavy = drawing(text("avant") + " " + "1 ".repeat(ContentBudget.MAX_OPERAND_BYTES) + text("suite"))
+
+        assertThat(light.texts()).containsExactly("lu")
+        assertThat(light.isComplete).isTrue()
+        assertThat(heavy.texts()).containsExactly("avant")
+        assertThat(heavy.isComplete).isFalse()
+    }
+
+    /** Un état graphique empilé reste tenu jusqu'à son `Q`, ou jusqu'à la fin du formulaire qui l'a empilé. */
+    @Test
+    fun savedStatesAreBounded() {
+        val many = ContentBudget.MAX_SAVED_STATES + 1
+
+        val piled = reading(page("q ".repeat(many) + text("perdu")))
+        val balanced = reading(page("q Q ".repeat(many) + text("lu")))
+        val leftByForms = reading(page("/F0 Do ".repeat(many) + text("lu")).put(FORM, form("q")))
+
+        assertThat(piled.texts()).isEmpty()
+        assertThat(piled.isComplete).isFalse()
+        listOf(balanced, leftByForms).forEach { reading ->
+            assertThat(reading.texts()).containsExactly("lu")
+            assertThat(reading.isComplete).isTrue()
+        }
     }
 
     /** Un seul opérateur porte tout le texte : c'est entre deux glyphes que la lecture s'arrête. */
@@ -97,23 +192,46 @@ class PageWordsTest {
     fun aPagePdfBoxCannotReadLeavesTheOthers() {
         val pdf = document(text("avant"), text("perdu"), text("suite")).put(
             CONTENT + 1,
-            text("perdu").let { "<< /Length ${it.length} /Filter /Inconnu >>\nstream\n$it\nendstream" },
+            stream(text("perdu"), more = "/Filter /Inconnu"),
         )
 
         opened(pdf).use { opened ->
-            val readings = pagesOf(opened).map { PageWords(opened, GLYPHS).of(it) {} }
+            val readings = pagesOf(opened).map { PageWords(opened, CEILING).of(it) {} }
 
-            assertThat(readings[0].texts()).containsExactly("avant")
-            assertThat(readings[1]).isEqualTo(PageReading.Unreadable)
-            assertThat(readings[2].texts()).containsExactly("suite")
+            assertThat(readings.map { it.texts() }).containsExactly(listOf("avant"), emptyList<String>(), listOf("suite")).inOrder()
+            assertThat(readings.map { it.isComplete }).containsExactly(true, false, true).inOrder()
         }
+    }
+
+    /** PdfBox saute un formulaire qu'il ne lit pas, et n'en dit rien : la page garde le reste, et se dit incomplète. */
+    @Test
+    fun aFormPdfBoxCannotReadLeavesThePageIncomplete() {
+        val pdf = page(text("avant") + " /F0 Do " + text("suite", y = 100))
+            .put(FORM, form(text("perdu"), more = "/Filter /Inconnu"))
+
+        val reading = reading(pdf)
+
+        assertThat(reading.texts()).containsExactly("avant", "suite").inOrder()
+        assertThat(reading.isComplete).isFalse()
+    }
+
+    /** Des fautes que bien des générateurs commettent, et qui ne perdent aucun texte. */
+    @Test
+    fun aStrayRestoreOrAnOperatorWithoutOperandsLosesNoWord() {
+        val reading = reading(page("Q cm Do " + text("lu")))
+
+        assertThat(reading.texts()).containsExactly("lu")
+        assertThat(reading.isComplete).isTrue()
     }
 
     @Test
     fun aPageWithoutContentHasNoWords() {
         val pdf = document("").put(PAGE, "<< /Type /Page /Parent 2 0 R >>")
 
-        assertThat(reading(pdf).texts()).isEmpty()
+        val reading = reading(pdf)
+
+        assertThat(reading.texts()).isEmpty()
+        assertThat(reading.isComplete).isTrue()
     }
 
     /** Sans le cache du document, chaque `Tf` relirait la police entière. */
@@ -123,30 +241,30 @@ class PageWordsTest {
         opened(page((1..100).joinToString(" ") { text("a$it", y = 7 * it) })).use { opened ->
             opened.document.resourceCache = cache
 
-            assertThat(PageWords(opened, maxGlyphs = 1_000).of(pagesOf(opened).single()) {}.texts()).hasSize(100)
+            assertThat(PageWords(opened, maxCharacters = 1_000).of(pagesOf(opened).single()) {}.texts()).hasSize(100)
         }
 
         assertThat(cache.fontsRead).isEqualTo(1)
     }
 
-    /** Les rectangles des fils d'article ne changent pas l'ordre : celui du contenu, comme PDFium. */
+    /** PdfBox mettrait en tête « article », qu'un fil d'article entoure : l'ordre reste celui du contenu, comme PDFium. */
     @Test
     fun wordsStayInTheOrderOfTheContentWhateverTheArticles() {
-        val pdf = page(text("dedans", y = 700) + " " + text("dehors", y = 100), more = "/B [$BEAD 0 R]")
+        val pdf = page(text("avant", y = 100) + " " + text("article", y = 700), more = "/B [$BEAD 0 R]")
             .put(BEAD, "<< /Type /Bead /R [0 600 612 792] >>")
 
-        assertThat(reading(pdf).texts()).containsExactly("dedans", "dehors").inOrder()
+        assertThat(reading(pdf).texts()).containsExactly("avant", "article").inOrder()
     }
 
     /** Les mots de la seule page de [pdf]. */
-    private fun reading(pdf: HandWrittenPdf, maxGlyphs: Int = Int.MAX_VALUE, checkpoint: () -> Unit = {}): PageReading =
-        opened(pdf).use { opened -> PageWords(opened, maxGlyphs).of(pagesOf(opened).single(), checkpoint) }
+    private fun reading(pdf: HandWrittenPdf, maxCharacters: Int = Int.MAX_VALUE, checkpoint: () -> Unit = {}): PageReading =
+        opened(pdf).use { opened -> PageWords(opened, maxCharacters).of(pagesOf(opened).single(), checkpoint) }
 
     private fun opened(pdf: HandWrittenPdf): OpenedDocument = TestOpenings.opened(pdf.write(File(owned, "page.pdf")), owned)
 
     private fun pagesOf(opened: OpenedDocument) = PageTree.of(opened.document.documentCatalog.cosObject) {}.slots
 
-    private fun PageReading.texts(): List<String> = (this as PageReading.Words).words.map(PageWord::text)
+    private fun PageReading.texts(): List<String> = words.map(PageWord::text)
 
     /** Un document d'une page de contenu [content], qui peut dessiner le formulaire [FORM] sous le nom `/F0`. */
     private fun page(content: String, more: String = "") = document(content, more = more)
@@ -161,14 +279,17 @@ class PageWordsTest {
             .put(4, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>")
         contents.forEachIndexed { index, content ->
             pdf.put(PAGE + index, "<< /Parent 2 0 R /Contents ${CONTENT + index} 0 R $more >>")
-            pdf.put(CONTENT + index, "<< /Length ${content.length} >>\nstream\n$content\nendstream")
+            pdf.put(CONTENT + index, stream(content))
         }
         return pdf
     }
 
-    private fun form(content: String, resources: String = "/Font << /H 4 0 R >>") =
-        "<< /Type /XObject /Subtype /Form /BBox [0 0 612 792] /Resources << $resources >> /Length ${content.length} >>\n" +
-            "stream\n$content\nendstream"
+    private fun form(content: String, resources: String = "/Font << /H 4 0 R >>", more: String = "") =
+        stream(content, more = "/Type /XObject /Subtype /Form /BBox [0 0 612 792] /Resources << $resources >> $more")
+
+    /** Un flux de [content], de dictionnaire [more]. */
+    private fun stream(content: String, more: String = "") =
+        "<< /Length ${content.length} $more >>\nstream\n$content\nendstream"
 
     private fun text(text: String, y: Int = 700) = "BT /H 12 Tf 50 $y Td ($text) Tj ET"
 
@@ -194,8 +315,8 @@ class PageWordsTest {
     }
 
     private companion object {
-        /** Les glyphes de « abcd efg », espace comprise. */
-        const val GLYPHS = 8
+        /** Les caractères de « abcd efg », espace comprise. */
+        const val CEILING = 8
         const val DEPTH = 40
 
         const val PAGE = 10

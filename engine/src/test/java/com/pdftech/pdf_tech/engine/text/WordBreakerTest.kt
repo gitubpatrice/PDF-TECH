@@ -113,6 +113,20 @@ class WordBreakerTest {
         assertThat(texts(mute)).isEmpty()
     }
 
+    /** Un nombre du contenu peut déborder : une place infinie, ou une taille qui rend infini le coin du quadrilatère. */
+    @Test
+    fun `a glyph without a finite place cuts like a blank and makes no word`() {
+        val written = Pen(Point(100f, 700f)).write("abc").glyphs
+        listOf(
+            written[1].copy(origin = Point(Float.NaN, 700f)),
+            written[1].copy(origin = Point(100f, Float.POSITIVE_INFINITY)),
+            written[1].copy(size = Float.MAX_VALUE, up = Point(0f, 2f)),
+            written[1].copy(width = Float.NaN),
+        ).forEach { lost ->
+            assertWithMessage("$lost").that(texts(listOf(written[0], lost, written[2]))).containsExactly("a", "c").inOrder()
+        }
+    }
+
     private fun texts(glyphs: List<Glyph>) = WordBreaker.words(glyphs).map(PageWord::text)
 
     private fun lineStarts(glyphs: List<Glyph>) = WordBreaker.words(glyphs).filter { it.startsLine }.map(PageWord::text)

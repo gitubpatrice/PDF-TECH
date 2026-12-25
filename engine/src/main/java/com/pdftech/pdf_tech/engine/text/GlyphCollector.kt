@@ -1,102 +1,110 @@
 package com.pdftech.pdf_tech.engine.text
 
+import com.tom_roush.pdfbox.contentstream.operator.MissingOperandException
 import com.tom_roush.pdfbox.contentstream.operator.Operator
+import com.tom_roush.pdfbox.contentstream.operator.state.EmptyGraphicsStackException
 import com.tom_roush.pdfbox.cos.COSBase
+import com.tom_roush.pdfbox.cos.COSDictionary
 import com.tom_roush.pdfbox.pdmodel.PDPage
-import com.tom_roush.pdfbox.pdmodel.common.PDRectangle
+import com.tom_roush.pdfbox.pdmodel.PDResources
+import com.tom_roush.pdfbox.pdmodel.ResourceCache
+import com.tom_roush.pdfbox.pdmodel.graphics.form.PDFormXObject
+import com.tom_roush.pdfbox.pdmodel.graphics.form.PDTransparencyGroup
 import com.tom_roush.pdfbox.text.PDFTextStripper
 import com.tom_roush.pdfbox.text.TextPosition
-import kotlin.math.hypot
+import java.io.IOException
+import java.io.InputStream
 
 /**
  * Les glyphes d'une page, tels que `PDFTextStripper` les prépare (accents fusionnés à leur lettre, doublons du faux gras
- * écartés), AVANT qu'il ne les coupe en mots : [WordBreaker] s'en charge (D-029). Un par page.
+ * écartés), AVANT qu'il ne les coupe en mots : [WordBreaker] s'en charge (D-029). Un par page, sous un [budget].
  *
  * Bytecode de PdfBox-Android 2.0.27.0 relu par `javap` (D-062, D.1) :
- * - [checkpoint] se lit à chaque glyphe, car un seul `TJ` peut en porter des millions, et PdfBox cherche les doublons de
+ * - [checkpoint] se lit à chaque glyphe, car un seul `TJ` peut en porter des milliers, et PdfBox cherche les doublons de
  *   chacun parmi ses voisins ; et à chaque opérateur, car des formulaires imbriqués peuvent se redessiner sans fin sans
  *   un glyphe ;
- * - au-delà de [maxGlyphs], chaque glyphe lève : une `TextPosition` chacun, ils rempliraient le tas. [isFull] le dit,
- *   même quand PdfBox a avalé l'exception ;
  * - les articles ne séparent pas les glyphes : PdfBox chercherait chacun d'eux dans tous les rectangles de la page, tous
  *   deux au choix du fichier. PDFium ne les lit pas non plus.
  */
-internal class GlyphCollector(private val maxGlyphs: Int, private val checkpoint: () -> Unit) : PDFTextStripper() {
-    private var seen = 0
-    private var origin = PDRectangle()
-    private var glyphs: List<Glyph> = emptyList()
-
-    /** La page porte plus de [maxGlyphs] glyphes. */
-    val isFull: Boolean get() = seen > maxGlyphs
+internal class GlyphCollector(
+    private val cache: ResourceCache?,
+    private val budget: ContentBudget,
+    private val checkpoint: () -> Unit,
+) : PDFTextStripper() {
+    /** PdfBox a sauté une part du contenu, un formulaire abîmé par exemple, et continué. */
+    var hasSkipped = false
+        private set
 
     init {
-        // La seule page lue est celle que reçoit [glyphsOf] : le compteur de pages reste à zéro.
+        // La seule page lue est celle que reçoit [read] : le compteur de pages reste à zéro.
         startPage = 0
         setShouldSeparateByBeads(false)
     }
 
-    /** Les glyphes de [page], dans l'ordre du contenu. */
-    fun glyphsOf(page: PDPage): List<Glyph> {
-        origin = page.cropBox
-        processPage(page)
-        return glyphs
+    /** Lit le contenu de [page]. Ce qu'elle lève laisse à [glyphs] ceux d'avant. */
+    fun read(page: COSDictionary) = processPage(Page(page))
+
+    /** Les glyphes lus jusqu'ici, dans l'ordre du contenu. */
+    fun glyphs(): List<Glyph> {
+        val crop = currentPage?.cropBox ?: return emptyList()
+        return charactersByArticle.flatMap { article -> article.map { it.placedIn(crop) } }
     }
+
+    /** Le texte que PdfBox composerait ne s'écrit pas. */
+    override fun writePage() = Unit
 
     override fun processOperator(operator: Operator, operands: List<COSBase>) {
         checkpoint()
-        super.processOperator(operator, operands)
+        budget.operator { super.processOperator(operator, operands) }
     }
 
     override fun processTextPosition(text: TextPosition) {
         checkpoint()
-        seen++
-        if (isFull) throw TooManyGlyphsException()
+        budget.character(text.unicode.orEmpty().length)
         super.processTextPosition(text)
     }
 
-    /** La page est lue : ses glyphes sont là, regroupés ; le texte que PdfBox en composerait ne s'écrit pas. */
-    override fun writePage() {
-        glyphs = charactersByArticle.flatMap { article -> article.map(::toGlyph) }
+    override fun saveGraphicsState() {
+        budget.stateSaved()
+        super.saveGraphicsState()
+    }
+
+    override fun restoreGraphicsState() {
+        super.restoreGraphicsState()
+        budget.stateRestored()
+    }
+
+    override fun showForm(form: PDFormXObject) = budget.form { super.showForm(Form(form)) }
+
+    /** Un groupe de transparence place son texte comme un formulaire : seul son rendu diffère. */
+    override fun showTransparencyGroup(form: PDTransparencyGroup) = showForm(form)
+
+    /**
+     * PdfBox avale ici l'erreur d'un formulaire et d'une ressource qui manque, et continue : du texte peut y manquer. Un
+     * opérateur sans opérande et un `Q` de trop n'en perdent pas.
+     */
+    override fun operatorException(operator: Operator, operands: List<COSBase>, exception: IOException) {
+        if (exception !is MissingOperandException && exception !is EmptyGraphicsStackException) hasSkipped = true
+        super.operatorException(operator, operands, exception)
     }
 
     /**
-     * La matrice et la fin du glyphe sont translatées du coin bas gauche de la CropBox (`LegacyPDFStreamEngine`) : on
-     * les ramène en espace utilisateur. L'avance se mesure de l'origine à la fin, dans le sens du texte, quel qu'il soit
-     * (`widthDirAdj` ne vaut que pour un texte droit ou tourné d'un quart de tour).
+     * La page [page], son contenu compté, ses ressources lues à travers le cache du document. Le seul constructeur public
+     * de `PDPage` sur un dictionnaire n'en donne pas : chaque `Tf` relirait alors sa police entière. Le cache est à
+     * références douces, qui cèdent avant un manque de mémoire.
      */
-    private fun toGlyph(position: TextPosition): Glyph {
-        val matrix = position.textMatrix
-        val descriptor = position.font?.fontDescriptor
-        return Glyph(
-            // Le type vient de Java : un nul devient un blanc, qui coupe le mot au lieu de planter.
-            text = position.unicode.orEmpty(),
-            origin = Point(matrix.translateX + origin.lowerLeftX, matrix.translateY + origin.lowerLeftY),
-            advance = unit(matrix.scaleX, matrix.shearY),
-            up = unit(matrix.shearX, matrix.scaleY),
-            size = hypot(matrix.shearX, matrix.scaleY),
-            width = hypot(position.endX - matrix.translateX, position.endY - matrix.translateY),
-            ascent = plausible(descriptor?.ascent, PLAUSIBLE_ASCENT, DEFAULT_ASCENT),
-            descent = plausible(descriptor?.descent, PLAUSIBLE_DESCENT, DEFAULT_DESCENT),
-        )
+    private inner class Page(page: COSDictionary) : PDPage(page) {
+        private val cached by lazy(LazyThreadSafetyMode.NONE) {
+            super.getResources()?.let { PDResources(it.cosObject, cache) }
+        }
+
+        override fun getResources(): PDResources? = cached
+
+        override fun getContents(): InputStream? = super.getContents()?.let(budget::counting)
     }
 
-    /** [units] de la police en fraction du corps, ou la valeur usuelle [default] si elle manque ou sort de [range]. */
-    private fun plausible(units: Float?, range: ClosedFloatingPointRange<Float>, default: Float): Float =
-        units?.div(UNITS_PER_EM)?.takeIf { it in range } ?: default
-
-    private fun unit(x: Float, y: Float): Point {
-        val length = hypot(x, y)
-        return if (length == 0f) Point(1f, 0f) else Point(x / length, y / length)
-    }
-
-    private companion object {
-        const val UNITS_PER_EM = 1000f
-        const val DEFAULT_ASCENT = 0.8f
-        const val DEFAULT_DESCENT = -0.2f
-        val PLAUSIBLE_ASCENT = 0.5f..1.3f
-        val PLAUSIBLE_DESCENT = -0.5f..0f
+    /** Le formulaire [form], son contenu compté comme celui de la page. */
+    private inner class Form(form: PDFormXObject) : PDFormXObject(form.cosObject, cache) {
+        override fun getContents(): InputStream = budget.counting(super.getContents())
     }
 }
-
-/** La page dépasse le plafond de glyphes. Pas une `IOException`, que PdfBox avale dans un formulaire (`Do`). */
-private class TooManyGlyphsException : RuntimeException()

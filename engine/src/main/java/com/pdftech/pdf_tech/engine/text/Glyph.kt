@@ -17,8 +17,11 @@ internal data class Glyph(
     val ascent: Float,
     val descent: Float,
 ) {
-    /** Une espace, ou un glyphe dont PdfBox ne connaît pas le texte. */
-    val isBlank: Boolean get() = text.isBlank()
+    /**
+     * Rien qui fasse un mot : une espace, un glyphe dont PdfBox ne connaît pas le texte, ou un glyphe que le contenu pose
+     * à une place infinie ou qui n'est pas un nombre. Aucun lecteur ne montre ce dernier, et rien ne s'y surligne.
+     */
+    val isBlank: Boolean get() = text.isBlank() || !quad.isFinite
 
     /** De la descendante à l'ascendante, sur l'avance du glyphe. */
     val quad: Quad

@@ -15,8 +15,9 @@ import com.tom_roush.pdfbox.cos.COSName
  *   restent trouvés dans les dictionnaires ;
  * - aucune comparaison d'identité (`==`) n'y oppose deux noms non constants. Notre code n'en écrit pas non plus ;
  * - les autres collections statiques qu'il remplit sont bornées par ce que porte la bibliothèque (polices standard,
- *   CMap prédéfinies, vocabulaires CFF), sauf `Operator.operators`, que remplit l'analyse d'un flux de contenu :
- *   aucun outil n'en analyse encore. Le premier qui le fera devra la vider aussi, ou faire relancer `:pdf`.
+ *   CMap prédéfinies, vocabulaires CFF), sauf deux, que remplit la lecture d'un contenu : `Operator.operators`, chaque
+ *   opérateur inconnu, et `GlyphList.uniNameToUnicodeCache`, chaque nom de glyphe que la liste n'a pas.
+ *   Aucune tâche ne lit encore de contenu ; la première les videra aussi (D-062, D.2).
  */
 internal object PdfBoxCaches {
     /**

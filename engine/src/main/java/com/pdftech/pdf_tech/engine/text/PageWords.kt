@@ -3,28 +3,17 @@ package com.pdftech.pdf_tech.engine.text
 import com.pdftech.pdf_tech.engine.document.DocumentOpener
 import com.pdftech.pdf_tech.engine.document.OpenedDocument
 import com.tom_roush.pdfbox.cos.COSDictionary
-import com.tom_roush.pdfbox.pdmodel.PDPage
-import com.tom_roush.pdfbox.pdmodel.PDResources
-import com.tom_roush.pdfbox.pdmodel.ResourceCache
 import java.io.IOException
 
-/** Ce que donne la lecture des mots d'une page : elle ne dit rien des autres, qui se lisent toujours. */
-internal sealed interface PageReading {
-    /** Ses mots, dans l'ordre du contenu ; aucun sur une page sans texte. */
-    class Words(val words: List<PageWord>) : PageReading
+/**
+ * Ce qui se lit d'une page : ses mots, dans l'ordre du contenu, et s'ils y sont tous. Une page abîmée, ou plus chargée
+ * que le téléphone n'en peut tenir, garde les mots lus avant l'arrêt ; [isComplete] est faux, et qui les emploie le dit :
+ * une recherche ne peut pas répondre « absent » d'une page qu'elle n'a pas lue en entier.
+ */
+internal class PageReading(val words: List<PageWord>, val isComplete: Boolean)
 
-    /** Elle porte plus de glyphes que le téléphone n'en peut tenir. */
-    data object TooLarge : PageReading
-
-    /**
-     * PdfBox ne lit pas son contenu. Les mots d'avant l'erreur ne se rendent pas : un texte tronqué passerait pour
-     * entier.
-     */
-    data object Unreadable : PageReading
-}
-
-/** Les mots des pages de [opened], une page à la fois, chacune de [maxGlyphs] glyphes au plus (D-062, D.1). */
-internal class PageWords(private val opened: OpenedDocument, private val maxGlyphs: Int) {
+/** Les mots des pages de [opened], une page à la fois, chacune de [maxCharacters] caractères au plus (D-062, D.1). */
+internal class PageWords(private val opened: OpenedDocument, private val maxCharacters: Int) {
     /**
      * Les mots de [page], une place de `PageTree` (D-056).
      *
@@ -33,34 +22,18 @@ internal class PageWords(private val opened: OpenedDocument, private val maxGlyp
      * disent rien de la page : ils remontent ([OpenedDocument.checked]).
      */
     fun of(page: COSDictionary, checkpoint: () -> Unit): PageReading {
-        val collector = GlyphCollector(maxGlyphs, checkpoint)
-        val glyphs = opened.checked {
-            DocumentOpener.orIfMalformed(null) {
+        val collector = GlyphCollector(opened.document.resourceCache, ContentBudget(maxCharacters), checkpoint)
+        val finished = opened.checked {
+            DocumentOpener.orIfMalformed(false) {
                 try {
-                    collector.glyphsOf(PageWithCache(page, opened.document.resourceCache))
+                    collector.read(page)
+                    true
                 } catch (expected: IOException) {
-                    null
+                    false
                 }
             }
         }
         checkpoint()
-        return when {
-            collector.isFull -> PageReading.TooLarge
-            glyphs == null -> PageReading.Unreadable
-            else -> PageReading.Words(WordBreaker.words(glyphs))
-        }
+        return PageReading(WordBreaker.words(collector.glyphs()), isComplete = finished && !collector.hasSkipped)
     }
-}
-
-/**
- * La page [page], ses ressources lues à travers [cache], celui de son document. Le seul constructeur public de `PDPage`
- * sur un dictionnaire n'en donne pas : chaque `Tf` relirait alors sa police entière. Le cache est à références douces,
- * qui cèdent avant un manque de mémoire.
- */
-private class PageWithCache(page: COSDictionary, private val cache: ResourceCache?) : PDPage(page) {
-    private val cached by lazy(LazyThreadSafetyMode.NONE) {
-        super.getResources()?.let { PDResources(it.cosObject, cache) }
-    }
-
-    override fun getResources(): PDResources? = cached
 }
