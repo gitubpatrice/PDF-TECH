@@ -38,6 +38,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import pikepdf
+import pypdfium2 as pdfium
 from asn1crypto import keys as asn1_keys
 from asn1crypto import x509 as asn1_x509
 from cryptography import x509
@@ -599,6 +600,16 @@ def qpdf_opens(raw: bytes, password: str) -> bool:
     return True
 
 
+def pdfium_opens(raw: bytes, password: str | None) -> bool:
+    """PDFium, le lecteur de PdfRenderer (pypdfium2), ouvre [raw] avec [password] ; aucun, s'il est nul, comme
+    PdfRenderer avant l'API 35."""
+    try:
+        pdfium.PdfDocument(raw, password=password).close()
+    except pdfium.PdfiumError:
+        return False
+    return True
+
+
 # --- FACTS.json : les faits de chaque fichier, relus par qpdf -------------------------------------------------------
 #
 # Partagé avec make_corpus_p6.py et make_corpus_limites.py, qui le réécrivent avec leurs fichiers. Clés
@@ -613,6 +624,8 @@ FACTS_ABOUT = ("Faits de chaque PDF du corpus, attentes des tests du moteur : re
                "corpus/README.md")
 LATER_KEYS = ("signatures", "certification", "signature_lock", "locks", "usage_rights", "append_only",
               "structure_sound")
+# Le dossier des jumeaux en clair des chiffrés (tools/make_corpus_jumeaux.py) : à côté du corpus, pas dedans.
+TWINS = "jumeaux"
 
 
 def read_facts(path: Path, known: Known) -> tuple[dict, list[str]]:
@@ -888,7 +901,9 @@ def write_facts(path: Path, about: str, facts: dict[str, dict]) -> None:
 
 
 def pdfs_under(root: Path) -> set[str]:
-    return {path.relative_to(root).as_posix() for path in root.rglob("*.pdf")}
+    """Les PDF du corpus sous [root], sans les jumeaux en clair ([TWINS]), qui n'en sont pas."""
+    return {path.relative_to(root).as_posix() for path in root.rglob("*.pdf")
+            if path.relative_to(root).parts[0] != TWINS}
 
 
 if __name__ == "__main__":

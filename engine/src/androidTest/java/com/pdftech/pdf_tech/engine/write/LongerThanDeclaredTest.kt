@@ -6,11 +6,11 @@ import com.pdftech.pdf_tech.engine.contract.PlanTerms
 import com.pdftech.pdf_tech.engine.document.DocumentOpener
 import com.pdftech.pdf_tech.engine.document.OpenedDocument
 import com.pdftech.pdf_tech.engine.document.Opening
+import com.pdftech.pdf_tech.engine.document.PdfBoxSetup
 import com.pdftech.pdf_tech.engine.document.PdfMemory
 import com.pdftech.pdf_tech.engine.document.SaveMode
 import com.pdftech.pdf_tech.engine.document.TestLimits
 import com.pdftech.pdf_tech.engine.document.Verdict
-import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.cos.COSName
 import com.tom_roush.pdfbox.cos.COSStream
 import com.tom_roush.pdfbox.pdmodel.PDDocument
@@ -35,7 +35,7 @@ class LongerThanDeclaredTest {
 
     @Before
     fun setUp() {
-        PDFBoxResourceLoader.init(context)
+        PdfBoxSetup.init(context)
         folder.deleteRecursively()
         File(folder, SCRATCH).mkdirs()
         IrregularFiles.longerThanDeclared(input)

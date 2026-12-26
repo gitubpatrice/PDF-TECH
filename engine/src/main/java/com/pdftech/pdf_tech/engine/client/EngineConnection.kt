@@ -1,6 +1,5 @@
 package com.pdftech.pdf_tech.engine.client
 
-import android.app.ActivityManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -10,10 +9,10 @@ import android.os.Process
 import android.os.RemoteException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.DisposableHandle
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Le lien du processus principal avec le service de `:pdf` (§3). Repris de `PdfConnection` de Read Files Tech
@@ -21,15 +20,17 @@ import java.util.concurrent.atomic.AtomicBoolean
  * `:pdf`, et jamais relié — le système relancerait le service, et l'appli y rouvrirait le même fichier : un plantage
  * en boucle. La tâche suivante crée un lien neuf.
  *
- * Neuf : le pid de `:pdf`, pour que le client puisse l'arrêter (chien de garde, manque de mémoire), et les tâches en
- * cours, prévenues de sa mort.
+ * Neuf : le pid de `:pdf`, pour que le client puisse l'arrêter (chien de garde, manque de mémoire), et ses usagers,
+ * prévenus de sa mort avec sa cause. Un lien est une vie de `:pdf` ; [EngineProcess] les enchaîne.
  */
 internal class EngineConnection(context: Context, component: ComponentName) : AutoCloseable {
     private val app = context.applicationContext
     private val connected = CompletableDeferred<IEngineService?>()
-    private val unbound = AtomicBoolean(false)
     private val lost = AtomicBoolean(false)
-    private val stopListeners = CopyOnWriteArrayList<() -> Unit>()
+    private val cause = AtomicReference<StopCause?>(null)
+    private val stopListeners = CopyOnWriteArrayList<(StopCause?) -> Unit>()
+    private val unbinding = Any()
+    private var unbound = false
 
     @Volatile
     private var service: IEngineService? = null
@@ -37,11 +38,11 @@ internal class EngineConnection(context: Context, component: ComponentName) : Au
     @Volatile
     private var pid = 0
 
-    @Volatile
-    private var killed = false
-
     /** `:pdf` s'est arrêté sous ce lien, ou n'a pas démarré : il ne sert plus. */
     val stopped: Boolean get() = lost.get()
+
+    /** Ni arrêté, ni en passe de l'être ([stop]) : une tâche peut y partir. */
+    val usable: Boolean get() = !stopped && cause.get() == null
 
     private val death = IBinder.DeathRecipient { lost() }
 
@@ -74,15 +75,32 @@ internal class EngineConnection(context: Context, component: ComponentName) : Au
      */
     suspend fun ready(): IEngineService? {
         val engine = withTimeoutOrNull(Frontier.START_MILLIS) { connected.await() }
-        val usable = engine != null && !stopped && (pid != 0 || learnPid(engine))
-        if (!usable) lost()
-        return engine.takeIf { usable }
+        val reached = engine != null && !stopped && (pid != 0 || learnPid(engine))
+        if (!reached) lost()
+        return engine.takeIf { reached }
     }
 
-    /** Prévient [action] quand `:pdf` s'arrête, tout de suite s'il l'est déjà. [action] doit supporter deux appels. */
-    fun whenStopped(action: () -> Unit): DisposableHandle {
+    /**
+     * Confie une demande à `:pdf` ([call] : une tâche, l'ouverture d'une session), démarré s'il ne l'était pas ; faux
+     * s'il est arrêté, ou s'arrête avant de l'avoir admise.
+     */
+    suspend fun submit(call: (IEngineService) -> Unit): Boolean {
+        val engine = ready() ?: return false
+        return try {
+            call(engine)
+            true
+        } catch (expected: RemoteException) {
+            false
+        }
+    }
+
+    /**
+     * Prévient [action] quand `:pdf` s'arrête, tout de suite s'il l'est déjà, avec la cause de l'arrêt que le client a
+     * demandé ([stop]) ; nulle s'il est mort de lui-même. [action] doit supporter deux appels.
+     */
+    fun whenStopped(action: (StopCause?) -> Unit): DisposableHandle {
         stopListeners += action
-        if (stopped) action()
+        if (stopped) action(cause.get())
         return DisposableHandle { stopListeners -= action }
     }
 
@@ -98,37 +116,31 @@ internal class EngineConnection(context: Context, component: ComponentName) : Au
     }
 
     /**
-     * Arrête `:pdf` (§3) : une tâche annulée qui ne rend pas la main, un tas épuisé. Sa mort arrive ensuite par
-     * [death], comme toute autre ; la tâche suivante l'attend ([awaitGone]). Rien à faire si ce lien n'a plus de
+     * Arrête `:pdf` pour [cause] (§3 ; D-062, A2) : la première cause l'emporte, et c'est elle que chaque usager
+     * reçoit avec la mort ([whenStopped]) ; une seconde ne fait rien. La mort arrive ensuite par [death], comme toute
+     * autre ; le lien suivant n'attend pas qu'elle arrive ([EngineProcess]). Rien à faire si ce lien n'a plus de
      * `:pdf` : son pid pourrait être celui d'un autre.
      */
-    fun kill() {
+    fun stop(cause: StopCause) {
         val target = pid
-        if (target == 0 || stopped) return
-        killed = true
+        if (target == 0 || stopped || !this.cause.compareAndSet(null, cause)) return
         Process.killProcess(target)
     }
 
     /**
-     * Si `:pdf` s'est arrêté sous ce lien, ou si le client l'a arrêté : attend que le système ait oublié son processus
-     * (borné), puis tient le lien pour arrêté. Un lien neuf créé avant recevrait du système le binder déjà publié du
-     * processus mourant, et sa tâche finirait sans avoir tourné. La mort se voit ici avant que le système l'ait traitée
-     * (vu sur le Galaxy S9) : la notification de [death] ne suffit pas.
+     * Délie le lien. Quand un appel rend la main, quel qu'il soit, le système a reçu la déliaison : un appel qui arrive
+     * pendant celle d'un autre fil (l'avis de mort, [lost]) l'attend. [EngineProcess] en a besoin avant de lier un lien
+     * neuf.
      */
-    suspend fun awaitGone() {
-        if (!killed && !stopped) return
-        withTimeoutOrNull(Frontier.DEATH_NOTICE_MILLIS) {
-            while (systemKnows(pid)) delay(POLL_MILLIS)
-        }
-        lost()
-    }
-
     override fun close() {
-        if (!unbound.compareAndSet(false, true)) return
-        try {
-            app.unbindService(connection)
-        } catch (expected: IllegalArgumentException) {
-            // bindService a échoué : rien à délier.
+        synchronized(unbinding) {
+            if (unbound) return
+            unbound = true
+            try {
+                app.unbindService(connection)
+            } catch (expected: IllegalArgumentException) {
+                // bindService a échoué : rien à délier.
+            }
         }
     }
 
@@ -143,15 +155,7 @@ internal class EngineConnection(context: Context, component: ComponentName) : Au
     private fun lost() {
         if (!lost.compareAndSet(false, true)) return
         connected.complete(null)
-        stopListeners.forEach { it() }
+        stopListeners.forEach { it(cause.get()) }
         close()
-    }
-
-    /** Le système compte encore [target] parmi les processus de l'appli (les siens seuls lui sont montrés). */
-    private fun systemKnows(target: Int): Boolean = target != 0 &&
-        app.getSystemService(ActivityManager::class.java).runningAppProcesses.orEmpty().any { it.pid == target }
-
-    private companion object {
-        const val POLL_MILLIS = 20L
     }
 }

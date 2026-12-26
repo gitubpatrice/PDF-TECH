@@ -1,12 +1,12 @@
 package com.pdftech.pdf_tech.engine.service
 
-import androidx.test.platform.app.InstrumentationRegistry
 import com.google.common.truth.Truth.assertWithMessage
 import com.pdftech.pdf_tech.engine.contract.InputRef
 import com.pdftech.pdf_tech.engine.contract.Outcome
 import com.pdftech.pdf_tech.engine.contract.Outputs
 import com.pdftech.pdf_tech.engine.contract.Password
 import com.pdftech.pdf_tech.engine.contract.PlanTerms
+import com.pdftech.pdf_tech.engine.contract.Refusal
 import com.pdftech.pdf_tech.engine.contract.RotatePages
 import com.pdftech.pdf_tech.engine.contract.Rotation
 import com.pdftech.pdf_tech.engine.contract.WorkspaceRef
@@ -30,10 +30,7 @@ internal object PivoterOracle {
     /** Le mode attendu d'un cas qui se refuse. */
     const val REFUSED = "refused"
 
-    private val json: JSONObject by lazy {
-        val assets = InstrumentationRegistry.getInstrumentation().context.assets
-        JSONObject(assets.open("pivoter.json").use { String(it.readBytes()) })
-    }
+    private val json: JSONObject by lazy { Corpus.oracle("pivoter.json") }
 
     private val all: List<OracleCase> by lazy { json.getJSONArray("cases").objects().map(::OracleCase) }
 
@@ -70,7 +67,10 @@ internal enum class CorpusPart(private val suffix: String) {
     REAL("-reel"),
     ;
 
-    fun holds(case: OracleCase): Boolean = case.input.startsWith(Corpus.REAL) == (this == REAL)
+    fun holds(case: OracleCase): Boolean = holdsFile(case.input)
+
+    /** [name], un fichier du corpus, dans l'oracle comme dans ses faits, est de cette part. */
+    fun holdsFile(name: String): Boolean = name.startsWith(Corpus.REAL) == (this == REAL)
 
     /** Le dossier d'export de [suite] pour cette part : `matrice`, `matrice-reel`. */
     fun export(suite: String): String = suite + suffix
@@ -90,7 +90,7 @@ internal enum class CorpusPart(private val suffix: String) {
 
 /**
  * Un cas de l'oracle : un fichier, un mot de passe (ou aucun), une rotation, l'issue attendue, et ce que PdfRenderer
- * ouvre sans mot de passe, de l'entrée et de la sortie attendue.
+ * ouvre sans mot de passe, de l'entrée et de la sortie attendue, et de l'entrée avec le mot de passe du cas.
  */
 internal class OracleCase(
     /** Le cas tel que l'oracle l'écrit : le service des mesures le reçoit ainsi, dans son processus (D-061, E3). */
@@ -102,11 +102,27 @@ internal class OracleCase(
     val rotation: Rotation = Rotation.valueOf(json.getString("rotation"))
     val pages: Int? = if (json.isNull("pages")) null else json.getInt("pages")
     val expected: JSONObject = json.getJSONObject("expected")
-    val pdfiumOpensInput: Boolean = json.getJSONObject("pdfium").getBoolean("input")
-    val pdfiumOpensOutput: Boolean = json.getJSONObject("pdfium").getBoolean("output")
+    private val pdfium = json.getJSONObject("pdfium")
+    val pdfiumOpensInput: Boolean = pdfium.getBoolean("input")
+    val pdfiumOpensOutput: Boolean = pdfium.getBoolean("output")
+
+    /**
+     * PdfRenderer ouvre l'entrée avec le mot de passe du cas, comme il le fait à partir de l'API 35 (`pdfium.password`,
+     * D-062, B.5.4.3) ; sans mot de passe, [pdfiumOpensInput].
+     */
+    val pdfiumOpensWithPassword: Boolean = if (password == null) pdfiumOpensInput else pdfium.getBoolean("password")
+
+    /**
+     * Le refus de l'ouverture elle-même par PdfBox, avec le mot de passe du cas : illisible, un mot de passe qui manque
+     * ou qui n'est pas le bon, un chiffrement qu'il ne lit pas. Nul s'il l'ouvre, que l'outil soit refusé ensuite ou non.
+     */
+    val openingRefusal: Refusal? = if (writes) null else OracleVerdicts.refusalsOf(expected).singleOrNull(OPENING::contains)
 
     /** Le chiffrement attendu de la sortie (`none`, `kept`, `reencrypted`) ; nul pour un refus. */
     val encryption: String? = expected.stringOrNull("encryption")
+
+    /** La sortie attendue est chiffrée, gardée ou rechiffrée. */
+    val encryptsOutput: Boolean get() = encryption != null && encryption != NO_ENCRYPTION
 
     /**
      * [first] et [second], deux sorties de ce cas, sont la même : égales au `/ID` près, que PdfBox tire de l'heure
@@ -134,6 +150,15 @@ internal class OracleCase(
 
     private companion object {
         const val NO_ENCRYPTION = "none"
+
+        /** Les refus de l'ouverture elle-même : PdfBox n'a pas ouvert le document. */
+        val OPENING = setOf(
+            Refusal.Unreadable,
+            Refusal.PasswordRequired,
+            Refusal.WrongPassword,
+            Refusal.CertificateEncryption,
+            Refusal.UnknownEncryption,
+        )
 
         /** L'identifiant du fichier, deux chaînes hexadécimales, partout où le dictionnaire de fin le porte. */
         val ID = Regex("""/ID\s*\[\s*<\p{XDigit}*>\s*<\p{XDigit}*>\s*]""")

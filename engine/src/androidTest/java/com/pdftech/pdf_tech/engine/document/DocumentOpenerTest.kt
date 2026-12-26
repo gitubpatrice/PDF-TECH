@@ -8,10 +8,11 @@ import com.google.common.truth.Truth.assertWithMessage
 import com.pdftech.pdf_tech.engine.contract.LimitKind
 import com.pdftech.pdf_tech.engine.contract.Password
 import com.pdftech.pdf_tech.engine.contract.Refusal
+import com.pdftech.pdf_tech.engine.document.ExpectedEncryption.Companion.PUBLIC_KEY
+import com.pdftech.pdf_tech.engine.document.ExpectedEncryption.Companion.STANDARD
 import com.pdftech.pdf_tech.engine.job.JobCancelledException
 import com.pdftech.pdf_tech.engine.write.Ballast
 import com.pdftech.pdf_tech.engine.write.onEmulator
-import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import org.junit.After
 import org.junit.Assert.assertThrows
 import org.junit.Assume.assumeTrue
@@ -47,7 +48,7 @@ class DocumentOpenerTest {
 
     @Before
     fun setUp() {
-        PDFBoxResourceLoader.init(context)
+        PdfBoxSetup.init(context)
         owned.deleteRecursively()
         scratch.mkdirs()
     }
@@ -59,13 +60,27 @@ class DocumentOpenerTest {
     }
 
     @Test
-    fun everySoundFileOpensWithTheFactsItsProducerReadBack() {
+    fun everySoundFileOpensWithTheFactsItsProducerReadBack() = assertSoundFilesOpen(checkpoint = {})
+
+    /**
+     * De même quand la table des noms de PdfBox se vide pendant l'ouverture, à chaque point d'annulation : une tâche
+     * d'outil la vide sous l'analyse d'une session (D-062, C.3.2).
+     */
+    @Test
+    fun everySoundFileOpensTheSameWhilePdfBoxForgetsItsNames() {
+        var forgotten = 0
+        assertSoundFilesOpen(checkpoint = { PdfBoxCaches.clear().also { forgotten++ } })
+        assertThat(forgotten).isAtLeast(Corpus.facts.size)
+    }
+
+    /** Chaque fichier sain du corpus, ouvert sous [checkpoint], a les faits que son producteur a relus. */
+    private fun assertSoundFilesOpen(checkpoint: () -> Unit) {
         val sound = Corpus.facts.filterValues { !it.damaged && (it.encryption == null || it.encryption.filter == STANDARD) }
         assertCovers(sound.values)
 
         for ((name, expected) in sound) {
             val password = expected.encryption?.user?.takeIf { it.isNotEmpty() }?.let(::Password)
-            opened(name, password).use { document ->
+            opened(name, password, checkpoint).use { document ->
                 val facts = document.facts
                 val signatures = facts.signatures
                 assertWithMessage("$name : pages").that(facts.pages).isEqualTo(expected.pages)
@@ -88,7 +103,7 @@ class DocumentOpenerTest {
 
     @Test
     fun anEncryptedFileOpenedByItsOwnerGivesEveryRightAndItsUserPasswordWhereTheNormKeepsIt() {
-        val encrypted = standardEncrypted()
+        val encrypted = Corpus.standardEncrypted
         // Les branches de la règle : /O qui contient le mot de passe utilisateur (R2 à R4), certain s'il fait au plus
         // 30 octets, les empreintes de R5 et R6, où un mot de passe utilisateur non vide et distinct ne se retrouve
         // pas, et le mot de passe partagé.
@@ -121,14 +136,14 @@ class DocumentOpenerTest {
     @Test
     fun anEncryptedFileAsksForItsPasswordThenSaysAWrongOneIsWrong() {
         // Un propriétaire vide ouvre sans mot de passe : seul le non-vide verrouille.
-        val locked = standardEncrypted().filterValues { it.user!!.isNotEmpty() && it.owner!!.isNotEmpty() }
+        val locked = Corpus.standardEncrypted.filterValues { it.user!!.isNotEmpty() && it.owner!!.isNotEmpty() }
         assertThat(locked.values.any { it.revision!! > LAST_RC4_REVISION }).isTrue()
 
         for (name in locked.keys) {
             assertWithMessage(name).that(refusal(name, null)).isEqualTo(Refusal.PasswordRequired)
             assertWithMessage(name).that(refusal(name, Password("pas-le-bon"))).isEqualTo(Refusal.WrongPassword)
-            // Une tabulation, que SASLprep refuse : en R5 et R6, PdfBox ne peut pas même l'essayer. Un producteur
-            // conforme ne l'aurait pas acceptée : ce n'est pas le mot de passe du fichier.
+            // Une tabulation, que SASLprep refuse : en R6, PdfBox ne peut pas même l'essayer, et un producteur conforme
+            // ne l'aurait pas acceptée, ce n'est pas le mot de passe du fichier ; avant, il l'essaie, et elle est fausse.
             assertWithMessage(name).that(refusal(name, Password("pas\tle-bon"))).isEqualTo(Refusal.WrongPassword)
         }
     }
@@ -420,13 +435,14 @@ class DocumentOpenerTest {
         name: String,
         password: Password?,
         memory: PdfMemory = PdfMemory(scratch, UNBOUNDED, TestLimits.NO_WORKING_CEILING),
+        checkpoint: () -> Unit = {},
     ): Pair<Opening, FileChannel> {
         val channel = channel(name)
-        return DocumentOpener.open(channel, password, memory) {} to channel
+        return DocumentOpener.open(channel, password, memory, checkpoint) to channel
     }
 
-    private fun opened(name: String, password: Password?): OpenedDocument {
-        val opening = open(name, password).first
+    private fun opened(name: String, password: Password?, checkpoint: () -> Unit = {}): OpenedDocument {
+        val opening = open(name, password, checkpoint = checkpoint).first
         assertWithMessage(name).that(opening).isInstanceOf(Opening.Opened::class.java)
         return (opening as Opening.Opened).document
     }
@@ -438,10 +454,6 @@ class DocumentOpenerTest {
         assertWithMessage(name).that(opening).isInstanceOf(Opening.Refused::class.java)
         return (opening as Opening.Refused).reason
     }
-
-    private fun standardEncrypted(): Map<String, ExpectedEncryption> = Corpus.facts
-        .filterValues { !it.damaged && it.encryption?.filter == STANDARD }
-        .mapValues { it.value.encryption!! }
 
     /**
      * En R2 à R4, `/O` porte les 32 premiers octets du mot de passe utilisateur, complétés par un remplissage : certain
@@ -497,8 +509,6 @@ class DocumentOpenerTest {
     }
 
     private companion object {
-        const val STANDARD = "Standard"
-        const val PUBLIC_KEY = "Adobe.PubSec"
         const val LAST_RC4_REVISION = 4
         const val CERTAIN_USER_BYTES = 30
         const val SHORTENED_LENGTH = 100L

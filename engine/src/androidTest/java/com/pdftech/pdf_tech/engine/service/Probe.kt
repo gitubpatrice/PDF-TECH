@@ -12,6 +12,8 @@ import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
 import com.pdftech.pdf_tech.engine.client.EngineJobs
+import com.pdftech.pdf_tech.engine.client.EngineProcess
+import com.pdftech.pdf_tech.engine.client.EngineSessions
 import com.pdftech.pdf_tech.engine.client.InputOpener
 import com.pdftech.pdf_tech.engine.client.InputOpening
 import com.pdftech.pdf_tech.engine.contract.InputRef
@@ -25,6 +27,7 @@ import com.pdftech.pdf_tech.engine.contract.WorkspaceRef
 import com.pdftech.pdf_tech.engine.document.Limits
 import com.pdftech.pdf_tech.engine.document.Modification
 import com.pdftech.pdf_tech.engine.document.ModificationKind
+import com.pdftech.pdf_tech.engine.document.PdfBoxSetup
 import com.pdftech.pdf_tech.engine.document.ToolLimits
 import com.pdftech.pdf_tech.engine.document.WorkingLimit
 import com.pdftech.pdf_tech.engine.document.disguisedOutOfMemory
@@ -34,13 +37,13 @@ import com.pdftech.pdf_tech.engine.job.JobCancelledException
 import com.pdftech.pdf_tech.engine.job.ModifyScope
 import com.pdftech.pdf_tech.engine.job.Phase
 import com.pdftech.pdf_tech.engine.job.StepProgress
+import com.pdftech.pdf_tech.engine.raster.RasterOpener
 import com.pdftech.pdf_tech.engine.write.DiskSpace
 import com.pdftech.pdf_tech.engine.write.MORE_THAN_ANY_DISK
 import com.pdftech.pdf_tech.engine.write.Revision
 import com.pdftech.pdf_tech.engine.write.Workspace
 import com.pdftech.pdf_tech.engine.write.Workspaces
 import com.pdftech.pdf_tech.engine.write.fillDisk
-import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.cos.COSName
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import kotlinx.coroutines.CoroutineScope
@@ -196,6 +199,20 @@ internal enum class Probe {
     },
 
     /**
+     * Met derrière elle, en tête de la voie, un travail de session qui manque de mémoire ([PriorityTask]), puis au bout
+     * une tâche qui note si le processus est alors épuisé. Aucun fil de session n'attend ce travail : rien d'autre que
+     * lui n'épuise le processus (D-062, B.5.2).
+     */
+    STARVES_A_SESSION_TASK {
+        override fun act(scope: ModifyScope, workspace: File) {
+            PriorityTask<Unit> { throw OutOfMemoryError("travail de session affamé") }.submit()
+            EngineRuntime.toolThread.execute {
+                seen(workspace, listOf(if (EngineRuntime.isExhausted) "épuisé" else "pas épuisé"))
+            }
+        }
+    },
+
+    /**
      * Écrit des milliers de champs aux noms longs : sur un document dont une signature verrouille tous les champs
      * (`limites/verrous-multiples.pdf`), la garde les refuse tous, et ce refus pèse plus que n'en porte un appel
      * `oneway`. La sonde ne tourne jamais.
@@ -348,7 +365,7 @@ internal enum class Probe {
      */
     fun workspaceIn(context: Context): WorkspaceRef {
         val workspace = WorkspaceRef("sonde-${UUID.randomUUID()}")
-        val directory = File(Workspaces.rootIn(context), workspace.name)
+        val directory = workspace.directoryIn(context)
         check(directory.mkdirs()) { "espace de travail non créé" }
         File(directory, ProbeTools.BEHAVIOUR).writeText(name)
         return workspace
@@ -455,7 +472,7 @@ private fun outgrowSilently(document: PDDocument) {
 /** Les plafonds de Pivoter ([Limits.ROTATE]), sauf ceux que la sonde resserre. */
 // LongParameterList : un paramètre par plafond de `ToolLimits`, chacun à sa valeur de production par défaut.
 @Suppress("LongParameterList")
-private fun tightened(
+internal fun tightened(
     inputBytes: Long = Limits.ROTATE.inputBytes.ceiling,
     encryptedInputBytes: Long = Limits.ROTATE.encryptedInputBytes.ceiling,
     objects: Long = Limits.ROTATE.objects.ceiling,
@@ -466,11 +483,14 @@ private fun tightened(
 
 private fun seen(workspace: File, lines: List<String>) = File(workspace, ProbeTools.SEEN).writeText(lines.joinToString("\n"))
 
-/** Le nom que [Probe.LEAVES_A_NAME] laisse à PdfBox : aucun document du corpus ne l'emploie. */
-private const val LEFT_NAME = "PdfTechNomLaisseParUneTache"
+/**
+ * Le nom que [Probe.LEAVES_A_NAME] et [ProbeEncryption.NAMING] laissent à PdfBox : aucun document du corpus ne
+ * l'emploie.
+ */
+internal const val LEFT_NAME = "PdfTechNomLaisseParUneTache"
 
 /** « gardé » si la table des noms de PdfBox (`COSName.nameMap`, statique et privée) garde [name], « oublié » sinon. */
-private fun whetherPdfBoxKeeps(name: String): String {
+internal fun whetherPdfBoxKeeps(name: String): String {
     val names = COSName::class.java.getDeclaredField("nameMap").apply { isAccessible = true }.get(null) as Map<*, *>
     return if (name in names.keys) "gardé" else "oublié"
 }
@@ -557,26 +577,50 @@ private fun descend(): Int = descend() + 1
  * binder par instance du `Service`, comme `PdfService` de Read Files Tech : Android en recrée une à chaque liaison qui
  * suit une déliaison. PdfBox n'y garde rien en mémoire : chaque document ouvert déborde dans le `scratch/` de sa
  * demande, ce que les tests regardent, sans un document de plus de 32 Mio.
+ *
+ * Ses sessions rendent par [raster], [ProbeRaster] ici, et s'analysent par [ProbeAnalysis] ; une ouverture y attend une
+ * place au plus [PLACE_WAIT_MILLIS] : assez pour qu'une session fermée pendant un rendu lent la rende, assez peu pour
+ * qu'un test voie vite un refus. Un tube y est copié jusqu'à [SESSION_INPUT_BYTES] : un document court du corpus passe,
+ * un long est refusé.
  */
 open class ProbeService(private val graceMillis: Long = GRACE_MILLIS) : Service() {
+    /** L'ouvreur des documents des sessions. */
+    internal open val raster: RasterOpener get() = ProbeRaster
+
     private val binder by lazy {
         binders.incrementAndGet()
-        val root = Workspaces.rootIn(this)
+        val root = WorkspaceRef.rootIn(this)
         val space = DiskSpace.of(this)
-        EngineBinder(ProbeTools(root), Workspaces(root, space, mainMemoryBytes = 0), graceMillis)
+        EngineBinder(
+            ProbeTools(root),
+            Workspaces(root, space, mainMemoryBytes = 0),
+            SessionRules(
+                raster,
+                Tools.ofThisProcess().sessionLimits.let { SessionLimits(INPUT_LIMITS, it.analysis, it.pageCharacters, it.overlay) },
+                PLACE_WAIT_MILLIS,
+                ProbeAnalysis,
+                ProbeEncryption,
+            ),
+            graceMillis,
+        )
     }
 
     /** Les ressources de PdfBox, que la vraie tâche emploie dans ce processus, comme le fera le service de `:pdf`. */
     override fun onCreate() {
         super.onCreate()
-        PDFBoxResourceLoader.init(applicationContext)
+        PdfBoxSetup.init(applicationContext)
     }
 
     override fun onBind(intent: Intent): IBinder = binder
 
     internal companion object {
         const val GRACE_MILLIS = 1_000L
+        const val PLACE_WAIT_MILLIS = 5_000L
+        const val SESSION_INPUT_BYTES = 64L * 1024
         val binders = AtomicInteger()
+
+        /** Les plafonds de l'entrée d'une session de la sonde : ceux de Pivoter, la taille resserrée. */
+        private val INPUT_LIMITS = tightened(inputBytes = SESSION_INPUT_BYTES, encryptedInputBytes = SESSION_INPUT_BYTES)
     }
 }
 
@@ -588,33 +632,79 @@ open class ProbeService(private val graceMillis: Long = GRACE_MILLIS) : Service(
 class PatientProbeService : ProbeService(graceMillis = 3_600_000L)
 
 /**
- * Un second client, dans le processus `:orphan` : lié, il fait le plan de la tâche que nomme son intention ([PROBE]),
- * sur l'espace ([WORKSPACE]) et le document ([INPUT]) que le test a préparés, l'exécute, et laisse une marque dès
- * qu'elle tourne. Le test le tue alors, et regarde ce que devient `:probe`.
+ * La sonde dont l'ouverture d'un document arrête `:probe` pendant que PdfRenderer l'ouvre ([FatalOpener]), comme un
+ * PDF qui le ferait planter (D-062, B.3). Même processus que [ProbeService].
+ */
+class FatalOpeningProbeService : ProbeService() {
+    override val raster: RasterOpener get() = FatalOpener
+}
+
+/**
+ * La sonde dont l'ouverture d'un document dure [ProbeRaster.SLOW_MILLIS] de plus, sous sa marque ([SlowOpener]) : un
+ * test y arrête `:probe` pendant que PdfRenderer ouvre (D-062, B.3). Même processus que [ProbeService].
+ */
+class SlowOpeningProbeService : ProbeService() {
+    override val raster: RasterOpener get() = SlowOpener
+}
+
+/**
+ * La sonde dont l'ouverture d'un document de plusieurs pages ne rend pas la main, sous sa marque ([StuckOpener]) : le
+ * rendu d'une session d'une page y attend le verrou, jusqu'à son échéance (D-062, B.3). Même processus que
+ * [ProbeService].
+ */
+class StuckOpeningProbeService : ProbeService() {
+    override val raster: RasterOpener get() = StuckOpener
+}
+
+/**
+ * La sonde patiente dont l'ouverture d'un document laisse `:probe` épuisé ([ExhaustedOpener]), comme si un autre travail l'avait
+ * épuisé pendant ce temps (D-062, C.2). Même processus que [ProbeService].
+ */
+class ExhaustedOpeningProbeService : ProbeService(graceMillis = 3_600_000L) {
+    override val raster: RasterOpener get() = ExhaustedOpener
+}
+
+/**
+ * Un second client, dans le processus `:orphan`, sur l'espace ([WORKSPACE]) et le document ([INPUT]) que le test a
+ * préparés : lié, il fait le plan de la tâche que nomme son intention ([PROBE]), l'exécute, et laisse une marque dès
+ * qu'elle tourne ; sans tâche nommée, il ouvre une session et laisse la marque une fois ouverte (D-062, B8). Le test le
+ * tue alors, et regarde ce que devient `:probe`.
  *
  * Une fois seulement : Android relance un service lié qu'on a tué, et un second orphelin occuperait la voie « outil »
- * de `:probe` pour les tests suivants (vu sur l'API 26). Relancé, il trouve la marque, et ne fait rien.
+ * ou une place de session de `:probe` pour les tests suivants (vu sur l'API 26). Relancé, il trouve la marque, et ne
+ * fait rien.
  */
 class OrphanService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     override fun onBind(intent: Intent): IBinder {
         if (startedMarker(this).exists()) return Binder()
-        val probe = Probe.valueOf(checkNotNull(intent.getStringExtra(PROBE)))
-        val request = probe.request(WorkspaceRef(checkNotNull(intent.getStringExtra(WORKSPACE))))
+        val workspace = WorkspaceRef(checkNotNull(intent.getStringExtra(WORKSPACE)))
         val document = File(checkNotNull(intent.getStringExtra(INPUT)))
-        val jobs = EngineJobs(this, ComponentName(this, ProbeService::class.java), Dispatchers.IO, scope)
+        val process = EngineProcess(this, ComponentName(this, ProbeService::class.java))
         val inputs = InputOpener { _, _ ->
             InputOpening.Opened(ParcelFileDescriptor.open(document, ParcelFileDescriptor.MODE_READ_ONLY))
         }
+        val probe = intent.getStringExtra(PROBE)?.let(Probe::valueOf)
         scope.launch {
-            val plan = jobs.check(request, inputs) as Outcome.Done
-            // La collecte ne se quitte pas (elle annulerait la tâche) : elle dure jusqu'à ce qu'on tue ce processus.
-            jobs.run(plan.value.accept(emptySet()), inputs).collect { event ->
-                if (event.isInTheTool()) startedMarker(this@OrphanService).createNewFile()
-            }
+            if (probe == null) holdASession(process, workspace, inputs) else runATask(probe, process, workspace, inputs)
         }
         return Binder()
+    }
+
+    private suspend fun runATask(probe: Probe, process: EngineProcess, workspace: WorkspaceRef, inputs: InputOpener) {
+        val jobs = EngineJobs(process, Dispatchers.IO, scope)
+        val plan = jobs.check(probe.request(workspace), inputs) as Outcome.Done
+        // La collecte ne se quitte pas (elle annulerait la tâche) : elle dure jusqu'à ce qu'on tue ce processus.
+        jobs.run(plan.value.accept(emptySet()), inputs).collect { event ->
+            if (event.isInTheTool()) startedMarker(this).createNewFile()
+        }
+    }
+
+    /** La session ne se ferme pas : elle dure jusqu'à ce qu'on tue ce processus. */
+    private suspend fun holdASession(process: EngineProcess, workspace: WorkspaceRef, inputs: InputOpener) {
+        val opened = EngineSessions(this, process, Dispatchers.IO, scope).open(InputRef(0), null, workspace, analysis = false, inputs)
+        if (opened is Outcome.Done) startedMarker(this).createNewFile()
     }
 
     override fun onDestroy() {

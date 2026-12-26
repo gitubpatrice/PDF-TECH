@@ -18,7 +18,10 @@ docs/03-ARCHITECTURE.md §17). Chacun porte une seule particularité, dite dans 
   40 derniers octets (sa réparation ne retrouve pas /Encrypt) ; celui-ci garde son mot de passe utilisateur dans
   FACTS.json : avec lui non plus, il ne doit pas s'ouvrir comme en clair, ni s'entendre dire que le mot de passe est
   faux ; puis, après la relecture adverse de l'étape 2.4 (D-061, E4), le même dont la chaîne est saine mais la table
-  indécodable : PdfBox la reconstruit aussi sans /Encrypt.
+  indécodable : PdfBox la reconstruit aussi sans /Encrypt ;
+- chiffrés forgés, à l'étape B.5.3 de la visionneuse (D-062) : deux R6 « propriétaire seul » que PDFium refuse et que
+  PdfBox ouvre (/P réécrit sans /Perms, /Perms sans « adb »), puis un R5 et un R6 privés de /Perms, « abîmés » : PdfBox
+  lève même avec le bon mot de passe, et l'ouverture ne doit pas le dire faux.
 Écarté après essai : un RC4 dont /Length est hors de 40 à 128 (0, 8, 256, en R3 comme en R4) n'est pas abîmé, qpdf
 l'ouvre avec ses deux mots de passe.
 
@@ -45,6 +48,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import pikepdf
+from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from pyhanko.pdf_utils.crypt.permissions import StandardPermissions
 from pyhanko.pdf_utils.crypt.standard import StandardSecurityHandler, StandardSecuritySettingsRevision
 from pyhanko.pdf_utils.reader import PdfFileReader
@@ -58,11 +62,12 @@ import make_corpus_p6  # noqa: E402 - ce que le générateur de p6 sait de ses f
 from corpus_passwords import LONG_USER_PW, TABS_PW  # noqa: E402
 from make_corpus import (  # noqa: E402 - mots de passe, faits relus par qpdf
     CERTAIN_USER_BYTES, OWNER_PW, PASSWORDS, USER_PW, Known, certification, corpus_facts, keeps_passwords, known_of,
-    locks_of, qpdf_opens, signature_lock, write_facts_json)
+    locks_of, pdfium_opens, qpdf_opens, signature_lock, write_facts_json)
 
 FOLDER = "limites"
 NESTING = 60_000  # niveaux de tableaux imbriqués : bien plus que ce que tient la pile d'un fil Android
 TRUNCATED = 40  # octets ôtés à la fin du chiffré à table en flux, comme pour tronque-40-octets.pdf
+PERMS = rb"/Perms\s*<[0-9A-Fa-f\s]*>"  # /Perms tel que l'écrit pikepdf : une chaîne hexadécimale
 
 
 class Mismatch(Exception):
@@ -241,6 +246,114 @@ def empty_id() -> bytes:
     data = overwritten(data, data.rindex(b"trailer"), len(data),
                        rb"/ID\s*\[\s*<[0-9A-Fa-f]*>\s*<[0-9A-Fa-f]*>\s*\]", b"/ID []")
     expect(re.search(rb"/ID \[\]", data), "/ID [] absent")
+    return data
+
+
+# --- Chiffrés forgés : /Perms et /P (D-062, précisions de B.5.3) ------------------------------------------------------
+#
+# PDFium vérifie /Perms, le bloc que la clé du fichier chiffre en R5 et R6 (« adb », /P, /EncryptMetadata ; ISO
+# 32000-2, algorithme 13) ; PdfBox l'ignore, s'il est présent. Des R6 « propriétaire seul » dont /P ou /Perms
+# s'écarte de la norme : PdfBox les ouvre, PDFium les refuse, et seule la copie réécrite les montre (point 1). Et des R5
+# et R6 privés de /Perms : PdfBox lève alors même avec le bon mot de passe, ce que `refusalOf` ne doit pas prendre
+# pour un mot de passe faux (point 8). Mesurés sur pypdfium2 et sur cinq appareils le 2026-12-20, d'accord entre eux.
+
+
+def hash_r6(password: bytes, salt: bytes) -> bytes:
+    """ISO 32000-2, algorithme 2.B, pour le mot de passe utilisateur (sans les 48 octets de /U)."""
+    k = hashlib.sha256(password + salt).digest()
+    rounds = 0
+    while True:
+        encryptor = Cipher(algorithms.AES(k[:16]), modes.CBC(k[16:32])).encryptor()
+        e = encryptor.update((password + k) * 64) + encryptor.finalize()
+        k = (hashlib.sha256, hashlib.sha384, hashlib.sha512)[sum(e[:16]) % 3](e).digest()
+        rounds += 1
+        if rounds >= 64 and e[-1] <= rounds - 32:
+            return k[:32]
+
+
+def hex_string(dictionary: bytes, key: bytes) -> bytes:
+    """La chaîne hexadécimale /[key] de [dictionary], où pikepdf écrit /U, /UE et /Perms."""
+    found = re.search(rb"/" + key + rb"\s*<([0-9A-Fa-f\s]*)>", dictionary)
+    expect(found, f"/{key.decode()} : chaîne hexadécimale introuvable")
+    return bytes.fromhex(re.sub(rb"\s", b"", found.group(1)).decode())
+
+
+def empty_user_key(dictionary: bytes) -> bytes:
+    """La clé du fichier d'un R6 au mot de passe utilisateur vide (ISO 32000-2, algorithme 2.A) : /U vérifie le vide,
+    /UE porte la clé, chiffrée par le hachage du vide et du sel de clé."""
+    u = hex_string(dictionary, b"U")
+    expect(hash_r6(b"", u[32:40]) == u[:32], "le mot de passe utilisateur vide n'ouvre pas")
+    decryptor = Cipher(algorithms.AES(hash_r6(b"", u[40:48])), modes.CBC(bytes(16))).decryptor()
+    return decryptor.update(hex_string(dictionary, b"UE")) + decryptor.finalize()
+
+
+def perms_cipher(key: bytes) -> Cipher:
+    """/Perms : un bloc de 16 octets, AES-256 en ECB par la clé du fichier."""
+    return Cipher(algorithms.AES(key), modes.ECB())
+
+
+def perms_of(data: bytes) -> bytes:
+    """Le bloc /Perms déchiffré d'un R6 « propriétaire seul »."""
+    start, end = encryption_object(data)
+    dictionary = data[start:end]
+    decryptor = perms_cipher(empty_user_key(dictionary)).decryptor()
+    return decryptor.update(hex_string(dictionary, b"Perms")[:16]) + decryptor.finalize()
+
+
+def with_perms(data: bytes, change: Callable[[bytes], bytes]) -> bytes:
+    """[data], R6 « propriétaire seul », dont le bloc /Perms déchiffré passe par [change], rechiffré à sa place."""
+    block = perms_of(data)
+    expect(block[9:12] == b"adb", "/Perms d'origine sans « adb »")
+    start, end = encryption_object(data)
+    encryptor = perms_cipher(empty_user_key(data[start:end])).encryptor()
+    new = encryptor.update(change(block)) + encryptor.finalize()
+    return overwritten(data, start, end, PERMS, b"/Perms <" + new.hex().encode() + b">")
+
+
+def owner_only_r6(title: str) -> bytes:
+    """R6 « propriétaire seul » (mot de passe utilisateur vide), aux droits restreints, comme
+    chiffre-proprietaire-seul.pdf, d'où PdfRenderer l'ouvre sans mot de passe."""
+    data = encrypted_with_pikepdf(title, user="", owner=OWNER_PW, R=6,
+                                  allow=pikepdf.Permissions(print_lowres=False, print_highres=False, modify_other=False))
+    expect(pdfium_opens(data, None), "PDFium refuse le R6 « propriétaire seul » d'origine")
+    return data
+
+
+def refused_by_pdfium_only(data: bytes) -> bytes:
+    """[data], que PDFium refuse sans mot de passe comme avec celui du propriétaire, et que qpdf ouvre sans."""
+    expect(not pdfium_opens(data, None) and not pdfium_opens(data, OWNER_PW), "PDFium l'ouvre")
+    expect(qpdf_opens(data, ""), "qpdf ne l'ouvre pas")
+    return data
+
+
+def p_changed() -> bytes:
+    """R6 « propriétaire seul » dont /P accorde l'impression (bit 3) que /Perms refuse : /P réécrit seul, comme
+    le ferait un outil qui lève une restriction sans la clé."""
+    data = owner_only_r6("Droits réécrits sans /Perms")
+    start, end = encryption_object(data)
+    p = int(re.search(rb"/P\s*(-?\d+)", data[start:end]).group(1))
+    expect(not p & 4, f"/P {p} accorde déjà l'impression")
+    data = overwritten(data, start, end, rb"/P\s*-?\d+(?![0-9])", b"/P %d" % (p | 4))
+    expect(int.from_bytes(perms_of(data)[:4], "little", signed=True) == p, "/Perms suit le nouveau /P")
+    with pikepdf.open(io.BytesIO(data)) as pdf:
+        expect(int(pdf.trailer.Encrypt.P) == p | 4, "qpdf ne lit pas le nouveau /P")
+    return refused_by_pdfium_only(data)
+
+
+def adb_broken() -> bytes:
+    """R6 « propriétaire seul » dont /Perms, déchiffré, ne porte plus « adb » à ses octets 9 à 11."""
+    data = with_perms(owner_only_r6("/Perms sans « adb »"), lambda block: block[:9] + b"xyz" + block[12:])
+    expect(perms_of(data)[9:12] == b"xyz", "« adb » toujours là")
+    return refused_by_pdfium_only(data)
+
+
+def without_perms(data: bytes, password: str) -> bytes:
+    """[data], R5 ou R6, privé de /Perms : ni qpdf ni PDFium ne l'ouvrent avec [password], son bon mot de passe."""
+    start, end = encryption_object(data)
+    data = overwritten(data, start, end, PERMS)
+    start, end = encryption_object(data)
+    expect(b"/Perms" not in data[start:end], "/Perms toujours là")
+    expect(not qpdf_opens(data, password) and not pdfium_opens(data, password), "ouvert sans /Perms")
     return data
 
 
@@ -470,6 +583,12 @@ def produce(p6: Path) -> list[Limit]:
         Limit(f"{FOLDER}/chiffre-utilisateur-long.pdf", "pikepdf/qpdf", "R4 AES-128 dont le mot de passe utilisateur "
               "fait 40 octets : /O n'en garde que 32, sans le remplissage qui en marquerait la fin",
               Known(user=LONG_USER_PW, owner=OWNER_PW), long_user_password()),
+        Limit(f"{FOLDER}/chiffre-r6-p-reecrit.pdf", "pikepdf/qpdf, puis octets", "R6 « propriétaire seul » dont /P "
+              "accorde l'impression que /Perms refuse : PdfBox et qpdf l'ouvrent, PDFium le refuse",
+              Known(user="", owner=OWNER_PW), p_changed()),
+        Limit(f"{FOLDER}/chiffre-r6-perms-sans-adb.pdf", "pikepdf/qpdf, puis octets", "R6 « propriétaire seul » dont "
+              "/Perms, déchiffré, ne porte plus « adb » : PdfBox et qpdf l'ouvrent, PDFium le refuse",
+              Known(user="", owner=OWNER_PW), adb_broken()),
         Limit(f"{FOLDER}/droits-usage-ur.pdf", "pikepdf/qpdf", "/Perms /UR (avant /UR3), signature factice",
               Known(), usage_rights_ur()),
         Limit(f"{FOLDER}/verrous-multiples.pdf", "pikepdf/qpdf, de p6/champ-verrouille.pdf", "/Lock d'action "
@@ -510,6 +629,14 @@ def produce(p6: Path) -> list[Limit]:
               "chaîne saine, dont les données de la table ne se décodent plus",
               Known(damaged=True, encrypted=True, user=USER_PW, owner=OWNER_PW, structure_sound=True),
               damaged_encrypted_xref_stream()),
+        Limit(f"{FOLDER}/chiffre-r6-sans-perms.pdf", "pikepdf/qpdf, puis octets", "R6 « propriétaire seul » privé de "
+              "/Perms : ni PdfBox, ni qpdf, ni PDFium ne l'ouvrent, pas même avec le mot de passe vide",
+              Known(damaged=True, encrypted=True, user="", owner=OWNER_PW),
+              without_perms(owner_only_r6("R6 sans /Perms"), "")),
+        Limit(f"{FOLDER}/chiffre-r5-sans-perms.pdf", "pikepdf/qpdf, puis octets", "R5 privé de /Perms : ni PdfBox, ni "
+              f"qpdf, ni PDFium ne l'ouvrent, pas même avec son mot de passe, « {USER_PW} »",
+              Known(damaged=True, encrypted=True, user=USER_PW, owner=OWNER_PW),
+              without_perms(encrypted_with_pikepdf("R5 sans /Perms", user=USER_PW, owner=OWNER_PW, R=5), USER_PW)),
     ]
 
 

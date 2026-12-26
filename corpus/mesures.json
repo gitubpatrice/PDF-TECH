@@ -3,14 +3,14 @@
  "ceilings": {
   "INPUT_BYTES": 209715200,
   "ENCRYPTED_INPUT_BYTES": 33554432,
-  "OBJECTS": 150000,
+  "OBJECTS": 130000,
   "PAGES": 10000,
-  "REVISION_BYTES": 25165824
+  "REVISION_BYTES": 23068672
  },
  "files": {
   "mesures/objets-table-complet.pdf": {
-   "bytes": 11375679,
-   "sha256": "3ee2a0cca49dfe064c2221d0654568e87ac04242e4cf6b1255efafc1a9fd3f38",
+   "bytes": 9814679,
+   "sha256": "5eaf5bad22a090d7875dd6c6c1e9504eb96a777b10f7f00f9ccf1508f8ef1216",
    "proves": "le plafond des objets, table classique, enregistré en complet",
    "facts": {
     "damaged": false,
@@ -26,8 +26,8 @@
    }
   },
   "mesures/objets-table-ajouts.pdf": {
-   "bytes": 11375991,
-   "sha256": "e76781d48a94cbf4cd28d3cd751d5de08b72730c4335576da6fdd0316c7d0b93",
+   "bytes": 9814991,
+   "sha256": "c2cae3481e70cd9adc2809a0671e81b10606d2c7d72af5b384374c9551da171f",
    "proves": "le plafond des objets, table classique, enregistré par ajout",
    "facts": {
     "damaged": false,
@@ -43,8 +43,8 @@
    }
   },
   "mesures/objets-flux-complet.pdf": {
-   "bytes": 1530455,
-   "sha256": "1c389c40c631410f0785a0d1f522f00b48189bfb7a66e71d3f64abc051d2c2e7",
+   "bytes": 1323765,
+   "sha256": "25f0f0391e2fdf3f1dcbcc421e9c637517f7aeed9ea564c10388f9121a49e9e9",
    "proves": "le plafond des objets, flux d'objets, enregistré en complet",
    "facts": {
     "damaged": false,
@@ -60,8 +60,8 @@
    }
   },
   "mesures/objets-flux-ajouts.pdf": {
-   "bytes": 1529750,
-   "sha256": "5cbc9016e48e5c43730301f52b8dc45b9708874e17b01c586bdc9332e4a22686",
+   "bytes": 1322913,
+   "sha256": "49100ec93fee5ed79e0c4c04fb472bd83eaa9979acca6bbe3d01658fae90860b",
    "proves": "le plafond des objets, flux d'objets, enregistré par ajout",
    "facts": {
     "damaged": false,
@@ -77,8 +77,8 @@
    }
   },
   "mesures/objets-table-complet-quart.pdf": {
-   "bytes": 2782157,
-   "sha256": "7bf9cc42b95393b1d1919590a8e1ac127eb0d3d2f3431a8147f79c9555d527ce",
+   "bytes": 2406907,
+   "sha256": "a5c45e7ab57da19f3d19b9c04bbd866d2e71750f3a5059501760f56b02cfd5f6",
    "proves": "au quart du plafond des objets, table classique, enregistré en complet",
    "facts": {
     "damaged": false,
@@ -94,8 +94,8 @@
    }
   },
   "mesures/objets-table-ajouts-quart.pdf": {
-   "bytes": 2782370,
-   "sha256": "777f0f81ccfe4b3e8125f2792275a1ebd84154468ca8a0ad3e64398dc529ab17",
+   "bytes": 2407120,
+   "sha256": "33f72e0fc08125026228c40ca7317fa55da773980f1c099a185a4130c48e527f",
    "proves": "au quart du plafond des objets, table classique, enregistré par ajout",
    "facts": {
     "damaged": false,
@@ -111,8 +111,8 @@
    }
   },
   "mesures/objets-flux-complet-quart.pdf": {
-   "bytes": 376565,
-   "sha256": "2e70558130f9a1c271a952acd0bd743e51143041e7e7c86ba2dad73b7bf60cc4",
+   "bytes": 325990,
+   "sha256": "6204217958a22d5809f014ef0f9fb943828b7b47e1133a71bf1f56e3402e3cc2",
    "proves": "au quart du plafond des objets, flux d'objets, enregistré en complet",
    "facts": {
     "damaged": false,
@@ -128,8 +128,8 @@
    }
   },
   "mesures/objets-flux-ajouts-quart.pdf": {
-   "bytes": 376377,
-   "sha256": "8696e538b196614efa9015779234d43a2461a8629d7a7d032b767c763b974392",
+   "bytes": 325833,
+   "sha256": "dc6d5b351d244633febc32ce69784889ff7a8a9bb6bca8acd2f9cad83f4831ee",
    "proves": "au quart du plafond des objets, flux d'objets, enregistré par ajout",
    "facts": {
     "damaged": false,
@@ -146,7 +146,7 @@
   },
   "mesures/chiffre-r4-quart.pdf": {
    "bytes": 8388608,
-   "sha256": "2aee3787674ff3818b9f66ad27d6c28982dbc8e2261bedf328d12d1fdca9f21d",
+   "sha256": "facd344d3307c434384f85c958255c63501ebcf595306627f12452ebbb0a792d",
    "proves": "un chiffré R4 (AES-128) au quart de son plafond",
    "facts": {
     "damaged": false,
@@ -178,12 +178,12 @@
    }
   },
   "mesures/revision-quart.pdf": {
-   "bytes": 6264855,
-   "sha256": "a9f694020d70977a0c8f6709025e6cebcde88fec2ef36f37289e3964146c5c92",
+   "bytes": 5742692,
+   "sha256": "9be9bb7bd1fdb3bb44add8ceda956e7d5e8f3f3359992be1d7d2e8c82f6d1f07",
    "proves": "une révision prévue au quart de son plafond",
    "facts": {
     "damaged": false,
-    "pages": 196,
+    "pages": 179,
     "encryption": null,
     "signatures": 0,
     "certification": null,
@@ -195,8 +195,8 @@
    }
   },
   "mesures/objets-table-complet-moitie.pdf": {
-   "bytes": 5596532,
-   "sha256": "1b37a5d70f1a468aec34a46b816a9c54fddda9d446ad5647af3ed9c7fd9eddf5",
+   "bytes": 4846032,
+   "sha256": "46621412929c23317de6a3e22a3159f07a2d1ca2ec47c5a7a351dcae60827de7",
    "proves": "à la moitié du plafond des objets, table classique, enregistré en complet",
    "facts": {
     "damaged": false,
@@ -212,8 +212,8 @@
    }
   },
   "mesures/objets-table-ajouts-moitie.pdf": {
-   "bytes": 5596745,
-   "sha256": "ff7ed82056b9f9df55a14645e028c844b2fb478ae021a40a9573474b3d7b54d3",
+   "bytes": 4846245,
+   "sha256": "726eb64518e2ac39954710b4ff264f55668ea2e63d189df4e6b0b26fb34c13be",
    "proves": "à la moitié du plafond des objets, table classique, enregistré par ajout",
    "facts": {
     "damaged": false,
@@ -229,8 +229,8 @@
    }
   },
   "mesures/objets-flux-complet-moitie.pdf": {
-   "bytes": 756559,
-   "sha256": "0d61be084733a9a2394c423f37098ffb8b500a0fa77cb8b89260dbaca6edf31e",
+   "bytes": 655944,
+   "sha256": "c7646848b2e91c6fe73175807132ad850f93154d2ae35007cce7098a5ec22b5f",
    "proves": "à la moitié du plafond des objets, flux d'objets, enregistré en complet",
    "facts": {
     "damaged": false,
@@ -246,8 +246,8 @@
    }
   },
   "mesures/objets-flux-ajouts-moitie.pdf": {
-   "bytes": 755871,
-   "sha256": "f76b513bba9ecbec6f95b8a5c5086afd6360aa5cec67db34bfcb019cbff1e0b9",
+   "bytes": 655384,
+   "sha256": "0a86995ff55f992e4ee1fd596e03be90f935925e0f98b050f1605c42bf602c2f",
    "proves": "à la moitié du plafond des objets, flux d'objets, enregistré par ajout",
    "facts": {
     "damaged": false,
@@ -264,7 +264,7 @@
   },
   "mesures/chiffre-r4-moitie.pdf": {
    "bytes": 16777216,
-   "sha256": "e5f7eb3e7183e39a7fccd5a9d645d6f62acbc691cebc71d694fb76caa2cf9681",
+   "sha256": "ddef05f1080a19c0426009802fe474f7612e5ad05641cfe38282d3b56e7c52c4",
    "proves": "un chiffré R4 (AES-128) à la moitié de son plafond",
    "facts": {
     "damaged": false,
@@ -296,12 +296,12 @@
    }
   },
   "mesures/revision-moitie.pdf": {
-   "bytes": 12532131,
-   "sha256": "8704a32bd43b58478a45945a3c45052b68157cc82fd3a1d3b4b2b6ace6b20aac",
+   "bytes": 11487680,
+   "sha256": "7bb51769ab4783f254c49ee37707fcca65a0e7e74335802f12608bb338a90e4a",
    "proves": "une révision prévue à la moitié de son plafond",
    "facts": {
     "damaged": false,
-    "pages": 391,
+    "pages": 358,
     "encryption": null,
     "signatures": 0,
     "certification": null,
@@ -314,7 +314,7 @@
   },
   "mesures/objets-chiffre.pdf": {
    "bytes": 33554432,
-   "sha256": "1b9ca6e094a5b6db335b9b2ab118b1af69060c7b070deca7d0b078ea4c902010",
+   "sha256": "b58c2dca8fe24815ee3db3bcde4a093b90f66f62875d7e9b02cec185a4761dcf",
    "proves": "les plafonds des objets et du chiffré à la fois : un R4 rechiffré en complet",
    "facts": {
     "damaged": false,
@@ -350,12 +350,12 @@
    ]
   },
   "mesures/objets-revision.pdf": {
-   "bytes": 1569193,
-   "sha256": "a63e5511ead5734ff502ba995c38efe5207373c1392a02409cecd51f02c33dfa",
+   "bytes": 1361405,
+   "sha256": "224e1a51ea2c75265dab94847e8f3125e4ea8e2c757ea16384fee08de4fe4cc6",
    "proves": "les plafonds des objets et de la révision à la fois : en flux d'objets, par ajout",
    "facts": {
     "damaged": false,
-    "pages": 780,
+    "pages": 715,
     "encryption": null,
     "signatures": 0,
     "certification": null,
@@ -371,8 +371,8 @@
    ]
   },
   "mesures/objets-plus-1.pdf": {
-   "bytes": 11375757,
-   "sha256": "a940656bfe860e043748e1b57d4d0a30d445067396f359764393eef335b5b4da",
+   "bytes": 9814757,
+   "sha256": "ebc162e1262f2d6d64a3be1bcd94254713daa87576fcf41ef1cacfc261534192",
    "proves": "un objet de plus que le plafond",
    "facts": {
     "damaged": false,
@@ -422,12 +422,12 @@
    }
   },
   "mesures/revision-sous.pdf": {
-   "bytes": 25050422,
-   "sha256": "6dc952e04e8710281fac3691cea94f94b7040e1f86be783e43d763059d13db8b",
+   "bytes": 22961395,
+   "sha256": "6efe1f68db65fd682fa72f698a78bcad359f42ac1f2c6f673facd7c080ad9297",
    "proves": "une révision prévue juste sous son plafond",
    "facts": {
     "damaged": false,
-    "pages": 780,
+    "pages": 715,
     "encryption": null,
     "signatures": 0,
     "certification": null,
@@ -439,12 +439,12 @@
    }
   },
   "mesures/revision-dessus.pdf": {
-   "bytes": 25083065,
-   "sha256": "901638460d1ccaea7368ed92efa200c35b2ad5311290bb8c737924b8436019d7",
+   "bytes": 22994038,
+   "sha256": "491e6d34b12775e587a5476844488db8576c950a6e4b567fb0ef77e8ef58ea9d",
    "proves": "une révision prévue juste au-dessus de son plafond",
    "facts": {
     "damaged": false,
-    "pages": 781,
+    "pages": 716,
     "encryption": null,
     "signatures": 0,
     "certification": null,
@@ -457,7 +457,7 @@
   },
   "mesures/chiffre-r4.pdf": {
    "bytes": 33554432,
-   "sha256": "ff2fd6c7371ac6142696324045f660661aefef95d0f001f27ad8139e6514e9bc",
+   "sha256": "77eb1dcfd0da6c3a55edea69b55490f0244cca5162792d52a7d9740bdc1b83cc",
    "proves": "un chiffré R4 (AES-128) au plafond, rechiffré en complet par son propriétaire",
    "facts": {
     "damaged": false,
@@ -490,7 +490,7 @@
   },
   "mesures/chiffre-r6.pdf": {
    "bytes": 33554432,
-   "sha256": "93b24075b700b930889955b697428e1362f04b82834c2fa1abb1b0e766f8df13",
+   "sha256": "7389270afd92c5aa6ce2e69a236f64e495dc47f01a0d377f962134a53d7ee411",
    "proves": "un chiffré R6 au plafond, aux deux mots de passe vides : ouvert en propriétaire",
    "facts": {
     "damaged": false,
@@ -523,7 +523,7 @@
   },
   "mesures/chiffre-r4-plus-1.pdf": {
    "bytes": 33554433,
-   "sha256": "60b3a569a3dfae8a6f470a610a7d7aef93a6b7d2d37cb3b6326a8402cfb22bee",
+   "sha256": "19f75c303874eb1dec8e9e375ebb5797d464289974b1f7e3e3947690aca28fe4",
    "proves": "un chiffré d'un octet de plus que son plafond",
    "facts": {
     "damaged": false,
@@ -806,7 +806,8 @@
    "why": null,
    "pdfium": {
     "input": false,
-    "output": false
+    "output": false,
+    "password": true
    },
    "rotation": "QUARTER"
   },
@@ -825,7 +826,8 @@
    "why": null,
    "pdfium": {
     "input": false,
-    "output": false
+    "output": false,
+    "password": true
    },
    "rotation": "HALF"
   },
@@ -842,7 +844,7 @@
     "notices": [],
     "encryption": "none"
    },
-   "pages": 196,
+   "pages": 179,
    "why": null,
    "pdfium": {
     "input": true,
@@ -969,7 +971,8 @@
    "why": null,
    "pdfium": {
     "input": false,
-    "output": false
+    "output": false,
+    "password": true
    },
    "rotation": "THREE_QUARTERS"
   },
@@ -988,7 +991,8 @@
    "why": null,
    "pdfium": {
     "input": false,
-    "output": false
+    "output": false,
+    "password": true
    },
    "rotation": "QUARTER"
   },
@@ -1005,7 +1009,7 @@
     "notices": [],
     "encryption": "none"
    },
-   "pages": 391,
+   "pages": 358,
    "why": null,
    "pdfium": {
     "input": true,
@@ -1052,7 +1056,8 @@
    "why": null,
    "pdfium": {
     "input": false,
-    "output": false
+    "output": false,
+    "password": true
    },
    "rotation": "QUARTER"
   },
@@ -1071,7 +1076,8 @@
    "why": null,
    "pdfium": {
     "input": false,
-    "output": false
+    "output": false,
+    "password": true
    },
    "rotation": "HALF"
   },
@@ -1088,7 +1094,7 @@
     "notices": [],
     "encryption": "none"
    },
-   "pages": 780,
+   "pages": 715,
    "why": null,
    "pdfium": {
     "input": true,
@@ -1107,7 +1113,7 @@
      {
       "reason": "too_large",
       "limit": "OBJECTS",
-      "ceiling": 150000
+      "ceiling": 130000
      }
     ]
    },
@@ -1174,7 +1180,7 @@
     "notices": [],
     "encryption": "none"
    },
-   "pages": 780,
+   "pages": 715,
    "why": null,
    "pdfium": {
     "input": true,
@@ -1193,7 +1199,7 @@
      {
       "reason": "too_large",
       "limit": "REVISION_BYTES",
-      "ceiling": 25165824
+      "ceiling": 23068672
      }
     ]
    },
@@ -1244,7 +1250,8 @@
    "why": null,
    "pdfium": {
     "input": false,
-    "output": false
+    "output": false,
+    "password": true
    },
    "rotation": "QUARTER"
   },
@@ -1263,7 +1270,8 @@
    "why": null,
    "pdfium": {
     "input": false,
-    "output": false
+    "output": false,
+    "password": true
    },
    "rotation": "HALF"
   },
@@ -1328,7 +1336,8 @@
    "why": "un chiffré d'un octet de plus que son plafond",
    "pdfium": {
     "input": false,
-    "output": false
+    "output": false,
+    "password": true
    },
    "rotation": "HALF"
   },
@@ -1351,7 +1360,8 @@
    "why": "un chiffré d'un octet de plus que son plafond",
    "pdfium": {
     "input": false,
-    "output": false
+    "output": false,
+    "password": true
    },
    "rotation": "THREE_QUARTERS"
   },

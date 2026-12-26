@@ -6,8 +6,10 @@ import com.pdftech.pdf_tech.engine.client.Frontier
 import com.pdftech.pdf_tech.engine.client.IEngineService
 import com.pdftech.pdf_tech.engine.client.IInputSource
 import com.pdftech.pdf_tech.engine.client.IJobListener
+import com.pdftech.pdf_tech.engine.client.ISessionListener
 import com.pdftech.pdf_tech.engine.client.JobEnd
 import com.pdftech.pdf_tech.engine.client.JobRequest
+import com.pdftech.pdf_tech.engine.client.SessionRequest
 import com.pdftech.pdf_tech.engine.client.callerIsThisApp
 import com.pdftech.pdf_tech.engine.contract.Failure
 import com.pdftech.pdf_tech.engine.write.Workspaces
@@ -21,19 +23,24 @@ import com.pdftech.pdf_tech.engine.write.Workspaces
  * épuisé le moteur, aussi : le client l'arrête à la réception de l'issue, et s'il ne le fait pas, mort ou pas encore
  * relancé, `:pdf` ne refuserait pas moins tout ce qui suit ([ToolLane]).
  *
- * `start` et `pid` ne lèvent pas : une exception d'un type connu repasserait la frontière, et ferait échouer la collecte
- * dans l'appli. Ils restent triviaux ; la matrice de contrat fait traverser chaque demande (§15).
+ * `start`, `openSession` et `pid` ne lèvent pas : une exception d'un type connu repasserait la frontière, et ferait
+ * échouer la collecte dans l'appli. Ils restent triviaux ; la matrice de contrat fait traverser chaque demande (§15).
  *
  * Les espaces de travail des demandes sont dans [workspaces] (R-17).
+ *
+ * Il ouvre aussi les sessions de la visionneuse (D-062, B), selon [sessionRules]. Ses tâches et ses ouvertures de
+ * session partagent la table des annulations : un identifiant vient du client, qui les tire d'une seule suite.
  */
 internal class EngineBinder(
     dispatcher: ToolDispatcher,
     private val workspaces: Workspaces,
+    sessionRules: SessionRules,
     private val graceMillis: Long = Frontier.GRACE_MILLIS,
     private val time: ServiceTime = SystemServiceTime,
 ) : IEngineService.Stub() {
     private val table = JobTable()
     private val lane = ToolLane(dispatcher, onExhausted = { stopAfterGrace { true } })
+    private val sessions = SessionSupport(workspaces.forSessions(), sessionRules)
 
     override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean =
         callerIsThisApp() && super.onTransact(code, data, reply, flags)
@@ -53,12 +60,28 @@ internal class EngineBinder(
 
     override fun cancel(id: Long) = table.cancel(id)
 
+    override fun openSession(request: SessionRequest, inputs: IInputSource, listener: ISessionListener) {
+        val session = ServedSession(
+            request,
+            inputs,
+            listener,
+            sessions,
+            forget = table::remove,
+            stopAfterGrace = ::stopAfterGrace,
+        )
+        when {
+            // Deux ouvertures sous un même identifiant : une erreur de programmation du client.
+            !table.admit(session) -> session.refuse(JobEnd.Failed(Failure.Internal))
+            // L'appli est déjà morte : personne n'attend cette session.
+            !session.start() -> table.remove(session)
+        }
+    }
+
     private fun orphaned(job: RunningJob) {
         job.cancel()
         stopAfterGrace { !job.finished }
     }
 
-    /** Arrête `:pdf` après [graceMillis], si [still] le veut encore. */
-    private fun stopAfterGrace(still: () -> Boolean) =
-        time.later(graceMillis) { if (still()) Process.killProcess(Process.myPid()) }
+    /** Arrête `:pdf` après [graceMillis], si [still] le veut encore ([EngineRuntime.stop]). */
+    private fun stopAfterGrace(still: () -> Boolean) = time.later(graceMillis) { if (still()) EngineRuntime.stop() }
 }

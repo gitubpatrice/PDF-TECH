@@ -63,6 +63,24 @@ class WrittenSizeTest {
         assertBounds(ObjectStreamFiles.write(File(folder, "tableau.pdf"), listOf(array)))
     }
 
+    /** Au-delà d'un plafond, la mesure le dit et s'arrête : elle ne parcourt pas des milliers d'objets de plus. */
+    @Test
+    fun `the measure stops once past its ceiling`() {
+        PDDocument().use { document ->
+            val pages = List(TINY_MEMBERS) { PDPage() }.onEach(document::addPage)
+            var whole = 0
+            var stopped = 0
+            val bytes = WrittenSize.ofFullSave(document.document, encrypts = false) { whole++ }.bytes
+            val capped = WrittenSize.ofFullSave(document.document, encrypts = false, ceiling = bytes / 2) { stopped++ }.bytes
+            val untouched = WrittenSize.ofFullSave(document.document, encrypts = false, ceiling = bytes) {}.bytes
+
+            assertThat(capped).isGreaterThan(bytes / 2)
+            assertThat(capped).isLessThan(bytes)
+            assertThat(whole - stopped).isAtLeast(pages.size / 4)
+            assertThat(untouched).isEqualTo(bytes)
+        }
+    }
+
     /** Sans chiffrement, PdfBox 2.0 écrit un objet qui n'est pas un dictionnaire à chaque endroit qui le désigne. */
     @Test
     fun `an array is written again wherever it is referenced`() {

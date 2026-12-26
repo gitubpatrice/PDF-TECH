@@ -4,13 +4,18 @@ import android.app.ActivityManager
 import android.app.Service
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
+import android.content.ServiceConnection
+import android.os.IBinder
 import android.os.ParcelFileDescriptor
 import android.os.Process
 import android.os.SystemClock
 import android.system.ErrnoException
 import android.system.Os
 import androidx.test.platform.app.InstrumentationRegistry
+import com.google.common.truth.Truth.assertThat
 import com.pdftech.pdf_tech.engine.client.EngineJobs
+import com.pdftech.pdf_tech.engine.client.EngineProcess
 import com.pdftech.pdf_tech.engine.client.Frontier
 import com.pdftech.pdf_tech.engine.client.IJobListener
 import com.pdftech.pdf_tech.engine.client.InputOpener
@@ -38,11 +43,15 @@ import com.pdftech.pdf_tech.engine.job.InputCopy
 import com.pdftech.pdf_tech.engine.write.DiskSpace
 import com.pdftech.pdf_tech.engine.write.Workspace
 import com.pdftech.pdf_tech.engine.write.Workspaces
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -64,9 +73,10 @@ import kotlin.concurrent.thread
  * tâche fait son plan (`check`) puis l'exécute (`run`) sur un PDF du corpus, que la vraie tâche sur un document copie,
  * ouvre, juge et enregistre (D-057) ; la sonde ([ProbeTools]) tient la place de l'outil.
  *
- * Trois classes s'en servent : [FrontierTest] (le contrat d'un processus à l'autre, l'annulation, les morts),
- * [DocumentStageTest] (les étapes d'une tâche sur un document) et [InputsTest] (les entrées de l'appli et leur copie).
- * [EngineServiceTest] le fait sur le vrai service ([serviceClass]), dans `:pdf`, avec ses vrais outils.
+ * Les tests de la frontière s'en servent, dont [FrontierTest] (le contrat d'un processus à l'autre, l'annulation, les
+ * morts), [DocumentStageTest] (les étapes d'une tâche sur un document), [InputsTest] (les entrées de l'appli et leur
+ * copie) et [SessionHarness], la base des tests des sessions de la visionneuse. [EngineServiceTest] le fait sur le
+ * vrai service ([serviceClass]), dans `:pdf`, avec ses vrais outils.
  */
 internal abstract class FrontierHarness(serviceClass: Class<out Service> = ProbeService::class.java) {
     protected val context: Context = InstrumentationRegistry.getInstrumentation().targetContext
@@ -87,9 +97,12 @@ internal abstract class FrontierHarness(serviceClass: Class<out Service> = Probe
         workspaces.forEach { directoryOf(it).deleteRecursively() }
     }
 
-    /** Un client de [service], par défaut celui de la classe, qui laisse [graceMillis] à une tâche annulée. */
-    protected fun engineJobs(graceMillis: Long, service: ComponentName = this.service) =
-        EngineJobs(context, service, Dispatchers.IO, scope, graceMillis)
+    /**
+     * Un client de [process], par défaut un processus à lui du service de la classe, qui laisse [graceMillis] à une
+     * tâche annulée.
+     */
+    protected fun engineJobs(graceMillis: Long, process: EngineProcess = EngineProcess(context, service)) =
+        EngineJobs(process, Dispatchers.IO, scope, graceMillis)
 
     /** Un espace de travail neuf pour [probe], que [tearDown] supprime. */
     protected fun workspaceOf(probe: Probe): WorkspaceRef = probe.workspaceIn(context).also(::removedAtTheEnd)
@@ -108,7 +121,7 @@ internal abstract class FrontierHarness(serviceClass: Class<out Service> = Probe
         JobRequest(id = 1, Probe.DONE.request(workspaceOf(Probe.DONE)), JobStage.Check),
         InputSource(listOf(InputRef(0)), readsDocument),
         listener,
-        Workspaces(Workspaces.rootIn(context), DiskSpace.of(context)),
+        Workspaces(WorkspaceRef.rootIn(context), DiskSpace.of(context)),
         time,
         forget = {},
     )
@@ -194,6 +207,22 @@ internal abstract class FrontierHarness(serviceClass: Class<out Service> = Probe
         }
     }
 
+    /**
+     * Exécute [plan] en arrière-plan, et rend la main quand il tourne dans `:probe`, dans l'outil ([isInTheTool]) : ses
+     * événements, jusqu'à sa fin, ou jusqu'à ce que le test l'annule.
+     */
+    protected suspend fun runningInTheTool(
+        plan: AcceptedPlan<Outputs>,
+        on: EngineJobs = jobs,
+    ): Deferred<List<JobEvent<Outputs>>> {
+        val running = CompletableDeferred<Unit>()
+        val collected = scope.async(Dispatchers.IO) {
+            on.run(plan, readsDocument).onEach { if (it.isInTheTool()) running.complete(Unit) }.toList()
+        }
+        running.await()
+        return collected
+    }
+
     protected fun opener(file: File, mode: Int = ParcelFileDescriptor.MODE_READ_ONLY) = InputOpener { _, _ ->
         InputOpening.Opened(ParcelFileDescriptor.open(file, mode))
     }
@@ -238,7 +267,7 @@ internal abstract class FrontierHarness(serviceClass: Class<out Service> = Probe
     protected fun fingerprintOf(bytes: ByteArray) =
         InputFingerprint(bytes.size.toLong(), MessageDigest.getInstance("SHA-256").digest(bytes).toHexString())
 
-    protected fun directoryOf(workspace: WorkspaceRef) = File(Workspaces.rootIn(context), workspace.name)
+    protected fun directoryOf(workspace: WorkspaceRef) = workspace.directoryIn(context)
 
     protected fun contentsOf(workspace: WorkspaceRef): List<String> = directoryOf(workspace).list().orEmpty().toList()
 
@@ -265,10 +294,49 @@ internal abstract class FrontierHarness(serviceClass: Class<out Service> = Probe
     protected fun seenIn(workspace: WorkspaceRef): List<String> =
         File(directoryOf(workspace), ProbeTools.SEEN).readText().lines().filter(String::isNotEmpty)
 
-    protected fun pidOf(suffix: String): Int? = context.getSystemService(ActivityManager::class.java)
-        .runningAppProcesses
-        ?.firstOrNull { it.processName == context.packageName + suffix }
-        ?.pid
+    protected fun pidOf(suffix: String): Int? = processOf(suffix)?.pid
+
+    /** Le processus [suffix] de l'appli, s'il vit, tel que le système le voit : son pid, son importance. */
+    protected fun processOf(suffix: String): ActivityManager.RunningAppProcessInfo? =
+        context.getSystemService(ActivityManager::class.java)
+            .runningAppProcesses
+            ?.firstOrNull { it.processName == context.packageName + suffix }
+
+    /**
+     * Un second client, dans `:orphan`, lance [probe] dans `:probe` ; une fois la tâche en cours, il est tué, et
+     * [afterItsDeath] reçoit le pid de `:probe`.
+     */
+    protected fun orphanOf(probe: Probe, afterItsDeath: (probePid: Int) -> Unit) = orphanBy(
+        Intent(context, OrphanService::class.java)
+            .putExtra(OrphanService.PROBE, probe.name)
+            .putExtra(OrphanService.WORKSPACE, workspaceOf(probe).name)
+            .putExtra(OrphanService.INPUT, document.absolutePath),
+        afterItsDeath,
+    )
+
+    /**
+     * Un second client, dans `:orphan` ([OrphanService]), lancé par [orphan] : une fois qu'il tient `:probe` (sa marque),
+     * il est tué, et [afterItsDeath] reçoit le pid de `:probe`.
+     */
+    protected fun orphanBy(orphan: Intent, afterItsDeath: (probePid: Int) -> Unit) {
+        val marker = OrphanService.startedMarker(context).apply { delete() }
+        val connection = object : ServiceConnection {
+            override fun onServiceConnected(name: ComponentName?, service: IBinder?) = Unit
+
+            override fun onServiceDisconnected(name: ComponentName?) = Unit
+        }
+        check(context.bindService(orphan, connection, Context.BIND_AUTO_CREATE))
+        try {
+            assertThat(waitUntil(TIMEOUT_MILLIS) { marker.exists() }).isTrue()
+            val probePid = checkNotNull(pidOf(PROBE))
+
+            Process.killProcess(checkNotNull(pidOf(ORPHAN)))
+
+            afterItsDeath(probePid)
+        } finally {
+            context.unbindService(connection)
+        }
+    }
 
     /** Arrête `:pdf`, qui a dépassé son délai, et attend sa mort : il ne travaille pas pendant le cas suivant. */
     protected fun stopEngine() {
@@ -301,10 +369,17 @@ internal abstract class FrontierHarness(serviceClass: Class<out Service> = Probe
 
     companion object {
         const val PROBE = ":probe"
+        const val ORPHAN = ":orphan"
         const val PDF = ":pdf"
         const val GRACE_MILLIS = 1_000L
+
+        /** Une grâce qui n'expire pendant aucun test. */
+        const val NEVER_MILLIS = 600_000L
         const val MARGIN_MILLIS = 1_000L
         const val WAITING_MILLIS = 300L
+
+        /** Pour que `:probe`, arrêté, meure, et que le système le voie. */
+        const val DEATH_MILLIS = 5_000L
         const val TIMEOUT_MILLIS = 20_000L
         const val POLL_MILLIS = 50L
         private const val MIB = 1024 * 1024

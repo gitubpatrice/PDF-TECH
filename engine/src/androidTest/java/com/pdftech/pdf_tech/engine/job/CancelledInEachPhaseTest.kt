@@ -1,8 +1,6 @@
 package com.pdftech.pdf_tech.engine.job
 
 import android.os.ParcelFileDescriptor
-import android.system.ErrnoException
-import android.system.Os
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.Truth.assertWithMessage
@@ -15,17 +13,18 @@ import com.pdftech.pdf_tech.engine.contract.Rotation
 import com.pdftech.pdf_tech.engine.contract.WorkspaceRef
 import com.pdftech.pdf_tech.engine.document.Corpus
 import com.pdftech.pdf_tech.engine.document.HandWrittenPdf
+import com.pdftech.pdf_tech.engine.document.PdfBoxSetup
 import com.pdftech.pdf_tech.engine.document.TestLimits
 import com.pdftech.pdf_tech.engine.service.AppFiles
 import com.pdftech.pdf_tech.engine.service.CorpusPart
 import com.pdftech.pdf_tech.engine.service.FrontierHarness
+import com.pdftech.pdf_tech.engine.service.OpenFiles
 import com.pdftech.pdf_tech.engine.service.PivoterOracle
 import com.pdftech.pdf_tech.engine.service.ProofExport
 import com.pdftech.pdf_tech.engine.service.Tools
 import com.pdftech.pdf_tech.engine.write.DiskSpace
 import com.pdftech.pdf_tech.engine.write.Workspace
 import com.pdftech.pdf_tech.engine.write.Workspaces
-import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
@@ -59,30 +58,30 @@ class CancelledInEachPhaseTest {
      * celui qu'une tâche annulée ne fermerait pas s'y voit, encore ouvert. En mémoire, il ne se verrait pas.
      */
     private val workspaces = Workspaces(
-        Workspaces.rootIn(context),
+        WorkspaceRef.rootIn(context),
         DiskSpace.of(context),
         mainMemoryBytes = 0,
     )
     private val created = mutableListOf<File>()
 
     @Before
-    fun setUp() = PDFBoxResourceLoader.init(context)
+    fun setUp() = PdfBoxSetup.init(context)
 
     @After
     fun tearDown() = created.forEach { it.deleteRecursively() }
 
-    /** Le témoin de [openUnder] : il voit un fichier ouvert, même effacé depuis, et plus rien une fois fermé. */
+    /** Le témoin de [OpenFiles.under] : il voit un fichier ouvert, même effacé depuis, et plus rien une fois fermé. */
     @Test
     fun theFilesThisProcessHoldsOpenAreSeen() {
         val directory = directoryOf(newWorkspace())
         val file = File(directory, "ouvert").apply { writeBytes(byteArrayOf(1)) }
 
         RandomAccessFile(file, "r").use {
-            assertThat(openUnder(directory)).hasSize(1)
+            assertThat(OpenFiles.under(directory)).hasSize(1)
             file.delete()
-            assertThat(openUnder(directory)).hasSize(1)
+            assertThat(OpenFiles.under(directory)).hasSize(1)
         }
-        assertThat(openUnder(directory)).isEmpty()
+        assertThat(OpenFiles.under(directory)).isEmpty()
     }
 
     /**
@@ -99,7 +98,7 @@ class CancelledInEachPhaseTest {
 
         val outcome = TaskScope(workspaces.resolve(ref), input, cancelAt = null).use { scope ->
             DocumentTask(work, scope).check().also {
-                assertThat(openUnder(directoryOf(ref), input)).isEmpty()
+                assertThat(OpenFiles.under(directoryOf(ref), input)).isEmpty()
             }
         }
 
@@ -158,7 +157,7 @@ class CancelledInEachPhaseTest {
             if (scope.reports != expected) fiche.problems += "progression ${scope.reports}, enregistrée $expected"
             fiche.problems += AppFiles.inside(directory).filterNot(LEFT_BY_A_CANCELLED_TASK::contains)
                 .map { "laissé dans l'espace de travail : $it" }
-            fiche.problems += openUnder(directory, recording.subject.input).map { "encore ouvert : $it" }
+            fiche.problems += OpenFiles.under(directory, recording.subject.input).map { "encore ouvert : $it" }
             fiche.problems += AppFiles.beside(context, directory).changedSince(before)
                 .map { "hors de son espace : $it" }
         }
@@ -225,7 +224,7 @@ class CancelledInEachPhaseTest {
         created += directory
     }
 
-    private fun directoryOf(ref: WorkspaceRef) = File(Workspaces.rootIn(context), ref.name)
+    private fun directoryOf(ref: WorkspaceRef) = ref.directoryIn(context)
 
     /** Un cas : son nom, son entrée, s'il s'enregistre par un ajout, et sa demande dans un espace. */
     private class Subject(
@@ -378,22 +377,5 @@ class CancelledInEachPhaseTest {
 
         /** Ce que l'espace d'une tâche annulée peut garder : la copie de l'entrée, `scratch/` et `out/` vides. */
         val LEFT_BY_A_CANCELLED_TASK = FrontierHarness.LEFT_BY_A_TASK - "${Workspace.OUT}/${FrontierHarness.OUTPUT}"
-
-        /**
-         * Les fichiers que ce processus tient ouverts sous [roots] (ou qui sont [roots]), effacés compris : ce que lit le
-         * noyau dans `/proc/self/fd`. Un descripteur fermé entre la liste et sa lecture n'y est plus.
-         */
-        fun openUnder(vararg roots: File): List<String> {
-            val prefixes = roots.map { it.canonicalPath }
-            return File("/proc/self/fd").listFiles().orEmpty().mapNotNull { descriptor ->
-                try {
-                    Os.readlink(descriptor.path).removeSuffix(DELETED)
-                } catch (expected: ErrnoException) {
-                    null
-                }
-            }.filter { path -> prefixes.any { path == it || path.startsWith("$it/") } }
-        }
-
-        const val DELETED = " (deleted)"
     }
 }

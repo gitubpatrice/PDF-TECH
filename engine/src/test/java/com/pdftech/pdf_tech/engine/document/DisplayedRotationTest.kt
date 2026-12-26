@@ -1,4 +1,4 @@
-package com.pdftech.pdf_tech.engine.pages
+package com.pdftech.pdf_tech.engine.document
 
 import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.Truth.assertWithMessage

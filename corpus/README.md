@@ -35,12 +35,15 @@ Le corpus se régénère en entier, dans cet ordre (effacer `corpus/*.pdf`, `cor
 `make_corpus.py` refuse de tourner si `p6/` existe, `make_corpus_p6.py` refuse un `p6/` existant,
 `make_corpus_limites.py` un `limites/` existant). Chacun réécrit `FACTS.json` ; le dernier, avec tout le corpus.
 `limites/` peut aussi se régénérer seul (effacer `corpus/limites/`, lancer la troisième ligne) : il dérive de
-`p6/` sans le changer, et `FACTS.json` est relu sur tout le corpus (fait le 2026-12-09, étape 2.4) :
+`p6/` sans le changer, et `FACTS.json` est relu sur tout le corpus (fait le 2026-12-09, étape 2.4, et le
+2026-12-20, B.5.3). Les jumeaux en clair des chiffrés suivent (effacer d'abord `corpus/jumeaux/`), puis les oracles
+(§ Corpus réel, § Oracle de l'analyse) :
 
 ```
 python -I -X utf8 tools/make_corpus.py corpus "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe"
 python -I -X utf8 tools/make_corpus_p6.py corpus corpus/p6
 python -I -X utf8 tools/make_corpus_limites.py corpus
+python -I -X utf8 tools/make_corpus_jumeaux.py corpus
 python -I -X utf8 tools/check_corpus_fonts.py corpus --recursive
 ```
 
@@ -71,6 +74,8 @@ son DocMDP et son FieldMDP), puis recoupés avec `FACTS.json`.
 | `limites/chiffre-proprietaire-vide.pdf` | `motdepasse` | aucun : sans mot de passe, il s'ouvre en propriétaire |
 | `limites/chiffre-tabulations.pdf` | `mot⇥de⇥passe` (deux tabulations, U+0009) | `proprietaire` |
 | `limites/chiffre-filtre-inconnu.pdf` | aucun : `/Filter /Inconnu`, que rien ne sait ouvrir | — |
+| `limites/chiffre-r6-p-reecrit.pdf`, `limites/chiffre-r6-perms-sans-adb.pdf`, `limites/chiffre-r6-sans-perms.pdf` | aucun | `proprietaire` |
+| `limites/chiffre-r5-sans-perms.pdf` | `motdepasse` | `proprietaire` |
 
 ## `FACTS.json`
 
@@ -80,7 +85,7 @@ fichier produit, sauf `damaged`, `encrypted`, `user`, `owner` et `structure_soun
 
 | Clé | Valeur |
 |---|---|
-| `damaged` | vrai pour les neuf fichiers abîmés (les cinq de la base, quatre de `limites/`), qui n'ont que cette clé, `encrypted` (vrai pour un chiffré abîmé : il ne doit jamais s'ouvrir comme en clair, même avec son mot de passe), `user` (ce mot de passe, null s'il n'est pas chiffré) et `structure_sound` |
+| `damaged` | vrai pour les douze fichiers abîmés (les cinq de la base, sept de `limites/`), qui n'ont que cette clé, `encrypted` (vrai pour un chiffré abîmé : il ne doit jamais s'ouvrir comme en clair, même avec son mot de passe), `user` (ce mot de passe, null s'il n'est pas chiffré) et `structure_sound` |
 | `pages` | nombre de pages ; null pour le chiffré par certificat (qpdf ne le lit pas) |
 | `encryption` | null, ou `filter` (`Standard`, `Adobe.PubSec`, `Inconnu`) ; pour Standard : `revision` (R), `permissions` (P, entier signé de 32 bits), `user`, `owner` (mots de passe, `""` si aucun), `user_rights` (noms de `pikepdf.Permissions` vrais quand le fichier est ouvert avec le mot de passe utilisateur, triés), `reencryptable` (un rechiffrement en AES-256 garde les deux mots de passe tels quels : faux pour un propriétaire vide et un utilisateur qui ne l'est pas, ou pour un mot de passe que refuse SASLprep ; jugé par le générateur d'après RFC 4013, sans PdfBox, D-057) |
 | `signatures` | champs `/FT /Sig` (arbre `/Fields` et `/Kids`) qui ont un `/V` |
@@ -113,7 +118,7 @@ reprenait 74 cas, les 75 du prototype moins celui-là, identiques et dans le mê
 
 ## Les limites (`limites/`) : ce que la relecture adverse a trouvé sans preuve
 
-20 fichiers (`limites/MANIFEST.tsv`), chacun porteur d'une seule particularité, relue sur le fichier avant que rien
+28 fichiers (`limites/MANIFEST.tsv`), chacun porteur d'une seule particularité, relue sur le fichier avant que rien
 ne soit écrit. Les 11 premiers, mesurés sous Android (API 34) avec le moteur d'avant leurs correctifs, en
 montraient chacun un défaut, ou prouvaient une branche jamais vue :
 
@@ -147,9 +152,29 @@ ne lit que la structure), relus par `certification` et `signature_lock` de `make
 | `verrou-signature-p-illisible` | `approbation-verrouillee-p2`, `/Lock /P` est le nom `/Deux` | null, 1 (plus strict que le 2 de la transformation) |
 | `verrou-signature-docmdp` | `approbation-verrouillee-p2`, plus une référence DocMDP de P = 1 (hors norme) | null, 1 |
 
+Les 4 derniers (D-062, précisions de B.5.3) éprouvent `/Perms`, le bloc que la clé du fichier chiffre en R5 et R6
+(« adb », `/P`, `/EncryptMetadata`), que PDFium vérifie et PdfBox ignore. Écrits octet par octet sur un chiffré de
+pikepdf, à la même place (la clé du « propriétaire seul » se tire du mot de passe vide, par `/U` et `/UE`), puis
+relus par qpdf et par PDFium (pypdfium2), d'accord avec cinq appareils le 2026-12-20 :
+
+| Fichier | Particularité | PdfBox, qpdf, PDFium |
+|---|---|---|
+| `chiffre-r6-p-reecrit` | R6 « propriétaire seul », `/P` accorde l'impression que `/Perms` refuse | ouvert, ouvert, refusé |
+| `chiffre-r6-perms-sans-adb` | R6 « propriétaire seul », `/Perms` déchiffré sans « adb » | ouvert, ouvert, refusé |
+| `chiffre-r6-sans-perms` | R6 « propriétaire seul » sans `/Perms`, abîmé | illisible (jamais un mot de passe dit faux), refusé, refusé |
+| `chiffre-r5-sans-perms` | R5 sans `/Perms`, abîmé | de même, avec son mot de passe ; sans, il le demande |
+
 Base en reportlab (Helvetica, non embarquée), modifiée par pikepdf, pyHanko ou des octets écrits par le script.
 Écarté après essai : un RC4 dont `/Length` est hors de 40 à 128 (0, 8, 256, en R3 comme en R4) n'est pas abîmé, qpdf
 l'ouvre avec ses deux mots de passe.
+
+## Jumeaux en clair (`jumeaux/`, D-062, précisions de B.5.3, point 9)
+
+`tools/make_corpus_jumeaux.py` écrit, pour chaque chiffré sain par mot de passe de `FACTS.json` (21 le 2026-12-20),
+le même document enregistré sans chiffrement par pikepdf, sous `jumeaux/` et au même chemin, relu en clair et au même
+nombre de pages (`jumeaux/MANIFEST.tsv`). C'est l'oracle indépendant de la copie réécrite de la visionneuse, que
+PdfBox écrit déchiffrée : elle doit se rendre comme le jumeau, page par page. Ce ne sont pas des fichiers du corpus :
+`FACTS.json` ne les porte pas, aucun autre oracle ne les parcourt.
 
 ## Corpus de P6 (`p6/`) : enregistrer sans rien casser
 
@@ -196,6 +221,7 @@ cas réels de `pivoter.json`, après ceux du corpus versionné, que leur ajout n
 ```
 python -I -X utf8 tools/fetch_corpus_reel.py corpus corpus-reel
 python -I -X utf8 tools/make_oracle_pivoter.py corpus
+python -I -X utf8 tools/make_oracle_analyse.py corpus corpus-reel
 adb -s <série> push corpus-reel/. /sdcard/Android/data/com.pdftech.pdf_tech.engine.test/files/corpus-reel/
 ```
 
@@ -203,3 +229,21 @@ La matrice et les familles (tube, annulations) jouent chacune les deux parts du 
 (la CI), la part réelle s'arrête sur une hypothèse non tenue, sautée et jamais verte ; un corpus réel incomplet est un
 échec. Le juge (`tools/check_pivoter.py --reel corpus-reel`) compare l'entrée exportée d'un cas réel à l'empreinte de
 `reel.json`.
+
+## Oracle de l'analyse d'une session (`analyse.json`, D-062, B.4, point 12)
+
+`tools/make_oracle_analyse.py` le tire de `pivoter.json` (ce que PdfRenderer et PdfBox ouvrent sans mot de passe ;
+une session montre aussi, par la copie réécrite de B.5.3, un chiffré que PdfRenderer refuse et que PdfBox ouvre par
+le mot de passe utilisateur vide) et des fichiers des deux parts, le corpus réel vérifié par ses empreintes : taille, chiffrement nommé, bornes du compte
+d'objets de la passe d'avant PdfBox, régularité et places de l'arbre des pages, par la règle du moteur réécrite en
+Python. `SessionAnalysisCorpusTest` en calcule l'issue de chaque analyse sous les plafonds de l'appareil. Il dit aussi les
+pages où un lecteur dessine des annotations (`markup`) et des champs de formulaire (`fields`), lues par la règle de PDFium
+(D-062, D.4, points 3 et 4) : `SessionCorpusTest` y attend un calque, et seulement là. À régénérer après `pivoter.json`,
+donc après tout changement du corpus.
+
+## Oracle des mots d'une page (`texte.json`, D-062, D.1)
+
+`tools/make_oracle_texte.py` le tire de PDFium (pypdfium2) : pour chaque fichier versionné que PdfBox ouvre dans une
+session (`analyse.json`), et chaque page, les caractères visibles dans l'ordre où PDFium les lit, et leurs centres en
+dixièmes de point ; d'un chiffré, son jumeau en clair. `PageWordsCorpusTest` y compare les mots du moteur, au caractère
+et à la place. À régénérer après `analyse.json`, donc après tout changement du corpus.

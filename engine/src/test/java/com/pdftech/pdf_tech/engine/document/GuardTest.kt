@@ -227,7 +227,13 @@ class GuardTest {
         signatures: SignatureFacts = signing(),
         encryption: EncryptionFacts? = null,
         structureSound: Boolean = true,
-    ) = DocumentFacts(pages = 1, encryption = encryption, signatures = signatures, structureSound = structureSound)
+    ) = DocumentFacts(
+        pages = 1,
+        pageTreeRegular = true,
+        encryption = encryption,
+        signatures = signatures,
+        structureSound = structureSound,
+    )
 
     private fun signing(
         count: Int = 0,

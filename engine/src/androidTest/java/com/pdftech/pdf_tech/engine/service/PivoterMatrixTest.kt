@@ -6,8 +6,8 @@ import com.google.common.truth.Truth.assertThat
 import com.pdftech.pdf_tech.engine.contract.Outcome
 import com.pdftech.pdf_tech.engine.contract.Rotation
 import com.pdftech.pdf_tech.engine.document.Corpus
+import com.pdftech.pdf_tech.engine.document.PdfBoxSetup
 import com.pdftech.pdf_tech.engine.pages.HiddenRevisions
-import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import org.junit.Test
 import java.io.File
 import java.io.IOException
@@ -114,7 +114,7 @@ internal class PivoterMatrixTest : OracleCaseHarness() {
      */
     private fun hiddenPages(case: OracleCase, input: File): Set<Int> {
         if (!HiddenRevisions.onThisDevice || case.expected.getString("mode") != PivoterOracle.INCREMENTAL) return emptySet()
-        PDFBoxResourceLoader.init(context)
+        PdfBoxSetup.init(context)
         return HiddenRevisions.pagesOf(input, case.password.orEmpty())
     }
 

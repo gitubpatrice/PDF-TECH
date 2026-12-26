@@ -9,6 +9,8 @@ import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.api.io.TempDir
 import java.io.EOFException
 import java.io.File
+import java.io.IOException
+import java.io.InputStream
 
 /**
  * La mémoire de travail surveillée (D-059, D-060 décision 4) : un tampon qui manque de place le dit en
@@ -101,13 +103,105 @@ class WatchedScratchTest {
         }
     }
 
-    private fun watched(overflowBytes: Long, ceiling: Long = Long.MAX_VALUE) = WatchedScratch(
+    /** PdfBox laisse ouverts bien des tampons d'un contenu lu : cent opérations tiennent où une seule tiendrait. */
+    @Test
+    fun `an operation gives back the buffers it left open`() {
+        watched(overflowBytes = CEILING_BYTES).use { scratch ->
+            repeat(100) {
+                scratch.operation { scratch.createBuffer().write(ByteArray(WITHIN_CEILING_BYTES)) }
+            }
+
+            assertDoesNotThrow { scratch.checkRoom() }
+        }
+    }
+
+    /** Ceux d'avant elle, de l'ouverture ou de l'opération qui la contient, restent ouverts. */
+    @Test
+    fun `an operation leaves the buffers opened before it`() {
+        watched(overflowBytes = CEILING_BYTES).use { scratch ->
+            val ofTheOpening = scratch.createBuffer()
+
+            scratch.operation {
+                val ofTheOuter = scratch.createBuffer()
+                val ofTheInner = scratch.operation { scratch.createBuffer() }
+
+                assertThat(ofTheInner.isClosed).isTrue()
+                assertThat(ofTheOuter.isClosed).isFalse()
+            }
+
+            assertThat(ofTheOpening.isClosed).isFalse()
+        }
+    }
+
+    /**
+     * PdfBox l'avale sous un `Do` : relevé jusqu'à la fin de la première opération, puis oublié. C'est un dépassement même
+     * quand c'est la place qui borne : ses tampons rendus, l'opération suivante peut tenir.
+     */
+    @Test
+    fun `a ceiling reached during an operation is a refusal noted until the outermost one ends`() {
+        listOf(watched(ROOMY_BYTES, ceiling = CEILING_BYTES), watched(CEILING_BYTES)).forEach { watched ->
+            watched.use { scratch ->
+                scratch.operation {
+                    scratch.operation { overflow(scratch) }
+                    assertThrows<TooLargeException> { scratch.checkRoom() }
+                }
+
+                assertDoesNotThrow { scratch.checkRoom() }
+            }
+        }
+    }
+
+    /** Une cause hors du document : elle l'emporte sur un dépassement déjà noté, et reste après l'opération. */
+    @Test
+    fun `a full disk replaces a ceiling reached before it, and outlives the operation`() {
+        watched(ROOMY_BYTES, ceiling = CEILING_BYTES).use { scratch ->
+            scratch.operation {
+                scratch.operation { overflow(scratch) }
+                assertThrows<DiskFullException> { scratch.createBuffer(FullDisk) }
+                assertThrows<DiskFullException> { scratch.checkRoom() }
+            }
+
+            assertThrows<DiskFullException> { scratch.checkRoom() }
+        }
+    }
+
+    /** PdfBox décode un flux d'un seul bloc : seule l'écriture du tampon peut l'arrêter. */
+    @Test
+    fun `every write reads the checkpoint`() {
+        var calls = 0
+        watched(overflowBytes = CEILING_BYTES) { calls++ }.use { scratch ->
+            val buffer = scratch.createBuffer()
+
+            buffer.write(0)
+            buffer.write(ByteArray(2))
+            buffer.write(ByteArray(2), 0, 1)
+        }
+
+        assertThat(calls).isEqualTo(3)
+    }
+
+    /** Dépasse le plafond de [scratch], et avale l'erreur comme PdfBox. */
+    private fun overflow(scratch: WatchedScratch) {
+        assertThrows<TooLargeException> { scratch.createBuffer().write(ByteArray(BEYOND_CEILING_BYTES)) }
+    }
+
+    /** La source d'un tampon, dont la lecture dit le disque plein, qui ne se fabrique pas autrement sous la JVM. */
+    private object FullDisk : InputStream() {
+        override fun read(): Int = throw DiskFullException(IOException("plus de place"))
+    }
+
+    private fun watched(
+        overflowBytes: Long,
+        ceiling: Long = Long.MAX_VALUE,
+        checkpoint: () -> Unit = {},
+    ) = WatchedScratch(
         PdfMemory(
             TestOpenings.scratchIn(folder),
             overflowBytes,
             Limit(LimitKind.WORKING_BYTES, ceiling),
             mainMemoryBytes = 0,
         ),
+        checkpoint,
     )
 
     private companion object {

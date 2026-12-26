@@ -6,7 +6,6 @@ import com.google.common.truth.Truth.assertWithMessage
 import com.pdftech.pdf_tech.engine.contract.AllowedChanges
 import com.pdftech.pdf_tech.engine.contract.Password
 import com.pdftech.pdf_tech.engine.contract.Refusal
-import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import org.json.JSONObject
 import org.junit.Before
 import org.junit.Test
@@ -28,7 +27,7 @@ class GuardOracleTest {
 
     @Before
     fun setUp() {
-        PDFBoxResourceLoader.init(instrumentation.targetContext)
+        PdfBoxSetup.init(instrumentation.targetContext)
         scratch.deleteRecursively()
         scratch.mkdirs()
     }
@@ -91,7 +90,7 @@ class GuardOracleTest {
     }
 
     private fun oracleCases(): List<OracleCase> {
-        val plan = instrumentation.context.assets.open("p6/plan.json").use { JSONObject(String(it.readBytes())) }
+        val plan = Corpus.oracle("p6/plan.json")
         return plan.getJSONArray("cases").objects().map(::OracleCase)
     }
 

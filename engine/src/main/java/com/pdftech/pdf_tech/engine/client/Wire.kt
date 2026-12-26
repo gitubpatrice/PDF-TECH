@@ -37,9 +37,12 @@ internal sealed interface JobStage : Parcelable {
     data class Run(val seen: PlanTerms, val fingerprint: InputFingerprint, val consented: Set<Consequence>) : JobStage
 }
 
-/** L'enveloppe de la fin d'une tâche (voir [JobRequest]). */
+/**
+ * L'enveloppe de la fin d'une tâche ou d'une ouverture de session (voir [JobRequest]). [spoilsRenderer] : cette fin a
+ * perdu PdfRenderer pour `:pdf` (D-062, B6), que le client arrête dès qu'il la reçoit, comme un tas épuisé.
+ */
 @Parcelize
-internal class JobResult(val end: JobEnd) : Parcelable
+internal class JobResult(val end: JobEnd, val spoilsRenderer: Boolean = false) : Parcelable
 
 /** La fin d'une tâche, telle que le service la dit ; le client en fait une [Outcome] typée ([toOutcome]). */
 internal sealed interface JobEnd : Parcelable {
@@ -110,9 +113,25 @@ internal object Frontier {
      */
     const val GRACE_MILLIS = 17_000L
 
+    /** Les sessions ouvertes à la fois dans `:pdf` (D-062, B3) : la visionneuse, et les vignettes d'un écran d'outil. */
+    const val MAX_SESSIONS = 2
+
     /**
-     * Le temps, au plus, qu'un `:pdf` arrêté soit oublié du système avant qu'un lien neuf se crée ; au-delà, le lien
-     * neuf se crée quand même. Quelques dizaines de millisecondes d'ordinaire.
+     * L'échéance d'un rendu de page (D-062, B7) : passé ce délai, le client arrête `:pdf` ([SessionCalls]). Quatre fois
+     * le plus long appel entier mesuré sur le Galaxy S9 au plafond de pixels, arrondi à la seconde au-dessus (D-062,
+     * précisions de B.3.2, et D.4.2) : 4 × (1,29 + 2 × 0,52) s, la page la plus lente des deux corpus rendue pendant
+     * qu'elle-même tient le verrou dans une autre session, chacune sous un calque à son plafond.
+     *
+     * Elle borne aussi l'arrêt de `:pdf` par lui-même, qui attend la fin d'un passage dans PdfRenderer, sous le verrou
+     * de rendu (`EngineRuntime.stop`).
      */
-    const val DEATH_NOTICE_MILLIS = 2_000L
+    const val RENDER_MILLIS = 10_000L
+
+    /**
+     * La libération d'une session fermée (D-062, B.4, point 6) : elle suit la fin de son rendu en vol ([RENDER_MILLIS])
+     * et le retour de son analyse, annulée ([GRACE_MILLIS]). Le client l'attend au plus ce délai, puis arrête `:pdf`
+     * ([SessionCalls]) ; une ouverture attend au plus ce délai une place qu'une session qui se ferme tient (B3 ; B.4,
+     * point 3).
+     */
+    const val RELEASE_MILLIS = GRACE_MILLIS + RENDER_MILLIS
 }

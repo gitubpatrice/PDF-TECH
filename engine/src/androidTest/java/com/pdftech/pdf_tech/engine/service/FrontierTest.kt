@@ -1,15 +1,11 @@
 package com.pdftech.pdf_tech.engine.service
 
 import android.content.ComponentName
-import android.content.Context
-import android.content.Intent
-import android.content.ServiceConnection
 import android.os.Build
-import android.os.IBinder
-import android.os.Process
 import com.google.common.truth.Truth.assertThat
 import com.pdftech.pdf_tech.engine.client.EngineConnection
 import com.pdftech.pdf_tech.engine.client.EngineJobs
+import com.pdftech.pdf_tech.engine.client.EngineProcess
 import com.pdftech.pdf_tech.engine.client.IJobListener
 import com.pdftech.pdf_tech.engine.client.InputSource
 import com.pdftech.pdf_tech.engine.client.JobEnd
@@ -28,10 +24,7 @@ import com.pdftech.pdf_tech.engine.document.Corpus
 import com.pdftech.pdf_tech.engine.job.Phase
 import com.pdftech.pdf_tech.engine.job.StepProgress
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.toList
@@ -270,7 +263,7 @@ internal class FrontierTest : FrontierHarness() {
      */
     @Test
     fun aCancelledJobThatRunsOutOfMemoryGetsTheEngineStopped() {
-        engineJobs(NEVER_MILLIS, ComponentName(context, PatientProbeService::class.java)).use { patient ->
+        engineJobs(NEVER_MILLIS, EngineProcess(context, ComponentName(context, PatientProbeService::class.java))).use { patient ->
             outcome(Probe.DONE, on = patient)
             val pid = checkNotNull(pidOf(PROBE))
 
@@ -292,33 +285,12 @@ internal class FrontierTest : FrontierHarness() {
         assertThat(outcome(Probe.DONE)).isInstanceOf(Outcome.Done::class.java)
     }
 
-    /** Lancée aussitôt après un plantage de `:pdf`, la tâche suivante part dans un neuf, quand le système l'a vu mort. */
+    /** Lancée aussitôt après un plantage de `:pdf`, la tâche suivante part dans un neuf ([EngineProcess]). */
     @Test
     fun aJobLaunchedRightAfterACrashRunsInAFreshEngine() {
         repeat(CRASH_ROUNDS) {
             assertThat(outcome(Probe.DIE)).isEqualTo(Outcome.Failed(Failure.EngineStopped))
             assertThat(outcome(Probe.DONE)).isInstanceOf(Outcome.Done::class.java)
-        }
-    }
-
-    /**
-     * Avant un lien neuf, le client attend que le système ait oublié le `:pdf` arrêté, pas seulement que sa mort soit
-     * vue ici : le système donnerait sinon au lien neuf le binder du processus mourant.
-     */
-    @Test
-    fun aLinkWhoseEngineIsStoppedWaitsUntilTheSystemForgetsIt() {
-        val link = EngineConnection(context, service)
-        try {
-            runBlocking { withTimeout(TIMEOUT_MILLIS) { checkNotNull(link.ready()) } }
-            val pid = checkNotNull(pidOf(PROBE))
-
-            link.kill()
-            runBlocking { link.awaitGone() }
-
-            assertThat(pidOf(PROBE)).isNotEqualTo(pid)
-            assertThat(link.stopped).isTrue()
-        } finally {
-            link.close()
         }
     }
 
@@ -466,26 +438,20 @@ internal class FrontierTest : FrontierHarness() {
         }
     }
 
+    /** Même quand un autre usager tient encore `:pdf` (la visionneuse) : le lien vit, le client fermé n'y lance rien. */
     @Test
     fun aJobLaunchedAfterCloseIsAProgrammingError() {
-        jobs.close()
+        val process = EngineProcess(context, service)
+        process.acquire().use {
+            val closed = engineJobs(GRACE_MILLIS, process).apply { close() }
 
-        assertThrows(IllegalStateException::class.java) { outcome(Probe.DONE) }
-    }
-
-    /**
-     * Fait le plan de la tâche, l'exécute dans [CoroutineScope], et rend la main quand elle tourne dans `:probe`, dans
-     * l'outil ([isInTheTool]).
-     */
-    private suspend fun CoroutineScope.runningInBackground(probe: Probe, on: EngineJobs): Deferred<List<JobEvent<Outputs>>> {
-        val plan = (on.check(request(probe), readsDocument) as Outcome.Done).value.acceptingAll()
-        val running = CompletableDeferred<Unit>()
-        val collected = async(Dispatchers.IO) {
-            on.run(plan, readsDocument).onEach { if (it.isInTheTool()) running.complete(Unit) }.toList()
+            assertThrows(IllegalStateException::class.java) { outcome(Probe.DONE, on = closed) }
         }
-        running.await()
-        return collected
     }
+
+    /** Fait le plan de la tâche, l'exécute en arrière-plan, et rend la main quand elle tourne dans l'outil. */
+    private suspend fun runningInBackground(probe: Probe, on: EngineJobs): Deferred<List<JobEvent<Outputs>>> =
+        runningInTheTool((on.check(request(probe), readsDocument) as Outcome.Done).value.acceptingAll(), on)
 
     /** Le nombre de binders du service créés dans `:probe`, que la tâche attende la voie ou non. */
     private fun bindersIn(on: EngineJobs): Int {
@@ -494,39 +460,7 @@ internal class FrontierTest : FrontierHarness() {
         return seenIn(workspace).single().toInt()
     }
 
-    /**
-     * Un second client, dans `:orphan`, lance [probe] dans `:probe` ; une fois la tâche en cours, il est tué, et
-     * [afterItsDeath] reçoit le pid de `:probe`.
-     */
-    private fun orphanOf(probe: Probe, afterItsDeath: (probePid: Int) -> Unit) {
-        val marker = OrphanService.startedMarker(context).apply { delete() }
-        val orphan = Intent(context, OrphanService::class.java)
-            .putExtra(OrphanService.PROBE, probe.name)
-            .putExtra(OrphanService.WORKSPACE, workspaceOf(probe).name)
-            .putExtra(OrphanService.INPUT, document.absolutePath)
-        val connection = object : ServiceConnection {
-            override fun onServiceConnected(name: ComponentName?, service: IBinder?) = Unit
-
-            override fun onServiceDisconnected(name: ComponentName?) = Unit
-        }
-        check(context.bindService(orphan, connection, Context.BIND_AUTO_CREATE))
-        try {
-            assertThat(waitUntil(TIMEOUT_MILLIS) { marker.exists() }).isTrue()
-            val probePid = checkNotNull(pidOf(PROBE))
-
-            Process.killProcess(checkNotNull(pidOf(ORPHAN)))
-
-            afterItsDeath(probePid)
-        } finally {
-            context.unbindService(connection)
-        }
-    }
-
     private companion object {
-        const val ORPHAN = ":orphan"
-        const val NEVER_MILLIS = 600_000L
-        const val DEATH_MILLIS = 5_000L
-
         /** Les numéros des tâches lancées par le binder seul ; [EngineJobs] tire les siens au hasard. */
         const val RAW_JOB_IDS = 1L
         const val SLOW_COLLECTOR_MILLIS = 1_000L

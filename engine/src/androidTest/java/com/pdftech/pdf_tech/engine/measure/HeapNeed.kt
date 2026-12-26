@@ -1,5 +1,6 @@
 package com.pdftech.pdf_tech.engine.measure
 
+import com.pdftech.pdf_tech.engine.document.meansOutOfMemory
 import org.json.JSONObject
 
 /**
@@ -105,6 +106,27 @@ internal object HeapNeed {
             Fiche.OUT_OF_MEMORY in outcomes -> Trial.OutOfMemory
             fiche.optBoolean(Fiche.ADMITTED) -> Trial.Passed
             else -> Trial.Disturbed(outcomes.joinToString(" puis "))
+        }
+    }
+
+    /** Le tas du processus qui l'appelle, en Mio. */
+    val heapMiB: Int get() = (Runtime.getRuntime().maxMemory() / MIB).toInt()
+
+    /**
+     * Le besoin de [work] dans le processus du test, celui du processus au repos compris : l'appelant le mesure de même, et le
+     * retranche.
+     */
+    // TooGenericExceptionCaught : tout ce qui n'est pas un tas épuisé repart tel quel.
+    @Suppress("TooGenericExceptionCaught")
+    fun inThisProcess(work: () -> Unit): Need = search(heapMiB) { ballastMiB ->
+        try {
+            val ballast = List(ballastMiB) { ByteArray(MIB.toInt()) }
+            work()
+            // Relu après le travail : le lest reste tenu jusque-là.
+            check(ballast.size == ballastMiB)
+            Trial.Passed
+        } catch (thrown: Throwable) {
+            if (thrown.meansOutOfMemory()) Trial.OutOfMemory else throw thrown
         }
     }
 

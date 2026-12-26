@@ -50,9 +50,18 @@ internal object Corpus {
     /** Les faits de chaque fichier du corpus réel, par son nom dans l'oracle (`reel/…`). */
     val realFacts: Map<String, FileFacts> by lazy { factsOf("reel-facts.json") }
 
+    /** Les fichiers sains chiffrés par mot de passe ([ExpectedEncryption.STANDARD]), et leur chiffrement. */
+    val standardEncrypted: Map<String, ExpectedEncryption> by lazy {
+        facts.filterValues { !it.damaged && it.encryption?.filter == ExpectedEncryption.STANDARD }
+            .mapValues { it.value.encryption!! }
+    }
+
+    /** L'oracle [name], écrit sur PC à côté du corpus, asset de l'APK de test. */
+    fun oracle(name: String): JSONObject =
+        instrumentation.context.assets.open(name).use { JSONObject(String(it.readBytes())) }
+
     private fun factsOf(asset: String): Map<String, FileFacts> {
-        val files = JSONObject(instrumentation.context.assets.open(asset).use { String(it.readBytes()) })
-            .getJSONObject("files")
+        val files = oracle(asset).getJSONObject("files")
         return files.keys().asSequence().associateWith { FileFacts(files.getJSONObject(it)) }
     }
 
@@ -64,6 +73,14 @@ internal object Corpus {
      * un descripteur, pas un flux.
      */
     fun file(name: String): File = PushedCorpus.fileIn(external, name) ?: copied(name)
+
+    /**
+     * Le jumeau en clair du chiffré [name] de [standardEncrypted] (`corpus/jumeaux/`, D-062, B.5.3, point 9) : le même
+     * document, enregistré sans chiffrement par pikepdf (`tools/make_corpus_jumeaux.py`), l'oracle de la copie réécrite.
+     */
+    fun twinOf(name: String): File = file("$TWINS/$name")
+
+    private const val TWINS = "jumeaux"
 
     @Synchronized
     private fun copied(name: String): File = File(copies, name).also { copy ->
@@ -122,6 +139,14 @@ internal class ExpectedEncryption(json: JSONObject) {
      * sans PdfBox (`keeps_passwords`, tools/make_corpus.py).
      */
     val reencryptable: Boolean? = json.booleanOrNull("reencryptable")
+
+    companion object {
+        /** Le gestionnaire du chiffrement par mot de passe. */
+        const val STANDARD = "Standard"
+
+        /** Le gestionnaire du chiffrement par certificat. */
+        const val PUBLIC_KEY = "Adobe.PubSec"
+    }
 }
 
 /**

@@ -22,6 +22,36 @@
             android:name="com.pdftech.pdf_tech.engine.service.PatientProbeService"
             android:exported="false"
             android:process=":probe" />
+        <!-- La sonde dont l'ouverture d'un document arrête `:probe`, comme un PDF qui ferait planter PdfRenderer. -->
+        <service
+            android:name="com.pdftech.pdf_tech.engine.service.FatalOpeningProbeService"
+            android:exported="false"
+            android:process=":probe" />
+        <!-- La sonde dont l'ouverture d'un document est lente : un test arrête `:probe` pendant qu'elle ouvre. -->
+        <service
+            android:name="com.pdftech.pdf_tech.engine.service.SlowOpeningProbeService"
+            android:exported="false"
+            android:process=":probe" />
+        <!-- La sonde dont l'ouverture d'un document de plusieurs pages ne rend pas la main : un rendu l'attend. -->
+        <service
+            android:name="com.pdftech.pdf_tech.engine.service.StuckOpeningProbeService"
+            android:exported="false"
+            android:process=":probe" />
+        <!-- La sonde patiente dont l'ouverture d'un document laisse `:probe` épuisé, comme par un autre travail. -->
+        <service
+            android:name="com.pdftech.pdf_tech.engine.service.ExhaustedOpeningProbeService"
+            android:exported="false"
+            android:process=":probe" />
+        <!-- La sonde dont PdfRenderer refuse tout calque d'annotations, et s'y perd, comme sous Android 8. -->
+        <service
+            android:name="com.pdftech.pdf_tech.engine.service.RefusedOverlayProbeService"
+            android:exported="false"
+            android:process=":probe" />
+        <!-- La sonde dont les images dépassent le plafond de pixels : le budget natif du rendu s'y mesure. -->
+        <service
+            android:name="com.pdftech.pdf_tech.engine.service.BudgetProbeService"
+            android:exported="false"
+            android:process=":probe" />
         <service
             android:name="com.pdftech.pdf_tech.engine.service.OrphanService"
             android:exported="false"

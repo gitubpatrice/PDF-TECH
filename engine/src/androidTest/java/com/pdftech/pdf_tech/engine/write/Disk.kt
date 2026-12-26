@@ -8,6 +8,7 @@ import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
 import androidx.test.platform.app.InstrumentationRegistry
+import com.pdftech.pdf_tech.engine.contract.WorkspaceRef
 import java.io.File
 import java.io.FileDescriptor
 import java.io.RandomAccessFile
@@ -51,7 +52,7 @@ private fun allocated(file: FileDescriptor, offset: Long, bytes: Long): Boolean 
  * autres applis d'un vrai téléphone. Android 8.0 arrête chaque uid vers 90 % du disque, le shell compris, avant la
  * réserve de stockage bas (D-057) : ce que le shell ne peut plus prendre, l'appli le prend sur sa propre part, petite.
  * Ni l'un ni l'autre n'est un cache qu'Android effacerait. La part du shell vit dans `/data/local/tmp`, sur le disque
- * des espaces de travail ([Workspaces.rootIn], dans `noBackupFilesDir`) sur un émulateur : [leave] le vérifie à son
+ * des espaces de travail ([WorkspaceRef.rootIn], dans `noBackupFilesDir`) sur un émulateur : [leave] le vérifie à son
  * effet. Le test le pose depuis son propre processus, où l'instrumentation joint le shell. Émulateurs seulement ;
  * [close] le retire.
  */
@@ -77,10 +78,11 @@ internal class Ballast(context: Context) : AutoCloseable {
     /**
      * Leste le disque pour qu'il ne reste à l'appli que [bytes] octets allouables, au sens d'Android
      * (`getAllocatableBytes` : place libre et caches des autres applis, moins la réserve de stockage bas) ; un lest
-     * précédent est d'abord retiré.
+     * précédent est d'abord retiré, et les caches vidés ([emptyCaches]).
      */
     fun leave(bytes: Long) {
         clear()
+        emptyCaches()
         val weight = allocatableBytes() - bytes
         check(weight > 0) { "le disque n'a déjà plus $bytes octets allouables" }
         take(weight)
@@ -144,6 +146,16 @@ internal class Ballast(context: Context) : AutoCloseable {
         close()
         shell("mkdir -p $DIRECTORY")
     }
+}
+
+/**
+ * Vide les caches de toutes les applis. Android ne compte pas comme allouables ceux qui tiennent dans sa réserve, mais
+ * son surveillant du stockage bas, qui passe chaque minute, les vide quand même : la place que le lest vient de prendre
+ * reviendrait (14 Mio, vu sur l'API 34). Émulateurs seulement, comme le lest.
+ */
+internal fun emptyCaches() {
+    check(onEmulator()) { "les caches d'un téléphone ne se vident pas" }
+    shell("pm trim-caches $MORE_THAN_ANY_DISK")
 }
 
 /**

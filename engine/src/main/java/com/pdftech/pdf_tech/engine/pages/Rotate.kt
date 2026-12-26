@@ -1,6 +1,7 @@
 package com.pdftech.pdf_tech.engine.pages
 
 import com.pdftech.pdf_tech.engine.contract.Rotation
+import com.pdftech.pdf_tech.engine.document.DisplayedRotation
 import com.pdftech.pdf_tech.engine.document.PageTree
 import com.pdftech.pdf_tech.engine.job.DocumentTool
 import com.pdftech.pdf_tech.engine.job.ModifyScope

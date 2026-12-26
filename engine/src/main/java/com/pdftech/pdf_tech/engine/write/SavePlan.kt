@@ -104,7 +104,7 @@ internal object SavePlan {
                 SaveSize.ofRevision(inputBytes, written plusSaturated revision.addedBytes)
             }
             SaveMode.FULL -> {
-                val written = WrittenSize.ofFullSave(document, encrypts, checkpoint)
+                val written = WrittenSize.ofFullSave(document, encrypts, checkpoint = checkpoint)
                 SaveSize.ofRewrite(written.bytes plusSaturated revision.addedBytes, written.objects)
             }
         }

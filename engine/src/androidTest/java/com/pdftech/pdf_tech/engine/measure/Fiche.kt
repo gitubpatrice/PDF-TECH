@@ -37,6 +37,9 @@ internal object Fiche {
     /** Le lest demandé, en Mio (E3.3) : 0 pour une mesure ordinaire. Le script refuse une fiche prise sous lest. */
     const val BALLAST_MIB = "ballast_mib"
 
+    /** La mémoire principale de PdfBox, en Mio (D-062, C.3.1). */
+    const val MAIN_MEMORY_MIB = "main_memory_mib"
+
     /** Le lest tenu pendant la mesure, en octets. */
     const val BALLAST_BYTES = "ballast_bytes"
 
@@ -65,12 +68,21 @@ internal object Fiche {
         else -> error(thrown.javaClass)
     }
 
+    /** L'analyse d'une session, l'étape unique de sa mesure (D-062, C.3.1), écrite comme une [Stage] de l'outil. */
+    const val ANALYSIS = "ANALYSIS"
+
+    /** Ce que dure une étape, en nanosecondes. */
+    const val NANOS = "nanos"
+
+    /** Les étapes de [fiche] qui ont tourné, dans leur ordre. */
+    private fun steps(fiche: JSONObject): List<JSONObject> =
+        (Stage.entries.map(Stage::name) + ANALYSIS).mapNotNull(fiche::optJSONObject)
+
     /** Les issues des étapes de [fiche], dans leur ordre. */
-    fun outcomes(fiche: JSONObject): List<String> =
-        Stage.entries.mapNotNull { fiche.optJSONObject(it.name)?.optString(OUTCOME) }
+    fun outcomes(fiche: JSONObject): List<String> = steps(fiche).map { it.optString(OUTCOME) }
 
     /** Le tas échantillonné au plus haut sur les étapes de [fiche], en octets ; 0 sans étape. */
-    fun heapMax(fiche: JSONObject): Long = Stage.entries.mapNotNull { fiche.optJSONObject(it.name) }
+    fun heapMax(fiche: JSONObject): Long = steps(fiche)
         .flatMap { stage -> stage.getJSONArray(SEGMENTS).let { segments -> List(segments.length(), segments::getJSONObject) } }
         .maxOfOrNull { it.getLong(HEAP_MAX) } ?: 0
 }
