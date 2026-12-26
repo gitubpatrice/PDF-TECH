@@ -32,21 +32,28 @@ internal object ShownAppearances {
     private const val OFF = "Off"
 
     /**
-     * Ce qui se dessine par-dessus [page], dans l'ordre ; sans les champs de formulaire, sauf [withFields]. [checkpoint] se
-     * lit à chaque annotation.
+     * Ce qui se dessine par-dessus [page], dans l'ordre ; sans les champs de formulaire, sauf [withFields]. La lecture s'arrête à
+     * la première apparence au-delà de [most], qu'elle rend aussi : un `/Annots` de quelques kilooctets peut citer des millions de
+     * fois la même. [checkpoint] se lit à chaque annotation.
      */
-    fun of(page: COSDictionary, withFields: Boolean, checkpoint: () -> Unit): List<ShownAppearance> {
+    fun of(page: COSDictionary, withFields: Boolean, most: Int, checkpoint: () -> Unit): List<ShownAppearance> {
         val annotations = page.getDictionaryObject(COSName.ANNOTS) as? COSArray ?: return emptyList()
-        val shown = (0 until annotations.size()).mapNotNull { index ->
+        val others = mutableListOf<ShownAppearance>()
+        val fields = mutableListOf<ShownAppearance>()
+        var index = 0
+        while (index < annotations.size() && others.size + fields.size <= most) {
             checkpoint()
-            (annotations.getObject(index) as? COSDictionary)?.takeIf(::isShown)
+            val annotation = (annotations.getObject(index++) as? COSDictionary)?.takeIf { isShown(it, withFields) } ?: continue
+            appearanceOf(annotation)?.let { (if (isField(annotation)) fields else others) += it }
         }
-        val (fields, others) = shown.partition { it.getNameAsString(COSName.SUBTYPE) == WIDGET }
-        return (if (withFields) others + fields else others).mapNotNull(::appearanceOf)
+        return others + fields
     }
 
-    private fun isShown(annotation: COSDictionary): Boolean =
-        annotation.getInt(COSName.F, 0) and (HIDDEN or NO_VIEW) == 0 && annotation.getNameAsString(COSName.SUBTYPE) != POPUP
+    private fun isShown(annotation: COSDictionary, withFields: Boolean): Boolean =
+        annotation.getInt(COSName.F, 0) and (HIDDEN or NO_VIEW) == 0 &&
+            annotation.getNameAsString(COSName.SUBTYPE) != POPUP && (withFields || !isField(annotation))
+
+    private fun isField(annotation: COSDictionary): Boolean = annotation.getNameAsString(COSName.SUBTYPE) == WIDGET
 
     private fun appearanceOf(annotation: COSDictionary): ShownAppearance? {
         val form = normalAppearance(annotation) ?: return null

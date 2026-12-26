@@ -14,7 +14,7 @@ import com.pdftech.pdf_tech.engine.raster.RasterOpening
 
 /**
  * Ce qu'une session sait des calques de ses pages (D-062, D.4.3) : ceux qui sont prêts, chacun un document d'une page dans un
- * fichier sans nom, [MAX_OVERLAYS] et [MAX_BYTES] au plus, le plus anciennement montré oublié d'abord ; et les pages qui n'en
+ * fichier sans nom, [MAX_OVERLAYS] et [MAX_BYTES] au plus, le plus anciennement montré ou demandé oublié d'abord ; et les pages qui n'en
  * auront pas. Un calque s'ouvre par [raster] à chaque rendu, et se referme : garder des PdfRenderer ouverts tiendrait leur
  * mémoire native.
  *
@@ -23,7 +23,7 @@ import com.pdftech.pdf_tech.engine.raster.RasterOpening
 internal class PageOverlays(private val raster: RasterOpener) : AutoCloseable {
     private class Ready(val file: ParcelFileDescriptor, val bytes: Long)
 
-    // Dans l'ordre où les rendus les ont lus : le premier est le plus anciennement montré.
+    // Dans l'ordre où ils ont été lus : le premier est le plus anciennement montré ou demandé.
     private val ready = LinkedHashMap<Int, Ready>(MAX_OVERLAYS, LOAD_FACTOR, true)
     private val settled = mutableMapOf<Int, KnownOverlay>()
     private var bytes = 0L
@@ -31,8 +31,11 @@ internal class PageOverlays(private val raster: RasterOpener) : AutoCloseable {
     /** Le calque dessine les champs de formulaire : PdfRenderer ne le fait pas (D.4.0). */
     val withFields: Boolean get() = !raster.drawsFields
 
-    /** Ce qu'on sait du calque de la page [page] ; nul s'il n'a pas été demandé, ou s'il est oublié. */
-    fun known(page: Int): KnownOverlay? = if (ready.containsKey(page)) KnownOverlay.READY else settled[page]
+    /**
+     * Ce qu'on sait du calque de la page [page] ; nul s'il n'a pas été demandé, ou s'il est oublié. Dit prêt, il redevient le plus
+     * récent (`get`, et non `containsKey`) : le rendu qui suit doit le trouver.
+     */
+    fun known(page: Int): KnownOverlay? = if (ready[page] != null) KnownOverlay.READY else settled[page]
 
     /** Garde le calque de la page [page], écrit dans [file], qui passe à ce cache ; les plus anciens laissent la place. */
     fun keep(page: Int, file: ParcelFileDescriptor) {

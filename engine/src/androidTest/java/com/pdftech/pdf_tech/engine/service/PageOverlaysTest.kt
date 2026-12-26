@@ -60,6 +60,19 @@ class PageOverlaysTest {
         assertThat(overlays.known(0)).isNull()
     }
 
+    /** Dit prêt, un calque ne s'oublie pas avant le rendu qui suit, un autre serait-il prêt entre-temps. */
+    @Test
+    fun anOverlaySaidReadyIsNotTheNextForgotten() {
+        PageOverlays(Drawing { true }).use { overlays ->
+            repeat(PageOverlays.MAX_OVERLAYS) { overlays.keep(it, file(bytes = 1)) }
+            assertThat(overlays.known(0)).isEqualTo(KnownOverlay.READY)
+
+            overlays.keep(PageOverlays.MAX_OVERLAYS, file(bytes = 1))
+
+            assertThat(shown(overlays, page = 0)).isEqualTo(Annotations.SHOWN)
+        }
+    }
+
     /** Trop d'octets : autant de calques s'oublient qu'il en faut, et la place des oubliés revient. */
     @Test
     fun overlaysLeaveUntilTheirBytesFit() {

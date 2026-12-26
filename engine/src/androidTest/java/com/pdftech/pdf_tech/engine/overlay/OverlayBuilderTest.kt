@@ -123,6 +123,20 @@ class OverlayBuilderTest {
         }
     }
 
+    /** Une apparence qui cite une forme absente ne dessine pas celle d'une autre annotation, sous le nom que PdfBox lui donnerait. */
+    @Test
+    fun anAppearanceDoesNotDrawThatOfAnother() {
+        val annotation = { x: Int, form: Int -> "<< /Subtype /Stamp /Rect [$x 100 ${x + 100} 150] /AP << /N $form 0 R >> >>" }
+        val pdf = ContentPdf.document("", more = "/MediaBox [0 0 300 300] /Annots [${annotation(0, 60)} ${annotation(150, 61)}]")
+            .put(60, form("1 0 0 rg 0 0 100 50 re f"))
+            .put(61, form("/Form1 Do"))
+
+        shown(pdf) { image ->
+            assertThat(image.colorAt(50, 125)).isEqualTo(Color.RED)
+            assertThat(image.colorAt(200, 125)).isEqualTo(Color.WHITE)
+        }
+    }
+
     /** Un contenu que l'auteur a masqué ne se montre pas, que l'annotation le dise, sa forme ou le contenu de celle-ci. */
     @Test
     fun hiddenOptionalContentStaysHidden() {
@@ -158,7 +172,8 @@ class OverlayBuilderTest {
 
         PDDocument.load(file).use { source ->
             val before = written(source, "avant.pdf")
-            repeat(100) { (build(source) as Overlay.Built).document.close() }
+            // Écrits, et pas seulement construits : `COSWriter` parcourt les objets de l'original.
+            repeat(100) { (build(source) as Overlay.Built).document.use { written(it, OVERLAY) } }
             assertThat(written(source, "après.pdf").readBytes()).isEqualTo(before.readBytes())
 
             (build(source) as Overlay.Built).document.use { overlay ->

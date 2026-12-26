@@ -20,11 +20,14 @@ internal class DisplayedBox(document: COSDocument) {
     fun of(page: COSDictionary): PDRectangle? {
         val media = box(page, COSName.MEDIA_BOX) ?: PDRectangle.LETTER
         val crop = box(page, COSName.CROP_BOX) ?: return media
-        val left = max(crop.lowerLeftX, media.lowerLeftX)
-        val bottom = max(crop.lowerLeftY, media.lowerLeftY)
-        val width = min(crop.upperRightX, media.upperRightX) - left
-        val height = min(crop.upperRightY, media.upperRightY) - bottom
-        return PDRectangle(left, bottom, width, height).takeIf(::hasArea)
+        // Par ses coins : d'une largeur, `PDRectangle` recalcule le coin droit, à un arrondi près, et la page peut y perdre un point.
+        val shown = PDRectangle().apply {
+            lowerLeftX = max(crop.lowerLeftX, media.lowerLeftX)
+            lowerLeftY = max(crop.lowerLeftY, media.lowerLeftY)
+            upperRightX = min(crop.upperRightX, media.upperRightX)
+            upperRightY = min(crop.upperRightY, media.upperRightY)
+        }
+        return shown.takeIf(::hasArea)
     }
 
     /** La boîte [key] de [page], ses coins remis dans l'ordre ; nulle si elle n'en est pas une, ou sans aire. */

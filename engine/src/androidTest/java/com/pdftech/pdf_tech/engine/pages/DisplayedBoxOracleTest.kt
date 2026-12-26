@@ -95,6 +95,13 @@ class DisplayedBoxOracleTest {
 
         val LETTER = box(0, 0, 612, 792)
 
+        /** Sa largeur, recalculée de celle qu'on lui donnerait, ne serait plus la même en `Float`. */
+        val ROUNDED = PDRectangle().apply {
+            lowerLeftX = 54.642f
+            upperRightX = 666.642f
+            upperRightY = 200f
+        }
+
         fun box(left: Int, bottom: Int, right: Int, top: Int) =
             PDRectangle(left.toFloat(), bottom.toFloat(), (right - left).toFloat(), (top - bottom).toFloat())
 
@@ -108,6 +115,7 @@ class DisplayedBoxOracleTest {
             Case("trois nombres", "/MediaBox [100 200 0]", LETTER),
             Case("héritée", "", box(0, 0, 100, 200), root = "/MediaBox [0 0 100 200]"),
             Case("coupée", "/MediaBox [0 0 300 300] /CropBox [40 60 140 260]", box(40, 60, 140, 260)),
+            Case("coupée, à un arrondi près", "/MediaBox [0 0 700 300] /CropBox [54.642 0 666.642 200]", ROUNDED),
             Case("qui déborde", "/MediaBox [0 0 300 300] /CropBox [100 100 400 400]", box(100, 100, 300, 300)),
             Case("coupe plate", "/MediaBox [0 0 100 200] /CropBox [10 10 10 90]", box(0, 0, 100, 200)),
             Case("coupe héritée", "/MediaBox [0 0 300 300]", box(40, 60, 140, 260), root = "/CropBox [40 60 140 260]"),

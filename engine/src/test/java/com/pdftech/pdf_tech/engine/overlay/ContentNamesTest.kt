@@ -1,9 +1,15 @@
 package com.pdftech.pdf_tech.engine.overlay
 
 import com.google.common.truth.Truth.assertThat
+import com.google.common.truth.Truth.assertWithMessage
+import com.pdftech.pdf_tech.engine.document.disguisedOutOfMemory
+import com.pdftech.pdf_tech.engine.job.JobCancelledException
+import com.tom_roush.pdfbox.cos.COSArray
+import com.tom_roush.pdfbox.cos.COSDictionary
 import com.tom_roush.pdfbox.cos.COSName
 import com.tom_roush.pdfbox.cos.COSStream
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
 
 /** Les noms que cite le contenu d'une apparence (D-062, D.4, point 6). */
 class ContentNamesTest {
@@ -30,11 +36,46 @@ class ContentNamesTest {
         assertThat(read).isAtLeast(4)
     }
 
+    /** Un nom se compare tel que PdfBox le lit : décodé de ses `#xx`, puis d'UTF-8, sinon de Windows-1252. */
+    @Test
+    fun `a name is read as PdfBox reads it`() {
+        val accented = setOf("Fé", "A B", "F#G", "F#")
+        val utf8 = String("/Fé ".toByteArray(), Charsets.ISO_8859_1)
+
+        listOf(utf8, "/F\u00e9 ", "/F#C3#A9 ", "/F#e9 ").forEach { written ->
+            assertWithMessage(written).that(ContentNames.of(stream(written), accented) {}).containsExactly("Fé")
+        }
+        assertThat(ContentNames.of(stream("/A#20B /F#G /F# "), accented) {}).containsExactly("A B", "F#G", "F#")
+    }
+
+    /** PdfBox refuse un filtre donné deux fois ; l'annotation reste, sans rien emprunter à la page. */
     @Test
     fun `a content that does not decode names nothing`() {
-        val broken = stream("/F1 Tf ").apply { setItem(COSName.FILTER, COSName.getPDFName("Inconnu")) }
+        val twice = COSArray().apply { repeat(2) { add(COSName.getPDFName("ASCIIHexDecode")) } }
+        val broken = stream("/F1 Tf ").apply { setItem(COSName.FILTER, twice) }
 
         assertThat(ContentNames.of(broken, known) {}).isEmpty()
+    }
+
+    /** Deux lignes de 256 Mio : PdfBox les allouerait avant de lire le premier octet. */
+    @Test
+    fun `a predictor of huge rows names nothing`() {
+        val rows = COSDictionary().apply {
+            setInt("Predictor", 12)
+            setInt("Columns", 1 shl 28)
+        }
+        val hostile = stream("/F1 Tf ").apply {
+            setItem(COSName.FILTER, COSName.FLATE_DECODE)
+            setItem(COSName.DECODE_PARMS, rows)
+        }
+
+        assertThat(ContentNames.of(hostile, known) {}).isEmpty()
+    }
+
+    @Test
+    fun `a cancellation or an exhausted heap goes through`() {
+        assertThrows<JobCancelledException> { ContentNames.of(stream("/F1 "), known) { throw JobCancelledException() } }
+        assertThrows<NullPointerException> { ContentNames.of(stream("/F1 "), known) { throw disguisedOutOfMemory() } }
     }
 
     private fun names(content: String) = ContentNames.of(stream("$content "), known) {}

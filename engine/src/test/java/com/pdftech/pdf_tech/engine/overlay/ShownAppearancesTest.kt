@@ -51,7 +51,7 @@ class ShownAppearancesTest {
         )
 
         assertThat(shown(listOf(before) + broken + after)).containsExactly(before.normal(), after.normal()).inOrder()
-        assertThat(ShownAppearances.of(COSDictionary(), withFields = true) {}).isEmpty()
+        assertThat(ShownAppearances.of(COSDictionary(), withFields = true, NO_CEILING) {}).isEmpty()
     }
 
     @Test
@@ -76,22 +76,36 @@ class ShownAppearancesTest {
         val layer = COSDictionary()
         val annotations = listOf(annotation("Ink", form()).with(COSName.OC, layer), annotation("Ink", form()))
 
-        val found = ShownAppearances.of(page(annotations), withFields = true) {}
+        val found = ShownAppearances.of(page(annotations), withFields = true, NO_CEILING) {}
 
         assertThat(found.map(ShownAppearance::optionalContent)).containsExactly(layer, null).inOrder()
+    }
+
+    /** Un `/Annots` de quelques kilooctets peut citer des millions de fois la même annotation : la lecture s'arrête au plafond. */
+    @Test
+    fun `the reading stops at the first appearance beyond the ceiling`() {
+        val square = annotation("Square", form())
+        val field = annotation("Widget", form())
+        var read = 0
+
+        val annotations = listOf(field, COSDictionary()) + List(1_000) { square }
+        val found = ShownAppearances.of(page(annotations), withFields = true, most = 2) { read++ }
+
+        assertThat(found.map(ShownAppearance::form)).containsExactly(square.normal(), square.normal(), field.normal()).inOrder()
+        assertThat(read).isEqualTo(4)
     }
 
     @Test
     fun `the checkpoint is read at each annotation`() {
         var read = 0
 
-        ShownAppearances.of(page(List(3) { annotation("Ink", form()) }), withFields = true) { read++ }
+        ShownAppearances.of(page(List(3) { annotation("Ink", form()) }), withFields = true, NO_CEILING) { read++ }
 
         assertThat(read).isEqualTo(3)
     }
 
     private fun shown(annotations: List<COSBase>, withFields: Boolean = true): List<COSStream> =
-        ShownAppearances.of(page(annotations), withFields) {}.map(ShownAppearance::form)
+        ShownAppearances.of(page(annotations), withFields, NO_CEILING) {}.map(ShownAppearance::form)
 
     private fun page(annotations: List<COSBase>) =
         COSDictionary().with(COSName.ANNOTS, COSArray().apply { annotations.forEach(::add) })
@@ -110,4 +124,8 @@ class ShownAppearancesTest {
     private fun name(name: String) = COSName.getPDFName(name)
 
     private fun <T : COSDictionary> T.with(key: COSName, value: COSBase): T = apply { setItem(key, value) }
+
+    private companion object {
+        const val NO_CEILING = Int.MAX_VALUE
+    }
 }

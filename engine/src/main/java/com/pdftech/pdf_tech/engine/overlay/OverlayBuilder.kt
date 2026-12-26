@@ -49,7 +49,7 @@ internal class OverlayBuilder(
 
     /** Le calque de [page] ; [checkpoint] se lit à chaque annotation, et à chaque tampon de leur contenu. */
     fun build(page: COSDictionary, checkpoint: () -> Unit): Overlay {
-        val shown = ShownAppearances.of(page, withFields, checkpoint)
+        val shown = ShownAppearances.of(page, withFields, maxAnnotations, checkpoint)
         val box = boxes.of(page)
         return when {
             shown.isEmpty() || box == null -> Overlay.Nothing
@@ -91,6 +91,9 @@ internal class OverlayBuilder(
     private fun draw(overlay: PDDocument, layer: PDPage, shown: List<ShownAppearance>, checkpoint: () -> Unit) {
         val scratch = ScratchFile.getMainMemoryOnlyInstance()
         val forms = IdentityHashMap<COSStream, PDFormXObject>()
+        val formOf = { source: COSStream ->
+            PDFormXObject(OverlayForm(source, scratch)).also { layer.resources.put(COSName.getPDFName("$FORM${forms.size}"), it) }
+        }
         PDPageContentStream(overlay, layer, PDPageContentStream.AppendMode.OVERWRITE, false).use { content ->
             shown.forEach { appearance ->
                 checkpoint()
@@ -98,7 +101,7 @@ internal class OverlayBuilder(
                 content.saveGraphicsState()
                 if (optional != null) content.beginMarkedContent(COSName.OC, PDPropertyList.create(optional))
                 content.transform(appearance.placement)
-                content.drawForm(forms.getOrPut(appearance.form) { PDFormXObject(OverlayForm(appearance.form, scratch)) })
+                content.drawForm(forms.getOrPut(appearance.form) { formOf(appearance.form) })
                 if (optional != null) content.endMarkedContent()
                 content.restoreGraphicsState()
             }
@@ -134,6 +137,12 @@ internal class OverlayBuilder(
     }
 
     private companion object {
+        /**
+         * Le nom des apparences dans les ressources du calque. PdfBox les nommerait `Form1`, `Form2`… : une apparence sans
+         * `/XObject`, qui citerait un de ces noms absent de sa page, dessinerait celle d'une autre annotation.
+         */
+        const val FORM = "PdfTechOverlay"
+
         val CATEGORIES = listOf(
             COSName.FONT,
             COSName.XOBJECT,
