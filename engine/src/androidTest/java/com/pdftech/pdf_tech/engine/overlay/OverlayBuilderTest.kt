@@ -20,16 +20,22 @@ import com.tom_roush.pdfbox.pdmodel.encryption.StandardProtectionPolicy
 import org.junit.After
 import org.junit.Assert.assertThrows
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TestName
 import java.io.File
 
 /**
  * Le calque des annotations (D-062, D.4.1), jugé sur l'image : la page, puis son calque, rendus par PdfRenderer dans la même
  * image, comme le fera la session. Les champs n'y sont jamais : à partir d'Android 15, PdfRenderer les dessine lui-même.
+ * Chaque document et son calque sont exportés ([OverlayExport]) : le juge du PC les compare à ce que PDFium fait seul.
  */
 class OverlayBuilderTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private val folder = File(context.noBackupFilesDir, "calque")
+
+    @get:Rule
+    val test = TestName()
 
     @Before
     fun setUp() {
@@ -208,6 +214,7 @@ class OverlayBuilderTest {
         val overlay = PDDocument.load(page).use { source ->
             (build(source) as Overlay.Built).document.use { written(it, OVERLAY) }
         }
+        EXPORT.writtenCase(test.methodName, page, overlay)
         judge(listOf(page, overlay), judge)
     }
 
@@ -251,5 +258,8 @@ class OverlayBuilderTest {
 
         /** Plus que tout ce que ces calques ont d'autre à écrire. */
         const val HEAVY = 20_000
+
+        /** Une seule exécution exportée pour toute la classe, dont JUnit fait une instance par test. */
+        val EXPORT by lazy { OverlayExport(InstrumentationRegistry.getInstrumentation().targetContext, "juge-calque-ecrit") }
     }
 }
