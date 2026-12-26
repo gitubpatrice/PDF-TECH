@@ -657,6 +657,14 @@ class StuckOpeningProbeService : ProbeService() {
 }
 
 /**
+ * La sonde patiente dont l'ouverture d'un document laisse `:probe` épuisé ([ExhaustedOpener]), comme si un autre travail l'avait
+ * épuisé pendant ce temps (D-062, C.2). Même processus que [ProbeService].
+ */
+class ExhaustedOpeningProbeService : ProbeService(graceMillis = 3_600_000L) {
+    override val raster: RasterOpener get() = ExhaustedOpener
+}
+
+/**
  * Un second client, dans le processus `:orphan`, sur l'espace ([WORKSPACE]) et le document ([INPUT]) que le test a
  * préparés : lié, il fait le plan de la tâche que nomme son intention ([PROBE]), l'exécute, et laisse une marque dès
  * qu'elle tourne ; sans tâche nommée, il ouvre une session et laisse la marque une fois ouverte (D-062, B8). Le test le

@@ -12,6 +12,7 @@ import com.pdftech.pdf_tech.engine.document.InputReadException
 import com.pdftech.pdf_tech.engine.document.OpenedDocument
 import com.pdftech.pdf_tech.engine.document.Opening
 import com.pdftech.pdf_tech.engine.document.TooLargeException
+import com.pdftech.pdf_tech.engine.document.closeQuietly
 import com.pdftech.pdf_tech.engine.job.JobCancelledException
 import com.pdftech.pdf_tech.engine.write.BoundedOutput
 import com.pdftech.pdf_tech.engine.write.FullWriter
@@ -85,9 +86,9 @@ internal class RewrittenCopy(
         return if (pages != null) JobEnd.Refused(listOf(pages)) else roomed(document, measured(document))
     }
 
-    /** Ce que `COSWriter` écrira du document, sans chiffrement : la borne de la copie. */
+    /** Ce que `COSWriter` écrira du document, sans chiffrement : la borne de la copie, mesurée jusqu'à son plafond. */
     private fun measured(document: OpenedDocument): Long =
-        WrittenSize.ofFullSave(document.document.document, encrypts = false, checkpoint = checkpoint).bytes
+        WrittenSize.ofFullSave(document.document.document, encrypts = false, limits.rewrittenBytes.ceiling, checkpoint).bytes
 
     /** [bytes] sous le plafond de la copie, puis la place qu'il leur faut, faite ; puis l'écriture. */
     private fun roomed(document: OpenedDocument, bytes: Long): JobEnd? {

@@ -13,6 +13,11 @@ import java.io.InputStream
  * finir ; si c'est un blanc, ce qui suit commence un jeton, et aucun opérande n'attend. Des nombres jusqu'à un opérateur de
  * [PAINTING] se passent alors, autant de fois qu'il y en a ; tout le reste est rendu tel quel. [checkpoint] se lit à chaque
  * opérateur passé.
+ *
+ * Une image en ligne ne fait pas exception : pour en trouver la fin, PdfBox lit d'avance dix octets, mais ne l'admet
+ * (`hasNoFollowingBinData`) que s'ils ne portent que des blancs, ou `Q`, `EMC` ou `S` et un blanc, qu'il exécute avant de lire
+ * la suite, ou s'ils finissent dans un premier jeton. Le compte a alors avancé de deux, ou le dernier octet n'est pas un blanc,
+ * ou un jeton commence bien.
  */
 internal class UnpaintedContent(
     content: InputStream,
@@ -82,20 +87,13 @@ internal class UnpaintedContent(
     }
 }
 
-/** Les opérateurs qu'un lecteur de contenu a exécutés, formulaires compris. */
+/** Le compte des opérateurs qu'un lecteur de contenu a exécutés, formulaires compris. */
 internal class ExecutedOperators {
     var count = 0
         private set
 
-    /**
-     * L'opérateur [name] s'exécute. Une image en ligne compte double : pour en trouver la fin, PdfBox lit d'avance une dizaine
-     * d'octets, où tiennent déjà des jetons ; [UnpaintedContent] attend alors qu'il les ait repris.
-     */
-    fun add(name: String) {
-        count += if (name in INLINE_IMAGE) 2 else 1
-    }
-
-    private companion object {
-        val INLINE_IMAGE = setOf("BI", "ID")
+    /** Un opérateur s'exécute. */
+    fun add() {
+        count++
     }
 }

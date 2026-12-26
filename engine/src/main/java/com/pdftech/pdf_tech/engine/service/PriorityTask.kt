@@ -23,7 +23,7 @@ internal class PriorityTask<T>(private val work: () -> T) {
 
     // Écrit sur le fil de la voie avant que [ended] s'ouvre, lu ensuite par le fil qui l'attend : la porte ordonne les
     // deux accès.
-    private var result: Result<T>? = null
+    private var end: End<T>? = null
 
     /** Le met en file, avant les tâches au bout ; [cancel] peut l'avoir déjà fini. */
     fun submit() = EngineRuntime.toolThread.executeFirst(::run)
@@ -41,21 +41,35 @@ internal class PriorityTask<T>(private val work: () -> T) {
      */
     fun await(): T {
         ended.await()
-        return (result ?: throw JobCancelledException()).getOrThrow()
+        return when (val reached = end) {
+            null -> throw JobCancelledException()
+            is End.Returned -> reached.value
+            is End.Threw -> throw reached.thrown
+        }
     }
 
     /** Sur le fil de la voie. */
+    // TooGenericExceptionCaught : rien n'est avalé, ce que lève le travail repart sur le fil qui l'attend (R-22).
+    @Suppress("TooGenericExceptionCaught")
     private fun run() {
         if (!life.begin()) return
         try {
-            // Rien n'est avalé : ce que lève le travail, tas épuisé compris, repart sur le fil qui l'attend. Le tas
-            // épuisé l'est ici d'abord, sur le fil de la voie : la tâche qui suit n'y commence pas (D-062, B.5.2).
-            result = runCatching { if (EngineRuntime.isExhausted) throw ExhaustedEngineException() else work() }
-                .onFailure { if (it.meansOutOfMemory()) EngineRuntime.exhaust() }
+            end = if (EngineRuntime.isExhausted) End.Threw(ExhaustedEngineException()) else End.Returned(work())
+        } catch (thrown: Throwable) {
+            // Le tas épuisé l'est ici d'abord, sur le fil de la voie : la tâche qui suit n'y commence pas (D-062, B.5.2).
+            if (thrown.meansOutOfMemory()) EngineRuntime.exhaust()
+            end = End.Threw(thrown)
         } finally {
             PdfBoxCaches.clear()
             life.end()
             ended.countDown()
         }
+    }
+
+    /** Ce qu'a donné le travail : sa valeur, ou ce qu'il a levé. */
+    private sealed interface End<out T> {
+        class Returned<T>(val value: T) : End<T>
+
+        class Threw(val thrown: Throwable) : End<Nothing>
     }
 }

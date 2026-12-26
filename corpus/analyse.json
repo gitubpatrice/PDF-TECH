@@ -11,7 +11,10 @@
    ],
    "pdfbox": true,
    "regular": true,
-   "pages": 3
+   "pages": 3,
+   "markup": [
+    0
+   ]
   },
   "chiffre-aes-128.pdf": {
    "session": false
@@ -77,7 +80,11 @@
    ],
    "pdfbox": true,
    "regular": true,
-   "pages": 2
+   "pages": 2,
+   "fields": [
+    0,
+    1
+   ]
   },
   "limites/certification-p-absent.pdf": {
    "session": true,
@@ -89,7 +96,10 @@
    ],
    "pdfbox": true,
    "regular": true,
-   "pages": 2
+   "pages": 2,
+   "fields": [
+    0
+   ]
   },
   "limites/certification-p-illisible.pdf": {
    "session": true,
@@ -101,7 +111,10 @@
    ],
    "pdfbox": true,
    "regular": true,
-   "pages": 2
+   "pages": 2,
+   "fields": [
+    0
+   ]
   },
   "limites/certification-parametres-pas-un-dictionnaire.pdf": {
    "session": true,
@@ -113,7 +126,10 @@
    ],
    "pdfbox": true,
    "regular": true,
-   "pages": 2
+   "pages": 2,
+   "fields": [
+    0
+   ]
   },
   "limites/certification-pas-un-dictionnaire.pdf": {
    "session": true,
@@ -125,7 +141,10 @@
    ],
    "pdfbox": true,
    "regular": true,
-   "pages": 2
+   "pages": 2,
+   "fields": [
+    0
+   ]
   },
   "limites/certification-sans-parametres.pdf": {
    "session": true,
@@ -137,7 +156,10 @@
    ],
    "pdfbox": true,
    "regular": true,
-   "pages": 2
+   "pages": 2,
+   "fields": [
+    0
+   ]
   },
   "limites/certification-sans-reference.pdf": {
    "session": true,
@@ -149,7 +171,10 @@
    ],
    "pdfbox": true,
    "regular": true,
-   "pages": 2
+   "pages": 2,
+   "fields": [
+    0
+   ]
   },
   "limites/champ-kids-pas-un-tableau.pdf": {
    "session": true,
@@ -263,7 +288,10 @@
    ],
    "pdfbox": true,
    "regular": true,
-   "pages": 2
+   "pages": 2,
+   "fields": [
+    0
+   ]
   },
   "limites/verrou-signature-p-illisible.pdf": {
    "session": true,
@@ -275,7 +303,10 @@
    ],
    "pdfbox": true,
    "regular": true,
-   "pages": 2
+   "pages": 2,
+   "fields": [
+    0
+   ]
   },
   "limites/verrou-signature-transformation-seule.pdf": {
    "session": true,
@@ -287,7 +318,10 @@
    ],
    "pdfbox": true,
    "regular": true,
-   "pages": 2
+   "pages": 2,
+   "fields": [
+    0
+   ]
   },
   "limites/verrous-multiples.pdf": {
    "session": true,
@@ -299,7 +333,10 @@
    ],
    "pdfbox": true,
    "regular": true,
-   "pages": 2
+   "pages": 2,
+   "fields": [
+    0
+   ]
   },
   "long-250p.pdf": {
    "session": true,
@@ -323,7 +360,10 @@
    ],
    "pdfbox": true,
    "regular": true,
-   "pages": 2
+   "pages": 2,
+   "fields": [
+    0
+   ]
   },
   "p6/approbation-verrouillee-p1.pdf": {
    "session": true,
@@ -335,7 +375,10 @@
    ],
    "pdfbox": true,
    "regular": true,
-   "pages": 2
+   "pages": 2,
+   "fields": [
+    0
+   ]
   },
   "p6/approbation-verrouillee-p2.pdf": {
    "session": true,
@@ -347,7 +390,10 @@
    ],
    "pdfbox": true,
    "regular": true,
-   "pages": 2
+   "pages": 2,
+   "fields": [
+    0
+   ]
   },
   "p6/approbation.pdf": {
    "session": true,
@@ -359,7 +405,10 @@
    ],
    "pdfbox": true,
    "regular": true,
-   "pages": 2
+   "pages": 2,
+   "fields": [
+    0
+   ]
   },
   "p6/certifie-chiffre-xref-faux.pdf": {
    "session": false
@@ -377,7 +426,10 @@
    ],
    "pdfbox": true,
    "regular": true,
-   "pages": 2
+   "pages": 2,
+   "fields": [
+    0
+   ]
   },
   "p6/certifie-p1.pdf": {
    "session": true,
@@ -389,7 +441,10 @@
    ],
    "pdfbox": true,
    "regular": true,
-   "pages": 2
+   "pages": 2,
+   "fields": [
+    0
+   ]
   },
   "p6/certifie-p2.pdf": {
    "session": true,
@@ -401,7 +456,10 @@
    ],
    "pdfbox": true,
    "regular": true,
-   "pages": 2
+   "pages": 2,
+   "fields": [
+    0
+   ]
   },
   "p6/certifie-p3.pdf": {
    "session": true,
@@ -413,7 +471,10 @@
    ],
    "pdfbox": true,
    "regular": true,
-   "pages": 2
+   "pages": 2,
+   "fields": [
+    0
+   ]
   },
   "p6/champ-signature-vide.pdf": {
    "session": true,
@@ -425,7 +486,10 @@
    ],
    "pdfbox": true,
    "regular": true,
-   "pages": 2
+   "pages": 2,
+   "fields": [
+    0
+   ]
   },
   "p6/champ-verrouille.pdf": {
    "session": true,
@@ -437,7 +501,10 @@
    ],
    "pdfbox": true,
    "regular": true,
-   "pages": 2
+   "pages": 2,
+   "fields": [
+    0
+   ]
   },
   "p6/chiffre-aes256-xref-faux.pdf": {
    "session": false
@@ -458,7 +525,10 @@
    ],
    "pdfbox": true,
    "regular": true,
-   "pages": 2
+   "pages": 2,
+   "fields": [
+    0
+   ]
   },
   "p6/historique.pdf": {
    "session": true,
@@ -470,7 +540,10 @@
    ],
    "pdfbox": true,
    "regular": true,
-   "pages": 2
+   "pages": 2,
+   "fields": [
+    0
+   ]
   },
   "p6/signe-chiffre.pdf": {
    "session": false
@@ -485,7 +558,10 @@
    ],
    "pdfbox": true,
    "regular": true,
-   "pages": 2
+   "pages": 2,
+   "fields": [
+    0
+   ]
   },
   "p6/signe-flux-objets.pdf": {
    "session": true,
@@ -497,7 +573,10 @@
    ],
    "pdfbox": true,
    "regular": true,
-   "pages": 2
+   "pages": 2,
+   "fields": [
+    0
+   ]
   },
   "p6/signe-hybride.pdf": {
    "session": true,
@@ -509,7 +588,10 @@
    ],
    "pdfbox": true,
    "regular": true,
-   "pages": 2
+   "pages": 2,
+   "fields": [
+    0
+   ]
   },
   "p6/signe-xref-faux.pdf": {
    "session": true,
@@ -521,7 +603,10 @@
    ],
    "pdfbox": true,
    "regular": true,
-   "pages": 2
+   "pages": 2,
+   "fields": [
+    0
+   ]
   },
   "p6/ur3-seul.pdf": {
    "session": true,
@@ -533,7 +618,10 @@
    ],
    "pdfbox": true,
    "regular": true,
-   "pages": 2
+   "pages": 2,
+   "fields": [
+    0
+   ]
   },
   "pas-un-pdf.pdf": {
    "session": false
@@ -572,7 +660,10 @@
    ],
    "pdfbox": true,
    "regular": true,
-   "pages": 2
+   "pages": 2,
+   "fields": [
+    1
+   ]
   },
   "reel/iso-32000-chiffre-rc4.pdf": {
    "session": true,
@@ -644,7 +735,10 @@
    ],
    "pdfbox": true,
    "regular": true,
-   "pages": 5
+   "pages": 5,
+   "fields": [
+    4
+   ]
   },
   "reel/word-365-hybride.pdf": {
    "session": true,
@@ -749,7 +843,11 @@
    ],
    "pdfbox": true,
    "regular": true,
-   "pages": 2
+   "pages": 2,
+   "fields": [
+    0,
+    1
+   ]
   }
  }
 }

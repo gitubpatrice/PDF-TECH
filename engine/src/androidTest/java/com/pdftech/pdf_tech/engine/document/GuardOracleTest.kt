@@ -90,7 +90,7 @@ class GuardOracleTest {
     }
 
     private fun oracleCases(): List<OracleCase> {
-        val plan = instrumentation.context.assets.open("p6/plan.json").use { JSONObject(String(it.readBytes())) }
+        val plan = Corpus.oracle("p6/plan.json")
         return plan.getJSONArray("cases").objects().map(::OracleCase)
     }
 

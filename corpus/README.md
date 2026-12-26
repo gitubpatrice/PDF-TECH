@@ -236,8 +236,10 @@ La matrice et les familles (tube, annulations) jouent chacune les deux parts du 
 une session montre aussi, par la copie réécrite de B.5.3, un chiffré que PdfRenderer refuse et que PdfBox ouvre par
 le mot de passe utilisateur vide) et des fichiers des deux parts, le corpus réel vérifié par ses empreintes : taille, chiffrement nommé, bornes du compte
 d'objets de la passe d'avant PdfBox, régularité et places de l'arbre des pages, par la règle du moteur réécrite en
-Python. `SessionAnalysisCorpusTest` en calcule l'issue de chaque analyse sous les plafonds de l'appareil. À régénérer
-après `pivoter.json`, donc après tout changement du corpus.
+Python. `SessionAnalysisCorpusTest` en calcule l'issue de chaque analyse sous les plafonds de l'appareil. Il dit aussi les
+pages où un lecteur dessine des annotations (`markup`) et des champs de formulaire (`fields`), lues par la règle de PDFium
+(D-062, D.4, points 3 et 4) : `SessionCorpusTest` y attend un calque, et seulement là. À régénérer après `pivoter.json`,
+donc après tout changement du corpus.
 
 ## Oracle des mots d'une page (`texte.json`, D-062, D.1)
 

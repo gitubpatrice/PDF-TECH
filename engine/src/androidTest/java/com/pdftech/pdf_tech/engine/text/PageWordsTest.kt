@@ -126,13 +126,29 @@ class PageWordsTest {
     @Test
     fun aPathIsNotReadByPdfBox() {
         val pdf = page("1.25 2.5 l ".repeat(PATHS) + text("fin")).write(File(owned, "traces.pdf"))
-        val allocated = { Debug.getRuntimeStat("art.gc.bytes-allocated").toLong() }
 
         TestOpenings.opened(pdf, owned).use { opened ->
             val page = PageTree.of(opened.document.documentCatalog.cosObject) {}.slots.single()
-            val before = allocated()
-            assertThat(PageWords(opened, maxCharacters = 100).of(page) {}.texts()).containsExactly("fin")
-            assertThat((allocated() - before) / PATHS).isLessThan(BYTES_OF_A_PATH)
+            val allocated = allocatedByThisThread {
+                assertThat(PageWords(opened, maxCharacters = 100).of(page) {}.texts()).containsExactly("fin")
+            }
+            // Un compte nul dirait un compteur éteint, pas une lecture sobre.
+            assertThat(allocated).isGreaterThan(0)
+            assertThat(allocated / PATHS).isLessThan(BYTES_OF_A_PATH)
+        }
+    }
+
+    /** Les octets que ce seul fil alloue pendant [work]. */
+    // DEPRECATION : la seule mesure par fil d'Android ; celles qui la remplacent comptent tout le processus.
+    @Suppress("DEPRECATION")
+    private fun allocatedByThisThread(work: () -> Unit): Int {
+        Debug.startAllocCounting()
+        try {
+            Debug.resetThreadAllocSize()
+            work()
+            return Debug.getThreadAllocSize()
+        } finally {
+            Debug.stopAllocCounting()
         }
     }
 
@@ -257,6 +273,29 @@ class PageWordsTest {
 
         assertThat(reading.texts()).containsExactly("avant", "suite").inOrder()
         assertThat(reading.isComplete).isFalse()
+    }
+
+    /**
+     * Un contenu que PdfBox décoderait en allouant d'après un nombre du fichier ne se lit pas, seul, parmi d'autres ou dans un
+     * formulaire, et la page se dit incomplète. Sous ce filtre, PdfBox n'emploie pas ces lignes : sans le jugement, tout se lirait.
+     */
+    @Test
+    fun aContentThatDecodesWithoutBoundIsNotRead() {
+        val hostile = "/Filter /ASCIIHexDecode /DecodeParms << /Predictor 12 /Columns 268435456 >>"
+        val lost = text("perdu").toByteArray().joinToString("", postfix = ">") { "%02X".format(it) }
+
+        val alone = reading(page("").put(CONTENT, stream(lost, more = hostile)))
+        assertThat(alone.texts()).isEmpty()
+        assertThat(alone.isComplete).isFalse()
+
+        val pair = page("").put(CONTENT, "[$FORM 0 R $BEAD 0 R]")
+        val among = reading(pair.put(FORM, stream(text("avant"))).put(BEAD, stream(lost, more = hostile)))
+        assertThat(among.texts()).isEmpty()
+        assertThat(among.isComplete).isFalse()
+
+        val form = reading(page(text("avant") + " /F0 Do " + text("suite", y = 100)).put(FORM, form(lost, more = hostile)))
+        assertThat(form.texts()).containsExactly("avant", "suite").inOrder()
+        assertThat(form.isComplete).isFalse()
     }
 
     /** Des fautes que bien des générateurs commettent, et qui ne perdent aucun texte. */
@@ -454,7 +493,7 @@ class PageWordsTest {
 
         /** Assez de tracés pour que le reste de la lecture ne compte plus, et ce que chacun peut allouer. */
         const val PATHS = 50_000
-        const val BYTES_OF_A_PATH = 200L
+        const val BYTES_OF_A_PATH = 200
 
         /** Le plafond de la mémoire de travail, et ce qu'un formulaire y décode à chaque dessin. */
         const val WORKING_BYTES = 1024L * 1024

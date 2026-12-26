@@ -56,9 +56,12 @@ internal object Corpus {
             .mapValues { it.value.encryption!! }
     }
 
+    /** L'oracle [name], écrit sur PC à côté du corpus, asset de l'APK de test. */
+    fun oracle(name: String): JSONObject =
+        instrumentation.context.assets.open(name).use { JSONObject(String(it.readBytes())) }
+
     private fun factsOf(asset: String): Map<String, FileFacts> {
-        val files = JSONObject(instrumentation.context.assets.open(asset).use { String(it.readBytes()) })
-            .getJSONObject("files")
+        val files = oracle(asset).getJSONObject("files")
         return files.keys().asSequence().associateWith { FileFacts(files.getJSONObject(it)) }
     }
 

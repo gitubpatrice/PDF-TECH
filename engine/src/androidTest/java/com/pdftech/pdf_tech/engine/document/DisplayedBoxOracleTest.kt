@@ -1,4 +1,4 @@
-package com.pdftech.pdf_tech.engine.pages
+package com.pdftech.pdf_tech.engine.document
 
 import android.graphics.Color
 import android.os.ParcelFileDescriptor
@@ -6,9 +6,6 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.google.common.truth.Truth.assertWithMessage
 import com.pdftech.pdf_tech.engine.contract.PageFrame
 import com.pdftech.pdf_tech.engine.contract.PageSize
-import com.pdftech.pdf_tech.engine.document.HandWrittenPdf
-import com.pdftech.pdf_tech.engine.document.PageTree
-import com.pdftech.pdf_tech.engine.document.PdfBoxSetup
 import com.pdftech.pdf_tech.engine.raster.PdfRendererOpener
 import com.pdftech.pdf_tech.engine.raster.RasterOpening
 import com.tom_roush.pdfbox.pdmodel.PDDocument

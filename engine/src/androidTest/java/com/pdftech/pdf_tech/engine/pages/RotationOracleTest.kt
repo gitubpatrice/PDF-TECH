@@ -7,6 +7,7 @@ import android.os.ParcelFileDescriptor
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.common.truth.Truth.assertWithMessage
 import com.pdftech.pdf_tech.engine.contract.Rotation
+import com.pdftech.pdf_tech.engine.document.DisplayedRotation
 import com.pdftech.pdf_tech.engine.document.HandWrittenPdf
 import com.pdftech.pdf_tech.engine.document.HandWrittenPdf.Table
 import com.pdftech.pdf_tech.engine.document.PageTree

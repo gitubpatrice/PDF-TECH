@@ -27,6 +27,7 @@ import com.pdftech.pdf_tech.engine.contract.PageSize
 import com.pdftech.pdf_tech.engine.contract.Refusal
 import com.pdftech.pdf_tech.engine.document.DocumentOpener
 import com.pdftech.pdf_tech.engine.document.ToolLimits
+import com.pdftech.pdf_tech.engine.document.closeQuietly
 import com.pdftech.pdf_tech.engine.document.meansOutOfMemory
 import com.pdftech.pdf_tech.engine.job.JobCancelledException
 import com.pdftech.pdf_tech.engine.raster.RasterDocument

@@ -51,7 +51,17 @@ class UnpaintedContentTest {
     fun anInlineImageLeavesWhatFollowsItWhole() {
         repeat(24) { width ->
             val padding = "9".repeat(width + 1)
-            listOf("($padding 1 2 m 3 4 l ) Tj ", "Q $padding 0 0 1 k (a) Tj ").forEach { follows ->
+            val blanks = " ".repeat(width)
+            listOf(
+                "($padding 1 2 m 3 4 l ) Tj ",
+                "Q $padding 0 0 1 k (a) Tj ",
+                "${blanks}Q 7 0 0 1 k (a) Tj ",
+                "${blanks}EMC 7 0 0 1 k (a) Tj ",
+                "${blanks}S 1 2 Td (a) Tj ",
+                "${blanks}7 0 0 1 k (1 2 m ) Tj ",
+                "$blanks(1 2 m ) Tj ",
+                "$blanks/m 12 Tf ",
+            ).forEach { follows ->
                 val content = "BI /W 4 /H 1 /BPC 8 /CS /G ID 1 l EI ${follows}1 2 m (b) Tj "
 
                 assertWithMessage(content).that(withoutPaths(unpainted(content))).isEqualTo(withoutPaths(plain(content)))
@@ -106,7 +116,7 @@ class UnpaintedContentTest {
                 token.imageData?.let { operands.addAll(it.toList()) }
                 operators += (operands + token.name).joinToString(" ")
                 operands.clear()
-                executed.add(token.name)
+                executed.add()
             } else {
                 operands += token
             }
@@ -124,6 +134,6 @@ class UnpaintedContentTest {
     }
 
     private companion object {
-        val PATHS = setOf("m", "l", "re", "f", "W*", "n", "RG", "g", "k")
+        val PATHS = setOf("m", "l", "re", "f", "S", "W*", "n", "RG", "g", "k")
     }
 }

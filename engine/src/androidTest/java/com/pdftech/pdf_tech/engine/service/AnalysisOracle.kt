@@ -1,8 +1,8 @@
 package com.pdftech.pdf_tech.engine.service
 
-import androidx.test.platform.app.InstrumentationRegistry
 import com.pdftech.pdf_tech.engine.contract.RenderOnlyReason
 import com.pdftech.pdf_tech.engine.contract.SessionState
+import com.pdftech.pdf_tech.engine.document.Corpus
 import com.pdftech.pdf_tech.engine.document.ToolLimits
 import org.json.JSONObject
 
@@ -14,8 +14,7 @@ import org.json.JSONObject
 internal object AnalysisOracle {
     /** Les faits de chaque fichier, par son nom dans le corpus (`reel/…` pour le corpus réel). */
     val files: Map<String, AnalysisFacts> by lazy {
-        val assets = InstrumentationRegistry.getInstrumentation().context.assets
-        val files = JSONObject(assets.open("analyse.json").use { String(it.readBytes()) }).getJSONObject("files")
+        val files = Corpus.oracle("analyse.json").getJSONObject("files")
         files.keys().asSequence().associateWith { AnalysisFacts(files.getJSONObject(it)) }
     }
 }
@@ -31,7 +30,16 @@ internal class AnalysisFacts(json: JSONObject) {
     private val objects = json.optJSONArray("objects")?.let { it.getLong(0)..it.getLong(1) }
     private val pdfBoxOpens = json.optBoolean("pdfbox")
     private val regular = json.optBoolean("regular")
-    private val pages = json.optLong("pages")
+
+    /** Les places de l'arbre des pages, si PdfBox ouvre le fichier. */
+    val pages = json.optLong("pages")
+
+    /** Les pages, de 0, dont une annotation montrée a une apparence : hors des champs de formulaire, et eux seuls. */
+    private val markup = json.pagesOf("markup")
+    private val fields = json.pagesOf("fields")
+
+    /** Celles qui ont un calque sur un appareil dont PdfRenderer dessine lui-même les champs, ou non ([drawsFields]). */
+    fun annotatedPages(drawsFields: Boolean): Set<Int> = if (drawsFields) markup else markup + fields
 
     /**
      * L'issue de l'analyse sous [limits], dans l'ordre du code ; nulle si aucune session ne s'ouvre. La passe d'avant
@@ -54,6 +62,9 @@ internal class AnalysisFacts(json: JSONObject) {
         val encryptedTooLarge = encrypted && bytes > limits.encryptedInputBytes.ceiling
         return bytes <= limits.inputBytes.ceiling && !encryptedTooLarge && bounds.first <= ceiling
     }
+
+    private fun JSONObject.pagesOf(kind: String): Set<Int> =
+        optJSONArray(kind)?.let { pages -> (0 until pages.length()).map(pages::getInt).toSet() }.orEmpty()
 
     private companion object {
         val TOO_LARGE = SessionState.RenderOnly(RenderOnlyReason.TOO_LARGE)

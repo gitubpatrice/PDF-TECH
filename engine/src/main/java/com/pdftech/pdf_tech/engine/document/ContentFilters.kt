@@ -1,4 +1,4 @@
-package com.pdftech.pdf_tech.engine.overlay
+package com.pdftech.pdf_tech.engine.document
 
 import com.tom_roush.pdfbox.cos.COSArray
 import com.tom_roush.pdfbox.cos.COSBase
@@ -7,9 +7,10 @@ import com.tom_roush.pdfbox.cos.COSName
 import com.tom_roush.pdfbox.cos.COSStream
 
 /**
- * Les filtres d'un contenu, jugés avant que PdfBox les applique (D-062, D.4, point 6). Certains allouent d'après un nombre du
- * fichier, sans le borner : le prédicteur, deux lignes de sa largeur (D-060, F1) ; ceux des images, l'image entière. Une
- * annotation de quelques octets épuiserait ainsi le tas, ou, d'une largeur négative, ferait échouer le calque de la page.
+ * Les filtres d'un contenu, jugés avant que PdfBox les applique (D-062, D.4, point 6) : celui d'une page ou d'un formulaire,
+ * dont on lit le texte, celui d'une annotation. Certains allouent d'après un nombre du fichier, sans le borner : le
+ * prédicteur, deux lignes de sa largeur (D-060, F1) ; ceux des images, l'image entière. Un contenu de quelques octets
+ * épuiserait ainsi le tas, ou, d'une largeur négative, ferait échouer la lecture.
  */
 internal object ContentFilters {
     /** Les filtres qui rendent du texte, sous leurs deux noms ; un contenu n'en a pas d'autre. */

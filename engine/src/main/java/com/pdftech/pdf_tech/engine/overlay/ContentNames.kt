@@ -1,5 +1,6 @@
 package com.pdftech.pdf_tech.engine.overlay
 
+import com.pdftech.pdf_tech.engine.document.ContentFilters
 import com.pdftech.pdf_tech.engine.document.meansOutOfMemory
 import com.pdftech.pdf_tech.engine.job.JobCancelledException
 import com.tom_roush.pdfbox.cos.COSStream

@@ -121,6 +121,12 @@ internal object StuckOpener : RasterOpener by ProbeRaster {
         }
 }
 
+/** L'ouvreur de [ExhaustedOpeningProbeService] : celui de la sonde, qui laisse `:probe` épuisé une fois le document ouvert. */
+internal object ExhaustedOpener : RasterOpener by ProbeRaster {
+    override fun open(file: ParcelFileDescriptor, password: Password?): RasterOpening =
+        ProbeRaster.open(file, password).also { EngineRuntime.exhaust() }
+}
+
 /** Arrête `:probe` d'un signal qu'il ne peut ni attraper ni ignorer, comme le plantage du natif de PdfRenderer. */
 private fun die(): Nothing {
     Process.killProcess(Process.myPid())

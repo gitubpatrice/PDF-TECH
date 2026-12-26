@@ -13,8 +13,11 @@ import com.pdftech.pdf_tech.engine.client.InputOpener
 import com.pdftech.pdf_tech.engine.client.InputSource
 import com.pdftech.pdf_tech.engine.client.JobResult
 import com.pdftech.pdf_tech.engine.client.RenderResult
+import com.pdftech.pdf_tech.engine.client.SessionDemand
 import com.pdftech.pdf_tech.engine.client.SessionListener
 import com.pdftech.pdf_tech.engine.client.SessionRequest
+import com.pdftech.pdf_tech.engine.client.SessionTaskEnd
+import com.pdftech.pdf_tech.engine.client.SessionTaskRequest
 import com.pdftech.pdf_tech.engine.client.renderOnlyReasonOf
 import com.pdftech.pdf_tech.engine.client.wire
 import com.pdftech.pdf_tech.engine.contract.InputRef
@@ -299,6 +302,22 @@ internal class SessionAnalysisTest : SessionHarness() {
     }
 
     /**
+     * L'original changé pendant l'ouverture d'une session qui ne s'analyse pas (C.1, point 4), non demandée ou la place
+     * prise : elle est perdue de même, car la copie réécrite qu'elle montre a pu se lire pendant le changement.
+     */
+    @Test
+    fun anOriginalChangedUnderASessionWithoutAnalysisLosesItToo() = whileHeld(Holding(leaves = false)) {
+        for (analysis in listOf(false, true)) {
+            val original = changeable()
+            val rules = rulesInThisProcess(raster = TestOpener(beforeOriginal = { redate(original) }))
+
+            val calls = callsOfALostSession(original, rules, analysis)
+
+            assertWithMessage("analyse demandée : $analysis").that(calls).containsExactly(OPENED, ORIGINAL_CHANGED, RELEASED).inOrder()
+        }
+    }
+
+    /**
      * L'original changé pendant une analyse qui dort sans lire son point d'annulation (C.1, point 4) : `:pdf` ne peut pas
      * libérer la session qu'il perd, et l'appli ne l'a pas fermée. La perte la ferme chez l'appli aussi : le chien de
      * garde arrête `:probe`, et la perte reste la raison de la fin.
@@ -485,6 +504,57 @@ internal class SessionAnalysisTest : SessionHarness() {
     }
 
     /**
+     * L'analyse qui épuise le tas le dit au processus AVANT de rendre sa place : la session qui l'attend la prendrait sinon
+     * dans un processus encore réputé sain, et y commencerait la sienne. Ici, rien n'est vraiment épuisé.
+     */
+    @Test
+    fun anExhaustedAnalysisSaysSoBeforeGivingItsPlace() {
+        val heldWhenSaid = mutableListOf<Boolean>()
+        val exhausting = PdfBoxOpener { channel, _, _, _ ->
+            channel.close()
+            throw OutOfMemoryError("tas épuisé")
+        }
+        val recorder = Recorder()
+        val analysis = SessionAnalysis(
+            rawRequest(analysis = true),
+            rulesInThisProcess(pdfBox = exhausting),
+            recorder,
+            open = { true },
+            originalChanged = {},
+            exhausted = { heldWhenSaid.add(!isPlaceFree()) },
+        )
+
+        ParcelFileDescriptor.open(document, ParcelFileDescriptor.MODE_READ_ONLY).use { file ->
+            analysis.run(SessionInput.Readable(file, FileStamp.of(file)), workspacesHere().resolve(newWorkspace()), rasterPages = 1)
+        }
+
+        assertThat(heldWhenSaid).containsExactly(true)
+        assertThat(isPlaceFree()).isTrue()
+        assertThat(recorder.calls).containsExactly(EXHAUSTED)
+    }
+
+    /**
+     * Un autre travail épuise le processus pendant qu'une session s'ouvre : son analyse ne commence pas, et la session n'en dit
+     * rien, le client arrêtant déjà `:pdf`. La tâche passe après l'analyse, sur le même fil : sa fin dit l'analyse passée.
+     */
+    @Test
+    fun anAnalysisDoesNotStartInAnExhaustedEngine() = onAPatientProbe(ExhaustedOpeningProbeService::class.java) { engine, _ ->
+        InputSource(listOf(InputRef(0)), readsDocument).use { source ->
+            val recorder = Recorder()
+            engine.openSession(rawRequest(analysis = true), source, recorder)
+            val remote = awaited(recorder.opened)
+            val behind = HeldTask()
+            remote.start(SessionTaskRequest(1, SessionDemand.Text(0)), behind)
+            assertThat(awaited(behind.end)).isEqualTo(SessionTaskEnd.Unavailable)
+
+            remote.close()
+            awaited(recorder.released)
+
+            assertThat(recorder.calls).containsExactly(OPENED, RELEASED).inOrder()
+        }
+    }
+
+    /**
      * Les noms qu'une tâche laisse à PdfBox s'oublient à sa fin, même sous une session analysée, qui lit encore son
      * document (C.3.2) : la table ne grossit pas avec les tâches.
      */
@@ -579,10 +649,10 @@ internal class SessionAnalysisTest : SessionHarness() {
         return served
     }
 
-    /** Les appels d'une session de [file] analysée dans ce processus selon [rules], qui se libère sans être fermée. */
-    private fun callsOfALostSession(file: File, rules: SessionRules): List<String> {
+    /** Les appels d'une session de [file] servie dans ce processus selon [rules], qui se libère sans être fermée. */
+    private fun callsOfALostSession(file: File, rules: SessionRules, analysis: Boolean = true): List<String> {
         val recorder = Recorder()
-        servedInThisProcess(recorder, rawRequest(analysis = true), opener(file), rules)
+        servedInThisProcess(recorder, rawRequest(analysis = analysis), opener(file), rules)
         awaited(recorder.released)
         return recorder.calls
     }
@@ -611,6 +681,12 @@ internal class SessionAnalysisTest : SessionHarness() {
         } finally {
             EngineRuntime.analysedPlace.give(holder)
         }
+    }
+
+    /** Personne ne tient la place analysée de ce processus. */
+    private fun isPlaceFree(): Boolean {
+        val taker = Holding(leaves = false)
+        return EngineRuntime.analysedPlace.take(taker, 0) { false }.also { EngineRuntime.analysedPlace.give(taker) }
     }
 
     /** Un tenant de test de la place analysée, qui s'en va si [leaves], et compte les fois qu'elle le lui demande. */

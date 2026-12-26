@@ -1,17 +1,22 @@
 package com.pdftech.pdf_tech.engine.text
 
+import com.pdftech.pdf_tech.engine.document.ContentFilters
 import com.pdftech.pdf_tech.engine.document.OpenedDocument
 import com.tom_roush.pdfbox.contentstream.operator.MissingOperandException
 import com.tom_roush.pdfbox.contentstream.operator.Operator
 import com.tom_roush.pdfbox.contentstream.operator.state.EmptyGraphicsStackException
+import com.tom_roush.pdfbox.cos.COSArray
 import com.tom_roush.pdfbox.cos.COSBase
 import com.tom_roush.pdfbox.cos.COSDictionary
+import com.tom_roush.pdfbox.cos.COSName
+import com.tom_roush.pdfbox.cos.COSStream
 import com.tom_roush.pdfbox.pdmodel.PDPage
 import com.tom_roush.pdfbox.pdmodel.PDResources
 import com.tom_roush.pdfbox.pdmodel.graphics.form.PDFormXObject
 import com.tom_roush.pdfbox.pdmodel.graphics.form.PDTransparencyGroup
 import com.tom_roush.pdfbox.text.PDFTextStripper
 import com.tom_roush.pdfbox.text.TextPosition
+import java.io.ByteArrayInputStream
 import java.io.IOException
 import java.io.InputStream
 
@@ -27,6 +32,7 @@ import java.io.InputStream
  * - chaque opérateur rend à sa fin la mémoire de travail qu'il a prise, et un manque de place arrête la page, même avalé
  *   sous un `Do` ([OpenedDocument.reading]) : mille formulaires-bombes se décoderaient sinon chacun jusqu'au plafond ;
  * - les tracés et les couleurs ne lui parviennent pas ([UnpaintedContent]) ;
+ * - un contenu dont le décodage allouerait d'après un nombre du fichier ne se lit pas ([ContentFilters]) ;
  * - les articles ne séparent pas les glyphes : PdfBox chercherait chacun d'eux dans tous les rectangles de la page, tous
  *   deux au choix du fichier. PDFium ne les lit pas non plus.
  */
@@ -41,7 +47,12 @@ internal class GlyphCollector(
     /** Ce que PdfBox lit d'un contenu : sans ses tracés, et compté. */
     private val reading: (InputStream) -> InputStream = { budget.counting(UnpaintedContent(it, operators, checkpoint)) }
 
-    /** PdfBox a sauté une part du contenu, un formulaire abîmé par exemple, et continué. */
+    /** Un flux se décode sans danger ; sinon, il ne se lit pas, et la page est incomplète. */
+    private val isReadable: (COSStream) -> Boolean = { stream ->
+        ContentFilters.areBounded(stream).also { if (!it) hasSkipped = true }
+    }
+
+    /** Une part du contenu ne s'est pas lue, un formulaire abîmé par exemple, et la lecture a continué. */
     var hasSkipped = false
         private set
 
@@ -65,7 +76,7 @@ internal class GlyphCollector(
 
     override fun processOperator(operator: Operator, operands: List<COSBase>) {
         checkpoint()
-        operators.add(operator.name)
+        operators.add()
         budget.operator(operator.name) { opened.reading { super.processOperator(operator, operands) } }
     }
 
@@ -111,11 +122,18 @@ internal class GlyphCollector(
 
         override fun getResources(): PDResources? = cached
 
-        override fun getContents(): InputStream? = super.getContents()?.let(reading)
+        /** PdfBox décode tous les flux du contenu avant d'en rendre un : un seul non borné, et la page ne se lit pas. */
+        override fun getContents(): InputStream? = if (streams().all(isReadable)) super.getContents()?.let(reading) else null
+
+        private fun streams(): List<COSStream> = when (val contents = cosObject.getDictionaryObject(COSName.CONTENTS)) {
+            is COSArray -> List(contents.size(), contents::getObject)
+            else -> listOf(contents)
+        }.filterIsInstance<COSStream>()
     }
 
     /** Le formulaire [form], son contenu compté comme celui de la page. */
     private inner class Form(form: PDFormXObject) : PDFormXObject(form.cosObject, cache) {
-        override fun getContents(): InputStream = reading(super.getContents())
+        override fun getContents(): InputStream =
+            if (isReadable(cosObject)) reading(super.getContents()) else ByteArrayInputStream(ByteArray(0))
     }
 }

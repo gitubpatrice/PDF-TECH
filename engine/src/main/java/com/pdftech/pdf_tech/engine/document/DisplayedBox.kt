@@ -1,6 +1,7 @@
-package com.pdftech.pdf_tech.engine.pages
+package com.pdftech.pdf_tech.engine.document
 
 import com.tom_roush.pdfbox.cos.COSArray
+import com.tom_roush.pdfbox.cos.COSBase
 import com.tom_roush.pdfbox.cos.COSDictionary
 import com.tom_roush.pdfbox.cos.COSDocument
 import com.tom_roush.pdfbox.cos.COSName
@@ -32,11 +33,13 @@ internal class DisplayedBox(document: COSDocument) {
 
     /** La boîte [key] de [page], ses coins remis dans l'ordre ; nulle si elle n'en est pas une, ou sans aire. */
     private fun box(page: COSDictionary, key: COSName): PDRectangle? =
-        (attributes.find(page, key) as? COSArray)?.takeIf { it.size() == NUMBERS }?.let(::PDRectangle)?.takeIf(::hasArea)
+        rectangleOf(attributes.find(page, key))?.takeIf(::hasArea)
 
     private fun hasArea(box: PDRectangle) = box.width > 0 && box.height > 0
-
-    private companion object {
-        const val NUMBERS = 4
-    }
 }
+
+private const val RECTANGLE_NUMBERS = 4
+
+/** Le rectangle qu'écrit [value], ses coins remis dans l'ordre ; nul si ce n'est pas un tableau de quatre éléments. */
+internal fun rectangleOf(value: COSBase?): PDRectangle? =
+    (value as? COSArray)?.takeIf { it.size() == RECTANGLE_NUMBERS }?.let(::PDRectangle)

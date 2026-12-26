@@ -7,10 +7,12 @@ import com.pdftech.pdf_tech.engine.client.RenderMark
 import com.pdftech.pdf_tech.engine.client.RenderResult
 import com.pdftech.pdf_tech.engine.contract.Annotations
 import com.pdftech.pdf_tech.engine.contract.PageFrame
+import com.pdftech.pdf_tech.engine.document.closeQuietly
 import com.pdftech.pdf_tech.engine.document.meansOutOfMemory
 import com.pdftech.pdf_tech.engine.raster.RasterImage
 import com.pdftech.pdf_tech.engine.raster.RasterOpener
 import com.pdftech.pdf_tech.engine.raster.RasterOpening
+import com.pdftech.pdf_tech.engine.raster.openCopyOf
 
 /**
  * Ce qu'une session sait des calques de ses pages (D-062, D.4.3) : ceux qui sont prêts, chacun un document d'une page dans un
@@ -84,22 +86,11 @@ internal class PageOverlays(private val raster: RasterOpener) : AutoCloseable {
     // TooGenericExceptionCaught : ce que lève PdfRenderer sur un calque fait d'un fichier hostile, une issue (R-22).
     @Suppress("TooGenericExceptionCaught")
     private fun isDrawn(overlay: Ready, rendered: RasterImage, frame: PageFrame): Boolean = try {
-        opened(overlay)?.document?.use { it.drawOver(rendered, frame) } ?: false
+        val opening = raster.openCopyOf(overlay.file, password = null)
+        opening is RasterOpening.Opened && opening.document.use { it.drawOver(rendered, frame) }
     } catch (refused: Exception) {
         if (refused.meansOutOfMemory()) throw refused
         false
-    }
-
-    /** [overlay] ouvert sur un `dup`, que son document ferme ; nul, et ce `dup` fermé, s'il ne s'ouvre pas. */
-    private fun opened(overlay: Ready): RasterOpening.Opened? {
-        val given = overlay.file.dup()
-        var opening: RasterOpening? = null
-        try {
-            opening = raster.open(given, password = null)
-        } finally {
-            if (opening !is RasterOpening.Opened) given.closeQuietly()
-        }
-        return opening as? RasterOpening.Opened
     }
 
     private fun forget(page: Int) {

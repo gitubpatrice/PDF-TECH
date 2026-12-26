@@ -12,6 +12,7 @@ import com.pdftech.pdf_tech.engine.client.JobStage
 import com.pdftech.pdf_tech.engine.contract.Failure
 import com.pdftech.pdf_tech.engine.contract.InputRef
 import com.pdftech.pdf_tech.engine.contract.ToolRequest
+import com.pdftech.pdf_tech.engine.document.closeQuietly
 import com.pdftech.pdf_tech.engine.job.JobScope
 import com.pdftech.pdf_tech.engine.write.Workspace
 import com.pdftech.pdf_tech.engine.write.Workspaces

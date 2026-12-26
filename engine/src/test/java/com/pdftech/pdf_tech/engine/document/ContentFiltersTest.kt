@@ -1,4 +1,4 @@
-package com.pdftech.pdf_tech.engine.overlay
+package com.pdftech.pdf_tech.engine.document
 
 import com.google.common.truth.Truth.assertWithMessage
 import com.tom_roush.pdfbox.cos.COSArray

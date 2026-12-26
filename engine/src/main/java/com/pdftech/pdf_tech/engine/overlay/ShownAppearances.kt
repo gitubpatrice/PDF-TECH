@@ -1,10 +1,10 @@
 package com.pdftech.pdf_tech.engine.overlay
 
+import com.pdftech.pdf_tech.engine.document.rectangleOf
 import com.tom_roush.pdfbox.cos.COSArray
 import com.tom_roush.pdfbox.cos.COSDictionary
 import com.tom_roush.pdfbox.cos.COSName
 import com.tom_roush.pdfbox.cos.COSStream
-import com.tom_roush.pdfbox.pdmodel.common.PDRectangle
 import com.tom_roush.pdfbox.util.Matrix
 
 /** L'apparence [form] d'une annotation montrée, peinte sous [placement], et le contenu facultatif de l'annotation. */
@@ -25,7 +25,6 @@ internal class ShownAppearance(val form: COSStream, val placement: Matrix, val o
 internal object ShownAppearances {
     private const val HIDDEN = 1 shl 1
     private const val NO_VIEW = 1 shl 5
-    private const val RECTANGLE_NUMBERS = 4
 
     private val WIDGET = COSName.WIDGET.name
     private const val POPUP = "Popup"
@@ -57,8 +56,8 @@ internal object ShownAppearances {
 
     private fun appearanceOf(annotation: COSDictionary): ShownAppearance? {
         val form = normalAppearance(annotation) ?: return null
-        val rect = rectangle(annotation, COSName.RECT)
-        val box = rectangle(form, COSName.BBOX)
+        val rect = rectangleOf(annotation.getDictionaryObject(COSName.RECT))
+        val box = rectangleOf(form.getDictionaryObject(COSName.BBOX))
         val placement = if (rect == null || box == null) {
             null
         } else {
@@ -84,7 +83,4 @@ internal object ShownAppearances {
                 ?.takeIf { states.containsKey(it) }
             ?: OFF
     }
-
-    private fun rectangle(owner: COSDictionary, key: COSName): PDRectangle? =
-        (owner.getDictionaryObject(key) as? COSArray)?.takeIf { it.size() == RECTANGLE_NUMBERS }?.let(::PDRectangle)
 }

@@ -17,7 +17,6 @@ import org.junit.After
 import org.junit.Before
 import org.junit.Test
 import java.io.File
-import java.text.Normalizer
 import kotlin.math.hypot
 
 /**
@@ -43,8 +42,7 @@ class PageWordsCorpusTest {
 
     @Test
     fun everyPageCarriesTheWordsPdfiumSees() {
-        val oracle = JSONObject(instrumentation.context.assets.open("texte.json").use { String(it.readBytes()) })
-            .getJSONObject("files")
+        val oracle = Corpus.oracle("texte.json").getJSONObject("files")
         val names = oracle.keys().asSequence().toList()
         // Un oracle vide, ou presque, passerait sans rien prouver.
         assertThat(names.size).isAtLeast(FILES_AT_LEAST)
@@ -85,7 +83,7 @@ class PageWordsCorpusTest {
     }
 
     private fun differences(words: List<PageWord>, page: JSONObject, inOrder: Boolean): List<String> {
-        val read = words.flatMap { word -> visible(word.text).map { it to word } }
+        val read = words.flatMap { word -> visibleCharacters(word.text).map { it to word } }
         val seen = seenBy(page).let { if (inOrder) it else placedLike(read, it) }
         val text = read.map { it.first }.joinToString("")
         val expected = seen.map { it.first }.joinToString("")
@@ -114,12 +112,9 @@ class PageWordsCorpusTest {
         val centres = page.getJSONArray("at")
         return page.getString("text").flatMapIndexed { index, character ->
             val centre = Point(centres.getInt(2 * index) / TENTHS, centres.getInt(2 * index + 1) / TENTHS)
-            visible(character.toString()).map { it to centre }
+            visibleCharacters(character.toString()).map { it to centre }
         }
     }
-
-    /** [text], ses ligatures dépliées et ses blancs retirés : la forme où deux lecteurs s'accordent. */
-    private fun visible(text: String) = Normalizer.normalize(text, Normalizer.Form.NFKC).filterNot(Char::isWhitespace).toList()
 
     private fun String.around(at: Int) = substring((at - CONTEXT).coerceAtLeast(0), (at + CONTEXT).coerceAtMost(length))
 

@@ -95,7 +95,7 @@ internal class ToolLimits(
     /**
      * Ce qu'écrirait au plus la copie réécrite d'une session (D-062, B.5.3, point 7) : trois fois le plafond d'entrée
      * de tout fichier, la borne pouvant valoir trois fois l'écrit (`SavePlan`). Dérivé de [inputBytes], [forHeap] et
-     * [withoutStreams] le portent. Provisoire : C le mesure.
+     * [withoutStreams] le portent. Rien de cette copie ne tient dans le tas : la place libre la borne ensuite.
      */
     val rewrittenBytes = Limit(LimitKind.REWRITTEN_BYTES, inputBytes timesSaturated REWRITTEN_PER_INPUT_BYTE)
 

@@ -1,9 +1,9 @@
 package com.pdftech.pdf_tech.engine.overlay
 
+import com.pdftech.pdf_tech.engine.document.DisplayedBox
+import com.pdftech.pdf_tech.engine.document.DisplayedRotation
+import com.pdftech.pdf_tech.engine.document.PageAttributes
 import com.pdftech.pdf_tech.engine.document.identitySet
-import com.pdftech.pdf_tech.engine.pages.DisplayedBox
-import com.pdftech.pdf_tech.engine.pages.DisplayedRotation
-import com.pdftech.pdf_tech.engine.pages.PageAttributes
 import com.tom_roush.pdfbox.cos.COSDictionary
 import com.tom_roush.pdfbox.cos.COSName
 import com.tom_roush.pdfbox.cos.COSStream

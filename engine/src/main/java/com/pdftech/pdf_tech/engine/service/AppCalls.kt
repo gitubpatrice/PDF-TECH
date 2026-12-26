@@ -7,7 +7,6 @@ import com.pdftech.pdf_tech.engine.client.InputOpening
 import com.pdftech.pdf_tech.engine.contract.InputProblem
 import com.pdftech.pdf_tech.engine.contract.InputRef
 import com.pdftech.pdf_tech.engine.job.InputUnavailableException
-import java.io.IOException
 
 // Ce que le service demande à l'appli, et lui envoie, pour une tâche ([RunningJob]) comme pour une session
 // ([ServedSession]).
@@ -40,13 +39,4 @@ internal inline fun sent(call: () -> Unit): Boolean = try {
     true
 } catch (expected: RemoteException) {
     false
-}
-
-/** Ferme ce descripteur, sans lever : une fin de tâche ou de session ne lève pas. */
-internal fun ParcelFileDescriptor.closeQuietly() {
-    try {
-        close()
-    } catch (expected: IOException) {
-        // Déjà fermé, ou fermeture refusée : il n'y a rien d'autre à en faire.
-    }
 }

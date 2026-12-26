@@ -1,6 +1,5 @@
-package com.pdftech.pdf_tech.engine.pages
+package com.pdftech.pdf_tech.engine.document
 
-import com.pdftech.pdf_tech.engine.document.identitySet
 import com.tom_roush.pdfbox.cos.COSBase
 import com.tom_roush.pdfbox.cos.COSDictionary
 import com.tom_roush.pdfbox.cos.COSDocument

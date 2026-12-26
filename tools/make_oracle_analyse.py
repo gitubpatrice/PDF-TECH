@@ -22,7 +22,11 @@ pour ceux qu'une session montre :
 - pour ceux que PdfBox ouvre, l'arbre des pages, régulier ou non, et ses places, par la règle de D-062 (B.4, point 8)
   réécrite ici sur les objets bruts de qpdf, sans `pdf.pages`, qui répare l'arbre : la racine et chaque nœud portent un
   tableau `/Kids` et un `/Count` entier égal à leurs places ; chaque enfant est un dictionnaire ; une page n'a pas de
-  `/Kids` ; rien n'est atteint deux fois.
+  `/Kids` ; rien n'est atteint deux fois ;
+- pour un arbre régulier, les pages, de 0, dont une annotation montrée a une apparence : `markup`, hors des champs de
+  formulaire, et `fields`, eux seuls (`SessionCorpusTest`, partie E). La règle est celle de PDFium (D-062, D.4, points 3 et
+  4), réécrite ici : ni cachée, ni hors de l'écran, ni une fenêtre de note ; `/AP /N` est un flux, ou porte l'état que nomme
+  `/AS`, sinon `/V`, sinon `Off`.
 """
 from __future__ import annotations
 
@@ -44,6 +48,9 @@ NOT_OPENED = {"unreadable", "password_required", "certificate_encryption", "unkn
 
 # Le `kPageMaxNum` de PDFium : un arbre qui l'atteint n'est pas régulier (PageTree.kt).
 PDFIUM_PAGE_LIMIT = 0xFFFFF
+
+# Les drapeaux d'une annotation que l'écran ne montre pas (ISO 32000-1, table 165).
+HIDDEN, NO_VIEW = 1 << 1, 1 << 5
 
 
 def openings(pivoter: dict) -> dict[str, dict]:
@@ -127,6 +134,30 @@ def identity(dictionary: pikepdf.Dictionary) -> object:
     return dictionary.objgen if dictionary.is_indirect else object()
 
 
+def annotated_pages(pdf: pikepdf.Pdf) -> dict[str, list[int]]:
+    """Les pages où une annotation a quelque chose à dessiner, les champs à part (voir plus haut)."""
+    pages: dict[str, set[int]] = {"markup": set(), "fields": set()}
+    for index, page in enumerate(pdf.pages):
+        annotations = page.obj.get("/Annots")
+        for annotation in annotations if isinstance(annotations, pikepdf.Array) else []:
+            if isinstance(annotation, pikepdf.Dictionary) and draws(annotation):
+                pages["fields" if annotation.get("/Subtype") == "/Widget" else "markup"].add(index)
+    return {kind: sorted(found) for kind, found in pages.items() if found}
+
+
+def draws(annotation: pikepdf.Dictionary) -> bool:
+    appearance = annotation.get("/AP")
+    normal = appearance.get("/N") if isinstance(appearance, pikepdf.Dictionary) else None
+    if int(annotation.get("/F", 0)) & (HIDDEN | NO_VIEW) or annotation.get("/Subtype") == "/Popup":
+        return False
+    if isinstance(normal, pikepdf.Dictionary):
+        parent = annotation.get("/Parent")
+        value = annotation.get("/V", parent.get("/V") if isinstance(parent, pikepdf.Dictionary) else None)
+        named = value if isinstance(value, pikepdf.Name) and str(value) in normal else pikepdf.Name.Off
+        normal = normal.get(str(annotation.get("/AS", named)))
+    return isinstance(normal, pikepdf.Stream)
+
+
 def is_lone_page(root: pikepdf.Dictionary) -> bool:
     """La racine sans tableau /Kids est la seule page : sans /Kids, ou quand son /Count, lu comme PdfBox le lit
     (`getInt`, un réel tronqué), en compte (PageTree.kt)."""
@@ -157,6 +188,8 @@ def facts_of(path: Path, case: dict) -> dict:
                  "objects": object_bounds(pdf, data), "pdfbox": pdfbox_opens(case)}
         if facts["pdfbox"]:
             facts["regular"], facts["pages"] = page_tree(pdf)
+            if facts["regular"]:
+                facts |= annotated_pages(pdf)
     return facts
 
 

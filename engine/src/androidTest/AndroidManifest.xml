@@ -37,6 +37,11 @@
             android:name="com.pdftech.pdf_tech.engine.service.StuckOpeningProbeService"
             android:exported="false"
             android:process=":probe" />
+        <!-- La sonde patiente dont l'ouverture d'un document laisse `:probe` épuisé, comme par un autre travail. -->
+        <service
+            android:name="com.pdftech.pdf_tech.engine.service.ExhaustedOpeningProbeService"
+            android:exported="false"
+            android:process=":probe" />
         <!-- La sonde dont PdfRenderer refuse tout calque d'annotations, et s'y perd, comme sous Android 8. -->
         <service
             android:name="com.pdftech.pdf_tech.engine.service.RefusedOverlayProbeService"

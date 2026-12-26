@@ -57,19 +57,22 @@ class ContentNamesTest {
         assertThat(ContentNames.of(broken, known) {}).isEmpty()
     }
 
-    /** Deux lignes de 256 Mio : PdfBox les allouerait avant de lire le premier octet. */
+    /**
+     * Deux lignes de 256 Mio : PdfBox les allouerait avant de lire le premier octet. Sous ce filtre, il ne les emploie pas : sans
+     * le jugement, le nom se lirait.
+     */
     @Test
     fun `a predictor of huge rows names nothing`() {
         val rows = COSDictionary().apply {
             setInt("Predictor", 12)
             setInt("Columns", 1 shl 28)
         }
-        val hostile = stream("/F1 Tf ").apply {
-            setItem(COSName.FILTER, COSName.FLATE_DECODE)
-            setItem(COSName.DECODE_PARMS, rows)
-        }
+        val content = stream("2F4631205466203E").apply { setItem(COSName.FILTER, COSName.getPDFName("ASCIIHexDecode")) }
+        assertThat(ContentNames.of(content, known) {}).containsExactly("F1")
 
-        assertThat(ContentNames.of(hostile, known) {}).isEmpty()
+        content.setItem(COSName.DECODE_PARMS, rows)
+
+        assertThat(ContentNames.of(content, known) {}).isEmpty()
     }
 
     @Test

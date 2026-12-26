@@ -55,6 +55,9 @@ internal class RewrittenCopyTest {
     private val scratch = File(directory, Workspace.SCRATCH)
     private val view = File(directory, Workspace.VIEW)
 
+    /** Le point d'annulation des copies. */
+    private var checkpoint: () -> Unit = {}
+
     @Before
     fun freshSpace() {
         root.deleteRecursively()
@@ -128,6 +131,22 @@ internal class RewrittenCopyTest {
 
         assertThat(view.list().orEmpty()).isEmpty()
         assertThat(descriptorsOnCopies()).isEqualTo(0)
+    }
+
+    /** Le plafond dépassé, la mesure n'est pas finie : elle n'a pas lu tous les objets, mesurés un à un quand il est haut. */
+    @Test
+    fun theMeasureOfACopyStopsAtItsCeiling() {
+        val file = swelling()
+        val bytes = file.length()
+        val checkpoints = listOf(tightened(), tightened(inputBytes = bytes, encryptedInputBytes = bytes)).map { limits ->
+            var calls = 0
+            checkpoint = { calls++ }
+            val made = copyOf(file, limits = limits)
+            (made as? Made.Written)?.reader?.close()
+            calls
+        }
+
+        assertThat(checkpoints.last()).isLessThan(checkpoints.first() - MEMBERS)
     }
 
     /** La place qui manque avant d'écrire refuse la copie (`NotEnoughSpace`), sans rien créer. */
@@ -207,7 +226,7 @@ internal class RewrittenCopyTest {
         val rules = SessionRules(PdfRendererOpener, SessionLimits(limits, limits, 0, OverlayLimits(0, 0)), pdfBox = pdfBox)
         val workspace = Workspace(directory, space, PdfMemory.MAIN_MEMORY_BYTES)
         return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { descriptor ->
-            RewrittenCopy(rules, workspace, INPUT, checkpoint = {}).of(descriptor, password)
+            RewrittenCopy(rules, workspace, INPUT, checkpoint).of(descriptor, password)
         }
     }
 
@@ -295,9 +314,7 @@ internal fun openingPassword(encryption: ExpectedEncryption): Password? =
     listOf(encryption.owner, encryption.user).firstOrNull { !it.isNullOrEmpty() }?.let(::Password)
 
 /** Les descripteurs de ce processus ouverts sur une copie réécrite, dans `view/` d'un espace. */
-internal fun descriptorsOnCopies(): Int = File("/proc/self/fd").listFiles().orEmpty().count { descriptor ->
-    runCatching { Os.readlink(descriptor.path) }.getOrNull()?.contains("/${Workspace.VIEW}/") == true
-}
+internal fun descriptorsOnCopies(): Int = OpenFiles.of().count { "/${Workspace.VIEW}/" in it }
 
 /**
  * Le fichier de [file] porte le nom `/Encrypt` : lu par fenêtres, sans déplacer sa position (PdfRenderer le lira

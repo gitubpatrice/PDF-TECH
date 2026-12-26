@@ -4,7 +4,7 @@ import android.os.ParcelFileDescriptor
 import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
-import com.pdftech.pdf_tech.engine.service.closeQuietly
+import com.pdftech.pdf_tech.engine.document.closeQuietly
 import java.io.Closeable
 import java.io.File
 import java.io.FileDescriptor

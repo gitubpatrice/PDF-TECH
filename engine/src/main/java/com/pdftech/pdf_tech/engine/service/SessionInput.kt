@@ -10,6 +10,7 @@ import com.pdftech.pdf_tech.engine.document.ChannelReads
 import com.pdftech.pdf_tech.engine.document.InputReadException
 import com.pdftech.pdf_tech.engine.document.PdfMemory
 import com.pdftech.pdf_tech.engine.document.ToolLimits
+import com.pdftech.pdf_tech.engine.document.closeQuietly
 import com.pdftech.pdf_tech.engine.job.Copying
 import com.pdftech.pdf_tech.engine.job.InputCopy
 import com.pdftech.pdf_tech.engine.job.InputUnavailableException

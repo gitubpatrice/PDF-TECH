@@ -114,7 +114,7 @@ internal abstract class SessionHarness(
     ): Outcome<Session> = tracked(TIMEOUT_MILLIS) { client.open(InputRef(0), password, workspace, analysis, source) }
 
     /** L'issue de [opening], qui doit venir dans [millis] ; une session ouverte sera fermée à la fin du test. */
-    private fun tracked(millis: Long, opening: suspend () -> Outcome<Session>): Outcome<Session> =
+    protected fun tracked(millis: Long, opening: suspend () -> Outcome<Session>): Outcome<Session> =
         runBlocking { withTimeout(millis) { opening() } }.also { if (it is Outcome.Done) opened += it.value }
 
     protected fun open(
@@ -219,10 +219,13 @@ internal abstract class SessionHarness(
         request,
         InputSource(listOf(InputRef(0)), inputs),
         listener,
-        SessionSupport(Workspaces(WorkspaceRef.rootIn(context), DiskSpace.of(context)).forSessions(), rules),
+        SessionSupport(workspacesHere(), rules),
         forget = {},
         stopAfterGrace = {},
     ).also { check(it.start()) { "session non démarrée" } }
+
+    /** Les espaces des sessions servies dans ce processus. */
+    protected fun workspacesHere(): Workspaces = Workspaces(WorkspaceRef.rootIn(context), DiskSpace.of(context)).forSessions()
 
     /**
      * Les règles des sessions de ce processus : PdfRenderer, ou [raster] ; les plafonds de Pivoter avant PdfRenderer,
@@ -259,9 +262,12 @@ internal abstract class SessionHarness(
      * qui ne font que noter. Le `:probe` d'avant est arrêté : celui-ci est neuf, et n'a jamais été épuisé. Puis il est
      * arrêté à son tour ([stopped]) : [use] a pu l'épuiser.
      */
-    protected fun onAPatientProbe(use: (engine: IEngineService, jobs: EngineJobs) -> Unit) {
+    protected fun onAPatientProbe(
+        probe: Class<out ProbeService> = PatientProbeService::class.java,
+        use: (engine: IEngineService, jobs: EngineJobs) -> Unit,
+    ) {
         pidOf(PROBE)?.let(::stopped)
-        val component = ComponentName(context, PatientProbeService::class.java)
+        val component = ComponentName(context, probe)
         val link = EngineConnection(context, component)
         try {
             engineJobs(NEVER_MILLIS, EngineProcess(context, component)).use { jobs ->

@@ -1,6 +1,5 @@
 package com.pdftech.pdf_tech.engine.service
 
-import androidx.test.platform.app.InstrumentationRegistry
 import com.google.common.truth.Truth.assertWithMessage
 import com.pdftech.pdf_tech.engine.contract.InputRef
 import com.pdftech.pdf_tech.engine.contract.Outcome
@@ -31,10 +30,7 @@ internal object PivoterOracle {
     /** Le mode attendu d'un cas qui se refuse. */
     const val REFUSED = "refused"
 
-    private val json: JSONObject by lazy {
-        val assets = InstrumentationRegistry.getInstrumentation().context.assets
-        JSONObject(assets.open("pivoter.json").use { String(it.readBytes()) })
-    }
+    private val json: JSONObject by lazy { Corpus.oracle("pivoter.json") }
 
     private val all: List<OracleCase> by lazy { json.getJSONArray("cases").objects().map(::OracleCase) }
 

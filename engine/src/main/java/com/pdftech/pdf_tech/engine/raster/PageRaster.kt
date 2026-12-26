@@ -12,6 +12,7 @@ import com.pdftech.pdf_tech.engine.contract.PageFrame
 import com.pdftech.pdf_tech.engine.contract.PageRender
 import com.pdftech.pdf_tech.engine.contract.PageSize
 import com.pdftech.pdf_tech.engine.contract.Password
+import com.pdftech.pdf_tech.engine.document.closeQuietly
 import java.io.IOException
 
 /**
@@ -50,6 +51,20 @@ internal fun interface RasterOpener {
      * (`PlatformDrawingTest` ; D-062, D.4, point 1). Le calque des annotations les lui laisse alors.
      */
     val drawsFields: Boolean get() = false
+}
+
+/**
+ * Ouvre un `dup` de [source] ([RasterOpener.open]) : ouvert, le document le ferme avec lui ; sinon, il se ferme ici. [source]
+ * reste à l'appelant.
+ */
+internal fun RasterOpener.openCopyOf(source: ParcelFileDescriptor, password: Password?): RasterOpening {
+    val given = source.dup()
+    var opening: RasterOpening? = null
+    try {
+        return open(given, password).also { opening = it }
+    } finally {
+        if (opening !is RasterOpening.Opened) given.closeQuietly()
+    }
 }
 
 /** Ce que rend l'ouverture d'un document à rendre. */

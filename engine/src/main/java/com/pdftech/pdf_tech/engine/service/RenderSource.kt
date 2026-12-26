@@ -18,6 +18,7 @@ import com.pdftech.pdf_tech.engine.document.StructureCheck
 import com.pdftech.pdf_tech.engine.document.ToolLimits
 import com.pdftech.pdf_tech.engine.job.JobCancelledException
 import com.pdftech.pdf_tech.engine.raster.RasterOpening
+import com.pdftech.pdf_tech.engine.raster.openCopyOf
 import com.pdftech.pdf_tech.engine.service.RenderChoice.Original
 import com.pdftech.pdf_tech.engine.service.RenderChoice.Rewrite
 import com.pdftech.pdf_tech.engine.write.Workspace
@@ -150,26 +151,17 @@ internal class RenderSource(
     }
 
     /**
-     * PdfRenderer sur un `dup` de [source], avec [password], sous le verrou de rendu et sous la marque de l'ouverture
-     * (A3) : ouvert, le document tient ce `dup` ; sinon il se ferme ici. L'annulation se relit une fois le verrou pris
-     * (B.5.3, point 5) : son attente peut être longue, et un PdfRenderer ouvert pour rien sous Android 8 pourrait s'y
-     * perdre.
+     * PdfRenderer sur un `dup` de [source] ([openCopyOf]), avec [password], sous le verrou de rendu et sous la marque de
+     * l'ouverture (A3). L'annulation se relit une fois le verrou pris (B.5.3, point 5) : son attente peut être longue, et un
+     * PdfRenderer ouvert pour rien sous Android 8 pourrait s'y perdre.
      */
-    private fun answered(source: ParcelFileDescriptor, password: Password?, workspace: Workspace): Answer {
-        val given = source.dup()
-        var kept = false
-        try {
-            return EngineRuntime.renderLock.withLock {
-                checkpoint()
-                val mark = RenderMark(workspace.directory)
-                val opening = mark.around(RenderMark.OPENING) { rules.raster.open(given, password) }
-                kept = opening is RasterOpening.Opened
-                Answer(opening, mark, rules.raster.isSpoiled)
-            }
-        } finally {
-            if (!kept) given.closeQuietly()
+    private fun answered(source: ParcelFileDescriptor, password: Password?, workspace: Workspace): Answer =
+        EngineRuntime.renderLock.withLock {
+            checkpoint()
+            val mark = RenderMark(workspace.directory)
+            val opening = mark.around(RenderMark.OPENING) { rules.raster.openCopyOf(source, password) }
+            Answer(opening, mark, rules.raster.isSpoiled)
         }
-    }
 
     private fun checkpoint() {
         if (cancelled()) throw JobCancelledException()

@@ -60,8 +60,8 @@ public object PageFit {
     public const val MAX_ASPECT: Float = 16f
 
     /**
-     * Les pixels d'une image de page, au plus, quoi que demande l'écran. **Provisoire** : le budget natif du rendu le
-     * fixera, deux images au plafond devant tenir avec les tampons de PDFium (D-062, C1 ; mesuré en E).
+     * Les pixels d'une image de page, au plus, quoi que demande l'écran : le budget natif du rendu, mesuré, où deux images au
+     * plafond tiennent avec les tampons de PDFium (D-062, C.3.3).
      */
     public const val MAX_PIXELS: Long = 16_000_000L
 

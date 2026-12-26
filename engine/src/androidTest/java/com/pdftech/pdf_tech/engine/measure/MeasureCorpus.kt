@@ -1,6 +1,5 @@
 package com.pdftech.pdf_tech.engine.measure
 
-import androidx.test.platform.app.InstrumentationRegistry
 import com.google.common.truth.Truth.assertWithMessage
 import com.pdftech.pdf_tech.engine.contract.LimitKind
 import com.pdftech.pdf_tech.engine.document.Corpus
@@ -22,10 +21,7 @@ import java.security.MessageDigest
  * 200 Mio.
  */
 internal object MeasureCorpus {
-    private val manifest: JSONObject by lazy {
-        val assets = InstrumentationRegistry.getInstrumentation().context.assets
-        JSONObject(assets.open("mesures.json").use { String(it.readBytes()) })
-    }
+    private val manifest: JSONObject by lazy { Corpus.oracle("mesures.json") }
 
     /** Ses cas, au format de l'oracle. */
     val cases: List<OracleCase> by lazy { manifest.getJSONArray("cases").objects().map(::OracleCase) }
