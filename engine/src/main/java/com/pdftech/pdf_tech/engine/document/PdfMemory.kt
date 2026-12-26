@@ -52,5 +52,11 @@ internal class PdfMemory(
          * coût mesuré sur le S9.
          */
         const val MAIN_MEMORY_BYTES = 8L * 1024 * 1024
+
+        /**
+         * Celle d'une session analysée, dont le document reste ouvert : à 2 Mio au lieu de 8, analyser le corpus réel prend
+         * 2,7 % de plus sur le S9 (D-062, C.3).
+         */
+        const val SESSION_MAIN_MEMORY_BYTES = 2L * 1024 * 1024
     }
 }

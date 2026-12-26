@@ -40,7 +40,7 @@ internal class EngineBinder(
 ) : IEngineService.Stub() {
     private val table = JobTable()
     private val lane = ToolLane(dispatcher, onExhausted = { stopAfterGrace { true } })
-    private val sessions = SessionSupport(workspaces, sessionRules)
+    private val sessions = SessionSupport(workspaces.forSessions(), sessionRules)
 
     override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean =
         callerIsThisApp() && super.onTransact(code, data, reply, flags)

@@ -7,6 +7,7 @@ import com.pdftech.pdf_tech.engine.document.Corpus
 import com.pdftech.pdf_tech.engine.document.Limits
 import com.pdftech.pdf_tech.engine.document.objects
 import com.pdftech.pdf_tech.engine.service.OracleCase
+import com.pdftech.pdf_tech.engine.service.Tools
 import org.json.JSONObject
 import org.junit.Assume.assumeTrue
 import java.io.File
@@ -55,12 +56,12 @@ internal object MeasureCorpus {
 
     /**
      * Le corpus est fait pour les plafonds de production de Pivoter : la seule copie de leurs valeurs hors du moteur
-     * est ainsi gardée. Sinon, il faut le régénérer. Ce sont ceux du tas de référence : sous lui, ceux de l'appareil
-     * sont abaissés ([com.pdftech.pdf_tech.engine.document.ToolLimits.forHeap]), et le corpus ne les éprouve pas.
+     * est ainsi gardée. Sinon, il faut le régénérer. Un appareil dont le tas, la part d'une session ôtée, passe sous
+     * la référence a des plafonds abaissés ([Tools]), que le corpus n'éprouve pas : il en faut 192 Mio.
      */
     fun requireProductionCeilings() {
-        assertWithMessage("tas de l'appareil sous la référence : ses plafonds sont abaissés")
-            .that(Runtime.getRuntime().maxMemory()).isAtLeast(Limits.REFERENCE_HEAP_BYTES)
+        assertWithMessage("tas de l'appareil trop petit : ses plafonds sont abaissés")
+            .that(Tools.ofThisProcess().sessionLimits.input).isSameInstanceAs(Limits.ROTATE)
         val written = manifest.getJSONObject("ceilings").let { ceilings ->
             ceilings.keys().asSequence().associate { LimitKind.valueOf(it) to ceilings.getLong(it) }
         }

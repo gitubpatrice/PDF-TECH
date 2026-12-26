@@ -122,7 +122,9 @@ internal class SessionTextTest : SessionHarness() {
     fun aTextAbandonedWhileItIsReadLeavesTheNext() {
         val file = longPage()
         val session = open(file, analysis = true)
-        analysed(session)
+        // La première lecture charge les tables de PdfBox d'un seul tenant : sur un émulateur chargé, plus que la grâce d'une
+        // seconde de la sonde, qui s'arrêterait. La production en laisse dix-sept.
+        assertThat(text(session)).isInstanceOf(PageText.Read::class.java)
 
         runBlocking {
             repeat(5) { round ->
@@ -284,7 +286,7 @@ internal class SessionTextTest : SessionHarness() {
 
     private companion object {
         const val WORDS_OF_A_FORM = 100
-        const val WORDS = 5_000
+        const val WORDS = 4_000
         const val STRAY = "zz"
     }
 }

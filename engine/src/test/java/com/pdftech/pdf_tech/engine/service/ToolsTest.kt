@@ -8,6 +8,7 @@ import com.pdftech.pdf_tech.engine.contract.WorkspaceRef
 import com.pdftech.pdf_tech.engine.document.Limits
 import com.pdftech.pdf_tech.engine.document.Modification
 import com.pdftech.pdf_tech.engine.document.ModificationKind
+import com.pdftech.pdf_tech.engine.document.ToolLimits
 import com.pdftech.pdf_tech.engine.pages.Rotate
 import org.junit.jupiter.api.Test
 
@@ -21,20 +22,34 @@ class ToolsTest {
 
     @Test
     fun `Pivoter is judged as a rotation and held to the ceilings of Pivoter`() {
-        val work = Tools(Limits.REFERENCE_HEAP_BYTES).route(request)
+        val tools = Tools(COMMON_HEAP_MIB * MIB)
+        val work = tools.route(request)
 
         assertThat(work.tool).isInstanceOf(Rotate::class.java)
         assertThat(work.modification).isEqualTo(Modification(setOf(ModificationKind.ROTATE)))
         assertThat(work.limits).isSameInstanceAs(Limits.ROTATE)
+        assertThat(tools.sessionLimits.analysis).isSameInstanceAs(Limits.VIEW)
     }
 
     @Test
-    fun `on a smaller heap, Pivoter is held to its lowered ceilings`() {
-        val heap = Limits.REFERENCE_HEAP_BYTES / 2
+    fun `an analysed session has a sixth of the heap, and Pivoter the rest`() {
+        for (heapMiB in listOf(96L, 128L, 192L, 230L, 256L, 512L)) {
+            val tools = Tools(heapMiB * MIB)
+            val share = heapMiB * MIB / 6
 
-        val limits = Tools(heap).route(request).limits
+            assertCeilings(tools.route(request).limits, Limits.ROTATE.forHeap(heapMiB * MIB - share, Limits.TOOL_HEAP))
+            assertCeilings(tools.sessionLimits.input, tools.route(request).limits)
+            assertCeilings(tools.sessionLimits.analysis, Limits.VIEW.forHeap(share, Limits.VIEW_HEAP))
+        }
+    }
 
-        assertThat(limits.heapBound.map { it.ceiling }).isEqualTo(Limits.ROTATE.forHeap(heap).heapBound.map { it.ceiling })
-        assertThat(limits.objects.ceiling).isLessThan(Limits.ROTATE.objects.ceiling)
+    private fun assertCeilings(limits: ToolLimits, expected: ToolLimits) =
+        assertThat(limits.heapBound.map { it.ceiling }).isEqualTo(expected.heapBound.map { it.ceiling })
+
+    private companion object {
+        const val MIB = 1L shl 20
+
+        /** Le tas de la plupart des téléphones : aucun plafond ne s'y abaisse. */
+        const val COMMON_HEAP_MIB = 192L
     }
 }

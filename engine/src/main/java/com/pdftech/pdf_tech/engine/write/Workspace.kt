@@ -190,4 +190,7 @@ internal class Workspaces(
 ) {
     /** L'espace [ref] : voir [Workspace] pour ce qui le refuse. */
     fun resolve(ref: WorkspaceRef): Workspace = Workspace(File(root, ref.name), space, mainMemoryBytes)
+
+    /** Les mêmes espaces pour les sessions, leur document ouvert sous [PdfMemory.SESSION_MAIN_MEMORY_BYTES] au plus (C.3.6). */
+    fun forSessions() = Workspaces(root, space, minOf(mainMemoryBytes, PdfMemory.SESSION_MAIN_MEMORY_BYTES))
 }

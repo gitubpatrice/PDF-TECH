@@ -219,7 +219,7 @@ internal abstract class SessionHarness(
         request,
         InputSource(listOf(InputRef(0)), inputs),
         listener,
-        SessionSupport(Workspaces(WorkspaceRef.rootIn(context), DiskSpace.of(context)), rules),
+        SessionSupport(Workspaces(WorkspaceRef.rootIn(context), DiskSpace.of(context)).forSessions(), rules),
         forget = {},
         stopAfterGrace = {},
     ).also { check(it.start()) { "session non démarrée" } }

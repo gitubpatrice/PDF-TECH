@@ -11,19 +11,22 @@ import com.pdftech.pdf_tech.engine.pages.Rotate
 /**
  * Le répartiteur réel (R-07, D-060 décision 9) : chaque demande, son outil, ce que la garde en juge et les plafonds de
  * son bloc, à la mesure d'un tas de [heapBytes] octets (D-061, E3.5). Une demande sans branche ne compile pas.
+ *
+ * Un outil et une session analysée vivent dans le même tas : une part fixe en revient à la session, ouverte ou non, et les
+ * outils ont le reste (D-062, C1 et C.3.6). Les plafonds d'un outil ne dépendent ainsi jamais de la visionneuse.
  */
 internal class Tools(heapBytes: Long) : ToolDispatcher {
-    private val rotate = Limits.ROTATE.forHeap(heapBytes)
+    private val sessionHeap = heapBytes / Limits.VIEW_HEAP_DIVISOR
+    private val rotate = Limits.ROTATE.forHeap(heapBytes - sessionHeap, Limits.TOOL_HEAP)
 
     /**
-     * Les plafonds d'une session de la visionneuse, PROVISOIRES : la partie C mesure les siens, et retranche leur réserve
-     * du tas des outils. D'ici là, un outil et une session analysée, chacun à son plafond, peuvent manquer de mémoire
-     * ensemble. Son entrée a ceux de Pivoter, au même tas ; son analyse, ceux de Pivoter sur le sixième du tas, la valeur
-     * prudente de C1 ; une page, [PAGE_CHARACTERS] ; le calque de ses annotations, [OVERLAY].
+     * Les plafonds d'une session de la visionneuse. Son entrée a ceux de Pivoter : la sonde de chiffrement et la copie réécrite
+     * tournent sur la voie des outils, et la détection d'une révision cachée tient dans la part d'une session (C.3.5). Une page
+     * a [PAGE_CHARACTERS] caractères, et le calque de ses annotations, [OVERLAY], sur tout tas.
      */
     val sessionLimits = SessionLimits(
         input = rotate,
-        analysis = Limits.ROTATE.forHeap(heapBytes / ANALYSIS_HEAP_SHARE),
+        analysis = Limits.VIEW.forHeap(sessionHeap, Limits.VIEW_HEAP),
         pageCharacters = PAGE_CHARACTERS,
         overlay = OVERLAY,
     )
@@ -38,14 +41,14 @@ internal class Tools(heapBytes: Long) : ToolDispatcher {
     }
 
     companion object {
-        /** La part du tas que prennent, provisoirement, les plafonds de l'analyse d'une session ([sessionLimits]). */
-        private const val ANALYSIS_HEAP_SHARE = 6
+        /** Plusieurs fois une page de texte dense ; lus en 1,7 s sur le S9, pour 8 Mio de tas (D-062, D.4.2). */
+        private const val PAGE_CHARACTERS = 25_000
 
-        /** Bien plus qu'une page de texte dense, une dizaine de milliers ; provisoire, aucune mesure ne le fixe encore. */
-        private const val PAGE_CHARACTERS = 50_000
-
-        /** Provisoire aussi : le premier palier de chaque mesure de D.4.2. */
-        private val OVERLAY = OverlayLimits(annotations = 250, bytes = 2L * 1024 * 1024)
+        /**
+         * Les plus hauts paliers qui s'ouvrent et se dessinent en 600 ms sur le S9, au plafond de pixels (D-062, D.4.2) : mille
+         * surlignages d'un mot, 376 ms ; une image de 8 Mio, 522.
+         */
+        private val OVERLAY = OverlayLimits(annotations = 1_000, bytes = 8L * 1024 * 1024)
 
         /**
          * Le répartiteur du processus qui l'appelle, `:pdf` en production. ART fixe la limite de son tas au démarrage

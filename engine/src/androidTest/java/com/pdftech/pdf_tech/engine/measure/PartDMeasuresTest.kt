@@ -114,7 +114,9 @@ class PartDMeasuresTest {
     @Test
     fun anOverlayAtEachCeiling() {
         val run = started("calque")
-        val many = ANNOTATION_TIERS.map { "annotations $it" to PartDDocuments.highlights(it).write(File(folder, "a-$it.pdf")) }
+        val many = listOf("lignes" to LINE_TIERS, "mots" to WORD_TIERS).flatMap { (kind, tiers) ->
+            tiers.map { "$kind $it" to PartDDocuments.highlights(it, kind == "mots").write(File(folder, "$kind-$it.pdf")) }
+        }
         val heavy = MIB_TIERS.map { "octets $it Mio" to PartDDocuments.heavyStamp(it * MIB, File(folder, "o-$it.pdf")) }
         val fiches = (many + heavy).map { (tier, file) ->
             val times = List(REPEATS) { overlaysOf(tier, file, AT_THE_CAP).single() }
@@ -252,7 +254,8 @@ class PartDMeasuresTest {
 
         /** Les plafonds de caractères : celui de la production d'abord, puis ceux qui le remplaceraient. */
         val CHARACTERS = listOf(50_000, 25_000, 12_500)
-        val ANNOTATION_TIERS = listOf(250, 500, 1_000, 2_000, 5_000)
+        val LINE_TIERS = listOf(60, 250)
+        val WORD_TIERS = listOf(250, 500, 1_000, 2_000)
         val MIB_TIERS = listOf(2, 4, 8)
 
         /** Une colonne assez large pour que toute page atteigne le plafond de pixels. */

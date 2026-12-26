@@ -30,6 +30,10 @@ internal object PartDDocuments {
     private const val LINE_HEIGHT = 12
     private const val LINES = 60
 
+    /** Un mot, en points, et ce qu'une ligne en porte : une page en porte 840 sans que deux se couvrent. */
+    private const val WORD = 40
+    private const val WORDS_PER_LINE = 14
+
     /** L'interligne d'une page dense : ses cinq cents lignes y tiennent. */
     private const val ROW_STEP = 1.5
 
@@ -77,12 +81,24 @@ internal object PartDDocuments {
         return pdf
     }
 
-    /** Une page de [annotations] surlignages d'une ligne, chacun son groupe et sa forme. */
-    fun highlights(annotations: Int): HandWrittenPdf {
-        val shown = List(annotations) { annotation(it, KINDS.first(), FIRST_HIGHLIGHT + it) }.joinToString(" ")
+    /**
+     * Une page de [annotations] surlignages, chacun son groupe et sa forme : d'une ligne, ou d'un mot ([areWords]), rangés alors
+     * sur la page comme les mots d'un texte.
+     */
+    fun highlights(annotations: Int, areWords: Boolean): HandWrittenPdf {
+        val shown = List(annotations) {
+            if (areWords) wordHighlight(it) else annotation(it, KINDS.first(), FIRST_HIGHLIGHT + it)
+        }.joinToString(" ")
         val pdf = ContentPdf.document("", more = "/Annots [$shown]").put(5, "<< /Type /ExtGState /BM /Multiply >>")
         repeat(annotations) { pdf.put(FIRST_HIGHLIGHT + it, appearance(0)) }
         return pdf
+    }
+
+    private fun wordHighlight(index: Int): String {
+        val x = 20 + index % WORDS_PER_LINE * WORD
+        val y = 780 - index / WORDS_PER_LINE % LINES * LINE_HEIGHT
+        val form = FIRST_HIGHLIGHT + index
+        return "<< $ANNOTATION /Subtype /Highlight /Rect [$x $y ${x + WORD} ${y + LINE_HEIGHT}] /AP << /N $form 0 R >> >>"
     }
 
     /** L'annotation [index] d'une page, de sorte [kind], sur une ligne ; son apparence est l'objet [form]. */

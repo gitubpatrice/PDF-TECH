@@ -58,6 +58,18 @@ internal sealed interface Admission {
 }
 
 /**
+ * La part du tas de `:pdf` où vit un travail, pour laquelle ses plafonds sont taillés (D-061, E3.5 ; D-062, C.3.6) : à
+ * [referenceBytes], le document au plafond de chacun tient dans la moitié de cette part (D-057, point 10). [reserveBytes] est
+ * ce qu'un document demande avant que son plafond ne compte : le terme fixe des droites mesurées, deux fois
+ * ([ToolLimits.forHeap]).
+ */
+internal class HeapShare(val referenceBytes: Long, val reserveBytes: Long) {
+    init {
+        require(reserveBytes in 0 until referenceBytes) { "une réserve hors de sa part" }
+    }
+}
+
+/**
  * Les plafonds d'un outil sur un document (R-13, D-060, décisions 3 et 4). La tâche les lit dans l'ordre de ses
  * phases :
  * 1. avant la copie, la taille de l'entrée ([inputBytes]), dont le refus vient seul ;
@@ -158,21 +170,20 @@ internal class ToolLimits(
     }
 
     /**
-     * Ces plafonds sur un tas de [heapBytes] octets (D-061, E3.5). Ils sont taillés pour le tas de référence
-     * ([Limits.REFERENCE_HEAP_BYTES]), où le document au plafond de chacun tient dans la moitié du tas (D-057, point 10).
-     * - À la référence et au-dessus, les mêmes : une politique, la même sur tout téléphone, et non une sûreté.
+     * Ces plafonds, taillés pour la part [share] du tas, sur [heapBytes] octets de tas (D-061, E3.5).
+     * - À la référence de [share] et au-dessus, les mêmes : une politique, la même sur tout téléphone, et non une sûreté.
      * - En dessous, chaque plafond que porte le tas (tous, sauf la mémoire de travail, que borne le disque) est
      *   multiplié par (tas − R) / (référence − R), arrondi vers le bas, jamais sous 1. Le besoin d'un document croît en
-     *   ligne droite avec son plafond, depuis un terme fixe ; R, [Limits.HEAP_RESERVE_BYTES], est choisi pour que chaque
+     *   ligne droite avec son plafond, depuis un terme fixe ; R, [HeapShare.reserveBytes], est choisi pour que chaque
      *   besoin abaissé tienne dans la moitié du tas abaissé.
      */
-    fun forHeap(heapBytes: Long): ToolLimits {
-        if (heapBytes >= Limits.REFERENCE_HEAP_BYTES) return this
-        val share = (heapBytes - Limits.HEAP_RESERVE_BYTES).coerceAtLeast(0)
-        val whole = Limits.REFERENCE_HEAP_BYTES - Limits.HEAP_RESERVE_BYTES
+    fun forHeap(heapBytes: Long, share: HeapShare): ToolLimits {
+        if (heapBytes >= share.referenceBytes) return this
+        val left = (heapBytes - share.reserveBytes).coerceAtLeast(0)
+        val whole = share.referenceBytes - share.reserveBytes
 
-        // ⌊plafond × share / whole⌋ sans dépasser un Long : share < whole.
-        fun Limit.scaled() = (ceiling / whole * share + ceiling % whole * share / whole).coerceAtLeast(1)
+        // ⌊plafond × left / whole⌋ sans dépasser un Long : left < whole.
+        fun Limit.scaled() = (ceiling / whole * left + ceiling % whole * left / whole).coerceAtLeast(1)
         return ToolLimits(
             inputBytes.scaled(),
             encryptedInputBytes.scaled(),
@@ -190,41 +201,62 @@ internal class ToolLimits(
 }
 
 /**
- * Les plafonds de production, un bloc par outil, sur le tas de référence : les seules valeurs écrites, les tests en
- * construisent de petits (D-060, décision 3). Chacun tient la marge de deux sur la moitié de ce tas (D-057, point 10),
- * mesurée au lest sur le S9 et l'API 34 (D-061, E3.3 et E3.5) ; [ToolLimits.forHeap] les abaisse sur un tas plus petit.
- * Chaque besoin cité est celui du document au plafond, le pire de ses formes ; `LimitsTest` éprouve contre eux la règle
- * de [ToolLimits.forHeap].
+ * Les plafonds de production, un bloc par outil et celui des sessions ([VIEW]), sur la référence de leur part du tas : les
+ * seules valeurs écrites, les tests en construisent de petits (D-060, décision 3). Chacun tient la marge de deux sur la
+ * moitié de sa part (D-057, point 10), mesurée au lest sur le S9 et l'API 34 (D-061, E3.3 et E3.5 ; D-062, C.3) ;
+ * [ToolLimits.forHeap] les abaisse sur un tas plus petit. Chaque besoin cité est celui du document au plafond, le pire de ses
+ * formes ; `LimitsTest` éprouve contre eux la règle de [ToolLimits.forHeap].
  */
 internal object Limits {
     private const val MIB = 1024L * 1024
 
     /**
-     * Le tas de référence : la limite de croissance des téléphones dans la configuration d'Android
-     * (`dalvik.vm.heapgrowthlimit`, celle de l'émulateur API 34). Le S9 en a 256 Mio.
+     * Le tas d'un outil (D-061, E3.5) : ce qu'une session laisse ([VIEW_HEAP]) d'un tas de 192 Mio, la limite de croissance des
+     * téléphones dans la configuration d'Android (`dalvik.vm.heapgrowthlimit`, celle de l'émulateur API 34) ; le S9 en a 256.
+     * Sa réserve, deux fois le plus grand terme fixe des droites mesurées, 12 Mio au chiffré. L'entrée et les pages ont un besoin
+     * presque tout fixe, qui ne monte pas au-delà de celui de leur plafond.
      */
-    const val REFERENCE_HEAP_BYTES = 192 * MIB
+    val TOOL_HEAP = HeapShare(referenceBytes = 160 * MIB, reserveBytes = 24 * MIB)
 
     /**
-     * La réserve de [ToolLimits.forHeap] (D-061, E3.5) : deux fois le plus grand terme fixe des droites mesurées, 12 Mio
-     * au chiffré. L'entrée et les pages ont un besoin presque tout fixe, qui ne monte pas au-delà de celui de leur
-     * plafond : il tient dans la moitié du plus petit tas qu'Android 8 laisse à une appli (32 Mo, CDD 8.0, § 3.7).
+     * Le tas d'une session analysée (D-062, C.3.6), un sixième de celui de `:pdf` ([VIEW_HEAP_DIVISOR]), les outils gardant le
+     * reste : 32 Mio à la référence, réserve de deux fois 8. Sous 96 Mio de tas, plus rien ne s'analyse, et la visionneuse
+     * rend seulement.
      */
-    const val HEAP_RESERVE_BYTES = 24 * MIB
+    val VIEW_HEAP = HeapShare(referenceBytes = 32 * MIB, reserveBytes = 16 * MIB)
+
+    /** La plus petite part de la règle de C1 : la plus grande n'ouvrait pas un document réel de plus. */
+    const val VIEW_HEAP_DIVISOR = 6
 
     val ROTATE = ToolLimits(
         // Besoin de 16 Mio, presque tout fixe : PdfBox lit les flux à la demande, et sa mémoire principale se remplit.
         inputBytes = 200 * MIB,
         // 12 Mio + 2 octets par octet, besoin de 76 Mio : PdfBox lit chaque flux chiffré entier dans le tas, deux fois.
         encryptedInputBytes = 32 * MIB,
-        // 8 Mio + 0,54 Kio par objet, besoin de 88 Mio : le pire, des flux d'objets enregistrés par ajout.
-        objects = 150_000,
+        // 8 Mio + 0,54 Kio par objet, besoin de 78 Mio : le pire, des flux d'objets enregistrés par ajout.
+        objects = 130_000,
         // Besoin de 12 Mio.
         pages = 10_000,
-        // 4 Mio + 3,3 octets par octet, besoin de 84 Mio : `COSWriter` écrit la révision en mémoire, puis la recopie.
-        revisionBytes = 24 * MIB,
+        // 4 Mio + 3,3 octets par octet, besoin de 78 Mio : `COSWriter` écrit la révision en mémoire, puis la recopie.
+        revisionBytes = 22 * MIB,
         // Quatre fois la plus grande mémoire de travail mesurée par octet, nette du terme par flux (1,0, aux chiffrés) ;
         // jamais moins que la mémoire principale de PdfBox (`PdfMemory.MAIN_MEMORY_BYTES`), qu'un petit document garde.
         working = WorkingLimit(perInputByte = 4, baseBytes = 32 * MIB),
+    )
+
+    /** L'analyse d'une session, sous 2 Mio de mémoire principale ([PdfMemory.SESSION_MAIN_MEMORY_BYTES]) ; au-delà, rendue seulement. */
+    val VIEW = ToolLimits(
+        // Besoin de 12 Mio, presque tout fixe : celui de Pivoter, pour ne pas refuser un scan. Sous 144 Mio de tas, il tient
+        // dans la part d'une session, sans la marge de deux.
+        inputBytes = ROTATE.inputBytes.ceiling,
+        // 8 Mio + 2 octets par octet, besoin de 16 Mio.
+        encryptedInputBytes = 4 * MIB,
+        // 8 Mio + 0,44 Kio par objet, besoin de 15,8 Mio.
+        objects = 18_000,
+        // Besoin de 12 Mio, comme l'entrée.
+        pages = ROTATE.pages.ceiling,
+        // Une session n'écrit pas de révision.
+        revisionBytes = ROTATE.revisionBytes.ceiling,
+        working = ROTATE.working,
     )
 }
