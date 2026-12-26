@@ -36,13 +36,12 @@ class DetectionNeedTest {
             file.outputStream().buffered().use { mixedChain(it, entries = (Limits.ROTATE.objects.ceiling - 1).toInt()) }
             assertThat(detected(file)).isEqualTo(HiddenRevision.NONE)
 
-            val heapMiB = (Runtime.getRuntime().maxMemory() / MIB).toInt()
-            val idle = needOf(heapMiB) {}
-            val detecting = needOf(heapMiB) { detected(file) }
+            val idle = HeapNeed.inThisProcess {}
+            val detecting = HeapNeed.inThisProcess { detected(file) }
 
             val run = ProofExport.run(context, "detection").apply { mkdirs() }
             File(run, "resume.json").writeText(
-                JSONObject().put("heap_mib", heapMiB).put("objects", Limits.ROTATE.objects.ceiling)
+                JSONObject().put("heap_mib", HeapNeed.heapMiB).put("objects", Limits.ROTATE.objects.ceiling)
                     .put("idle", idle.json()).put("detecting", detecting.json()).toString(1),
             )
             assertThat(detecting).isInstanceOf(HeapNeed.Need.Measured::class.java)
@@ -57,19 +56,6 @@ class DetectionNeedTest {
         val chain = StructureCheck.chain(bytes)
         check(chain.sound && chain.sections.size == 2) { "chaîne mal écrite : elle ne se jugerait pas" }
         Limits.ROTATE.hiddenRevision(bytes, chain) {}
-    }
-
-    /** Le besoin de [work] dans ce processus, sur un tas de [heapMiB] Mio. */
-    private fun needOf(heapMiB: Int, work: () -> Unit): HeapNeed.Need = HeapNeed.search(heapMiB) { ballastMiB ->
-        try {
-            val ballast = List(ballastMiB) { ByteArray(MIB) }
-            work()
-            // Relu après le travail : le lest reste tenu jusque-là.
-            check(ballast.size == ballastMiB)
-            HeapNeed.Trial.Passed
-        } catch (expected: OutOfMemoryError) {
-            HeapNeed.Trial.OutOfMemory
-        }
     }
 
     /** Une table de [entries] objets en usage, dont le trailer nomme un flux de références d'une entrée (`/XRefStm`). */
@@ -88,8 +74,6 @@ class DetectionNeedTest {
     }
 
     private companion object {
-        const val MIB = 1 shl 20
-
         /** L'entrée du flux de références, de largeurs `[1 1 1]` : le type 0, libre, qui ne déclare rien. */
         const val FREE_ENTRY = "\u0000\u0000\u0000"
     }
