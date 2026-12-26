@@ -125,6 +125,8 @@ class PageWordsTest {
     /** PdfBox ferait de chaque nombre d'un tracé un objet, et bien plus : un graphique en prenait 25 s (D-062, D.4.2). */
     @Test
     fun aPathIsNotReadByPdfBox() {
+        // La police, et ce que PdfBox charge à sa première lecture : hors du compte.
+        assertThat(reading(page(text("fin"))).texts()).containsExactly("fin")
         val pdf = page("1.25 2.5 l ".repeat(PATHS) + text("fin")).write(File(owned, "traces.pdf"))
 
         TestOpenings.opened(pdf, owned).use { opened ->

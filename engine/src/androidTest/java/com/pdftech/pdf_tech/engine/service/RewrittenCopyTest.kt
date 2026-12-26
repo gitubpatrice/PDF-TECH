@@ -133,20 +133,24 @@ internal class RewrittenCopyTest {
         assertThat(descriptorsOnCopies()).isEqualTo(0)
     }
 
-    /** Le plafond dépassé, la mesure n'est pas finie : elle n'a pas lu tous les objets, mesurés un à un quand il est haut. */
+    /**
+     * La mesure s'arrête au plafond qu'elle dépasse. Deux copies refusées, donc sans écriture, qui lirait aussi le point
+     * d'annulation : l'une juste sous ce que pèse la copie, sa mesure presque entière ; l'autre bien avant.
+     */
     @Test
     fun theMeasureOfACopyStopsAtItsCeiling() {
         val file = swelling()
-        val bytes = file.length()
-        val checkpoints = listOf(tightened(), tightened(inputBytes = bytes, encryptedInputBytes = bytes)).map { limits ->
+        val whole = (copyOf(file) as Made.Written).reader.use { it.statSize }
+
+        val (late, early) = listOf(whole / 3 - 1, file.length()).map { bytes ->
+            val limits = tightened(inputBytes = bytes, encryptedInputBytes = bytes)
             var calls = 0
             checkpoint = { calls++ }
-            val made = copyOf(file, limits = limits)
-            (made as? Made.Written)?.reader?.close()
+            assertThat(endOf(copyOf(file, limits = limits))).isEqualTo(JobEnd.Refused(listOf(limits.rewrittenBytes.exceeded)))
             calls
         }
 
-        assertThat(checkpoints.last()).isLessThan(checkpoints.first() - MEMBERS)
+        assertThat(early).isLessThan(late - MEMBERS / 4)
     }
 
     /** La place qui manque avant d'écrire refuse la copie (`NotEnoughSpace`), sans rien créer. */
