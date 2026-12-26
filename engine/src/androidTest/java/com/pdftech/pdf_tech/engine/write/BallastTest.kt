@@ -1,5 +1,6 @@
 package com.pdftech.pdf_tech.engine.write
 
+import android.os.storage.StorageManager
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.common.truth.Truth.assertThat
 import org.junit.After
@@ -9,18 +10,20 @@ import java.io.File
 import java.util.UUID
 
 /**
- * Le lest des tests de la place ([Ballast]), éprouvé : le disque qu'il remplit le reste, quoi qu'Android rende de son
- * côté pendant le test. Émulateurs seulement, comme le lest.
+ * Le lest des tests de la place ([Ballast]), éprouvé : le disque qu'il remplit le reste, et la place qu'il laisse ne grandit
+ * pas, quoi qu'Android rende de son côté pendant le test. Émulateurs seulement, comme le lest.
  */
 class BallastTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private val given = File(context.noBackupFilesDir, "rendu-${UUID.randomUUID()}")
     private val regained = File(context.noBackupFilesDir, "regagne-${UUID.randomUUID()}")
+    private val cached = File(context.cacheDir, "cache-${UUID.randomUUID()}")
 
     @After
     fun tearDown() {
         given.delete()
         regained.delete()
+        cached.delete()
     }
 
     /**
@@ -42,7 +45,26 @@ class BallastTest {
         assertThat(regained.length()).isLessThan(GIVEN_BYTES / 2L)
     }
 
+    /** Les caches qu'Android vide une fois le lest posé ne rendent pas de place : il n'en restait plus. */
+    @Test
+    fun aBallastLeavesNoCacheForAndroidToEmpty() {
+        assumeTrue("lest sur un émulateur seulement", onEmulator())
+        cached.writeBytes(ByteArray(CACHED_BYTES))
+
+        Ballast(context).use { ballast ->
+            ballast.leave(LEFT_BYTES)
+            emptyCaches()
+
+            assertThat(allocatableBytes()).isLessThan(LEFT_BYTES + CACHED_BYTES / 2)
+        }
+    }
+
+    private fun allocatableBytes(): Long = context.getSystemService(StorageManager::class.java)
+        .run { getAllocatableBytes(getUuidForPath(context.noBackupFilesDir)) }
+
     private companion object {
         const val GIVEN_BYTES = 4 shl 20
+        const val CACHED_BYTES = 32 shl 20
+        const val LEFT_BYTES = 16L shl 20
     }
 }

@@ -78,10 +78,11 @@ internal class Ballast(context: Context) : AutoCloseable {
     /**
      * Leste le disque pour qu'il ne reste à l'appli que [bytes] octets allouables, au sens d'Android
      * (`getAllocatableBytes` : place libre et caches des autres applis, moins la réserve de stockage bas) ; un lest
-     * précédent est d'abord retiré.
+     * précédent est d'abord retiré, et les caches vidés ([emptyCaches]).
      */
     fun leave(bytes: Long) {
         clear()
+        emptyCaches()
         val weight = allocatableBytes() - bytes
         check(weight > 0) { "le disque n'a déjà plus $bytes octets allouables" }
         take(weight)
@@ -145,6 +146,16 @@ internal class Ballast(context: Context) : AutoCloseable {
         close()
         shell("mkdir -p $DIRECTORY")
     }
+}
+
+/**
+ * Vide les caches de toutes les applis. Android ne compte pas comme allouables ceux qui tiennent dans sa réserve, mais
+ * son surveillant du stockage bas, qui passe chaque minute, les vide quand même : la place que le lest vient de prendre
+ * reviendrait (14 Mio, vu sur l'API 34). Émulateurs seulement, comme le lest.
+ */
+internal fun emptyCaches() {
+    check(onEmulator()) { "les caches d'un téléphone ne se vident pas" }
+    shell("pm trim-caches $MORE_THAN_ANY_DISK")
 }
 
 /**

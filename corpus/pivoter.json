@@ -2198,7 +2198,7 @@
     "input": true,
     "output": true
    },
-   "rotation": "HALF"
+   "rotation": "QUARTER"
   },
   {
    "id": "p6--signe-xref-faux--sans-mot-de-passe",

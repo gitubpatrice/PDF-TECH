@@ -1541,6 +1541,11 @@ PLACE += [Sabotage(*entry, sources=TEST_SOURCES) for entry in [
      "            fillDisk(ownPart)" + NL,
      "",
      "BallastTest#aDiskKeptFullTakesBackTheRoomGivenBack"),
+    # Le surveillant du stockage bas d'Android vidait des caches entre le lest et la copie : un témoin de `place` rouge.
+    ("lest posé sans vider les caches", "write/Disk.kt",
+     "        emptyCaches()" + NL,
+     "",
+     "BallastTest#aBallastLeavesNoCacheForAndroidToEmpty"),
 ]]
 
 PIVOTER = [Sabotage(*entry) for entry in [
@@ -3360,7 +3365,7 @@ SESSIONS = [Sabotage(*entry) for entry in [
      "SessionLossTest#anOriginalRewrittenBetweenTwoRendersLosesItsSessionAlone"),
     ("original changé vu après son rendu", "service/ServedSession.kt",
      "showsOriginal && file.hasChanged -> RenderResult.Ended.also",
-     "showsOriginal && file.hasChanged -> mark.around(page) { open.render(page, frame) }.let { RenderResult.Ended }.also",
+     "showsOriginal && file.hasChanged -> mark.around(Passage(page)) { open.render(page, frame) }.let { RenderResult.Ended }.also",
      "SessionLossTest#anOriginalRewrittenBetweenTwoRendersLosesItsSessionAlone"),
     ("original changé que `:pdf` ne dit pas", "service/ServedSession.kt",
      "        if (originalChanged) sent { listener.originalChanged() }" + NL,

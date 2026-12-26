@@ -250,17 +250,15 @@ class PageWordsTest {
         assertThat(cancelled.calls).isLessThan(1_100)
     }
 
+    /** Un signe sans chiffre arrête PdfBox au milieu de la page, dont les filtres sont bons. */
     @Test
     fun aPagePdfBoxCannotReadLeavesTheOthers() {
-        val pdf = document(text("avant"), text("perdu"), text("suite")).put(
-            CONTENT + 1,
-            stream(text("perdu"), more = "/Filter /Inconnu"),
-        )
+        val pdf = document(text("avant"), text("lu") + " + " + text("perdu"), text("suite"))
 
         opened(pdf).use { opened ->
             val readings = pagesOf(opened).map { PageWords(opened, CEILING).of(it) {} }
 
-            assertThat(readings.map { it.texts() }).containsExactly(listOf("avant"), emptyList<String>(), listOf("suite")).inOrder()
+            assertThat(readings.map { it.texts() }).containsExactly(listOf("avant"), listOf("lu"), listOf("suite")).inOrder()
             assertThat(readings.map { it.isComplete }).containsExactly(true, false, true).inOrder()
         }
     }

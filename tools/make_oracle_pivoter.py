@@ -21,8 +21,9 @@ qui la précède :
   pages que l'utilisateur voit : celles que lit PDFium, le lecteur de PdfRenderer, ou, quand PDFium refuse le
   fichier, celles que la réparation de qpdf retrouve (D-061, E1).
 
-La rotation demandée alterne d'un cas à l'autre entre le quart, le demi et les trois quarts de tour ; le script
-s'arrête si l'un d'eux manque à l'un des deux modes d'enregistrement. Il nomme aussi un cas par famille, que la
+La rotation demandée alterne d'un cas à l'autre entre le quart, le demi et les trois quarts de tour, sauf pour les
+cas de QUARTER_ONLY, dont la preuve tient au quart de tour ; le script s'arrête si une rotation manque à l'un des deux
+modes d'enregistrement. Il nomme aussi un cas par famille, que la
 matrice annule et fait passer par un tube.
 """
 from __future__ import annotations
@@ -40,6 +41,12 @@ from make_corpus import RIGHTS, pdfium_opens  # noqa: E402
 from make_corpus_p6 import Case, Encryption, Facts, Kind, Source, expected  # noqa: E402
 
 ROTATIONS = ("QUARTER", "HALF", "THREE_QUARTERS")
+
+# Les fichiers qui se tournent toujours d'un quart de tour : la matrice n'y voit la rotation que par les dimensions
+# des pages, qu'un demi-tour ne change pas. p6/signe-hybride est le seul dont le PdfRenderer d'Android 11 à 15 ne voit
+# pas la révision (D-061, E4) : un fichier ajouté au corpus l'avait décalé au demi-tour, et la matrice ne prouvait plus
+# rien de cette révision cachée (vu par le banc, le 2026-12-26).
+QUARTER_ONLY = frozenset({"p6/signe-hybride.pdf"})
 
 # Un enregistrement complet, rien à accepter : ce que donne un fichier sain, ni signé ni chiffré, ou un fichier abîmé
 # que la réparation de PdfBox rend lisible (sa structure se réécrit).
@@ -246,7 +253,9 @@ def oracle(facts: dict[str, dict], real: dict[str, dict]) -> dict:
     premier."""
     cases = [c for group in (facts, real) for name in sorted(group) for c in cases_of(name, group[name])]
     for index, c in enumerate(cases):
-        c["rotation"] = ROTATIONS[index % len(ROTATIONS)]
+        c["rotation"] = "QUARTER" if c["input"] in QUARTER_ONLY else ROTATIONS[index % len(ROTATIONS)]
+    if missing := QUARTER_ONLY - {c["input"] for c in cases}:
+        raise SystemExit(f"absent du corpus, alors que sa rotation est fixée : {sorted(missing)}")
     ids = [c["id"] for c in cases]
     if len(set(ids)) != len(ids):
         raise SystemExit("deux cas du même nom")
