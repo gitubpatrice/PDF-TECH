@@ -1,5 +1,6 @@
 package com.pdftech.pdf_tech.engine.text
 
+import android.os.Debug
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.common.truth.Truth.assertThat
 import com.pdftech.pdf_tech.engine.contract.LimitKind
@@ -105,6 +106,34 @@ class PageWordsTest {
 
         assertThat(reading.texts()).containsExactly("A".repeat(200))
         assertThat(reading.isComplete).isFalse()
+    }
+
+    /** Le texte d'une page dessinée est celui de la page nue, dans un formulaire aussi, après une image en ligne aussi. */
+    @Test
+    fun aDrawingAroundTheTextTakesNothingFromIt() {
+        val drawing = "0.5 g 1.5 2 m 3 4 l S"
+        val image = "BI /W 1 /H 1 /BPC 8 /CS /G ID x EI"
+        val pdf = page("$image Q $drawing ${text("un")} $drawing /F0 Do $drawing ${text("trois", y = 500)} $drawing")
+            .put(FORM, form("$drawing ${text("deux", y = 600)} $drawing"))
+
+        val reading = reading(pdf, maxCharacters = 100)
+
+        assertThat(reading.texts()).containsExactly("un", "deux", "trois").inOrder()
+        assertThat(reading.isComplete).isTrue()
+    }
+
+    /** PdfBox ferait de chaque nombre d'un tracé un objet, et bien plus : un graphique en prenait 25 s (D-062, D.4.2). */
+    @Test
+    fun aPathIsNotReadByPdfBox() {
+        val pdf = page("1.25 2.5 l ".repeat(PATHS) + text("fin")).write(File(owned, "traces.pdf"))
+        val allocated = { Debug.getRuntimeStat("art.gc.bytes-allocated").toLong() }
+
+        TestOpenings.opened(pdf, owned).use { opened ->
+            val page = PageTree.of(opened.document.documentCatalog.cosObject) {}.slots.single()
+            val before = allocated()
+            assertThat(PageWords(opened, maxCharacters = 100).of(page) {}.texts()).containsExactly("fin")
+            assertThat((allocated() - before) / PATHS).isLessThan(BYTES_OF_A_PATH)
+        }
     }
 
     /** PdfBox empile les opérandes jusqu'à l'opérateur qui les prend, et lit un tableau d'un seul tenant. */
@@ -422,6 +451,10 @@ class PageWordsTest {
         /** Les caractères de « abcd efg », espace comprise. */
         const val CEILING = 8
         const val DEPTH = 40
+
+        /** Assez de tracés pour que le reste de la lecture ne compte plus, et ce que chacun peut allouer. */
+        const val PATHS = 50_000
+        const val BYTES_OF_A_PATH = 200L
 
         /** Le plafond de la mémoire de travail, et ce qu'un formulaire y décode à chaque dessin. */
         const val WORKING_BYTES = 1024L * 1024

@@ -26,6 +26,7 @@ import java.io.InputStream
  *   un glyphe ;
  * - chaque opérateur rend à sa fin la mémoire de travail qu'il a prise, et un manque de place arrête la page, même avalé
  *   sous un `Do` ([OpenedDocument.reading]) : mille formulaires-bombes se décoderaient sinon chacun jusqu'au plafond ;
+ * - les tracés et les couleurs ne lui parviennent pas ([UnpaintedContent]) ;
  * - les articles ne séparent pas les glyphes : PdfBox chercherait chacun d'eux dans tous les rectangles de la page, tous
  *   deux au choix du fichier. PDFium ne les lit pas non plus.
  */
@@ -35,6 +36,10 @@ internal class GlyphCollector(
     private val checkpoint: () -> Unit,
 ) : PDFTextStripper() {
     private val cache = opened.document.resourceCache
+    private val operators = ExecutedOperators()
+
+    /** Ce que PdfBox lit d'un contenu : sans ses tracés, et compté. */
+    private val reading: (InputStream) -> InputStream = { budget.counting(UnpaintedContent(it, operators, checkpoint)) }
 
     /** PdfBox a sauté une part du contenu, un formulaire abîmé par exemple, et continué. */
     var hasSkipped = false
@@ -60,6 +65,7 @@ internal class GlyphCollector(
 
     override fun processOperator(operator: Operator, operands: List<COSBase>) {
         checkpoint()
+        operators.add(operator.name)
         budget.operator(operator.name) { opened.reading { super.processOperator(operator, operands) } }
     }
 
@@ -105,11 +111,11 @@ internal class GlyphCollector(
 
         override fun getResources(): PDResources? = cached
 
-        override fun getContents(): InputStream? = super.getContents()?.let(budget::counting)
+        override fun getContents(): InputStream? = super.getContents()?.let(reading)
     }
 
     /** Le formulaire [form], son contenu compté comme celui de la page. */
     private inner class Form(form: PDFormXObject) : PDFormXObject(form.cosObject, cache) {
-        override fun getContents(): InputStream = budget.counting(super.getContents())
+        override fun getContents(): InputStream = reading(super.getContents())
     }
 }
