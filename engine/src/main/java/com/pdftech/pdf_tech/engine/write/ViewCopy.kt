@@ -11,10 +11,11 @@ import java.io.FileDescriptor
 import java.io.IOException
 
 /**
- * La copie réécrite d'une session de la visionneuse, sans nom sur le disque (D-062, B.5.3, point 5) : [writer], pour
- * l'écrire, et [reader], en lecture seule, pour PdfRenderer (le `dup` d'un descripteur en écriture en garderait le mode
- * et la position). Ce sont deux ouvertures du même fichier, dont le nom est effacé avant toute écriture : aucun
- * processus ne l'ouvre par son chemin, et la fermeture de ses descripteurs la libère, toute mort du processus aussi.
+ * Un document que `:pdf` écrit pour PdfRenderer, sans nom sur le disque : la copie réécrite d'une session de la visionneuse
+ * (D-062, B.5.3, point 5), ou le calque des annotations d'une page (D.4.3). [writer] l'écrit ; [reader], en lecture seule,
+ * va à PdfRenderer (le `dup` d'un descripteur en écriture en garderait le mode et la position). Ce sont deux ouvertures du
+ * même fichier, dont le nom est effacé avant toute écriture : aucun processus ne l'ouvre par son chemin, et la fermeture de
+ * ses descripteurs la libère, toute mort du processus aussi.
  * [close] ferme ceux qui restent ouverts.
  */
 internal class ViewCopy private constructor(

@@ -111,7 +111,7 @@ internal class RewrittenCopy(
         val created = workspace.viewCopy().also { copy = it }
         document.document.isAllSecurityToBeRemoved = true
         val output = ParcelFileDescriptor.AutoCloseOutputStream(created.writer)
-        FullWriter.write(document.document, BoundedOutput(output, bytes, checkpoint)) {}
+        FullWriter.write(document.document, BoundedOutput.buffered(output, bytes, checkpoint)) {}
     }
 
     /**

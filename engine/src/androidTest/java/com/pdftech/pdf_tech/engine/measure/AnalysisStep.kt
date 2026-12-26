@@ -14,6 +14,7 @@ import com.pdftech.pdf_tech.engine.document.DocumentOpener
 import com.pdftech.pdf_tech.engine.document.Limits
 import com.pdftech.pdf_tech.engine.raster.PdfRendererOpener
 import com.pdftech.pdf_tech.engine.service.FileStamp
+import com.pdftech.pdf_tech.engine.service.OverlayLimits
 import com.pdftech.pdf_tech.engine.service.PdfBoxOpener
 import com.pdftech.pdf_tech.engine.service.SessionAnalysis
 import com.pdftech.pdf_tech.engine.service.SessionInput
@@ -34,7 +35,7 @@ internal class AnalysisStep(private val request: MeasureRequest, workspace: Work
     private val outcome = OutcomeListener()
     private val analysis = SessionAnalysis(
         SessionRequest(0, InputRef(0), request.case.password?.let(::Password), WorkspaceRef("mesure"), analysis = true),
-        SessionRules(PdfRendererOpener, SessionLimits(Limits.ROTATE, Limits.ROTATE, pageCharacters = 0), pdfBox = countingPoints()),
+        SessionRules(PdfRendererOpener, SessionLimits(Limits.ROTATE, Limits.ROTATE, 0, OverlayLimits(0, 0)), pdfBox = countingPoints()),
         outcome,
         open = { true },
         originalChanged = { outcome.seen = "original changé" },

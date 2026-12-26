@@ -19,12 +19,13 @@ internal class Tools(heapBytes: Long) : ToolDispatcher {
      * Les plafonds d'une session de la visionneuse, PROVISOIRES : la partie C mesure les siens, et retranche leur réserve
      * du tas des outils. D'ici là, un outil et une session analysée, chacun à son plafond, peuvent manquer de mémoire
      * ensemble. Son entrée a ceux de Pivoter, au même tas ; son analyse, ceux de Pivoter sur le sixième du tas, la valeur
-     * prudente de C1 ; une page, [PAGE_CHARACTERS].
+     * prudente de C1 ; une page, [PAGE_CHARACTERS] ; le calque de ses annotations, [OVERLAY].
      */
     val sessionLimits = SessionLimits(
         input = rotate,
         analysis = Limits.ROTATE.forHeap(heapBytes / ANALYSIS_HEAP_SHARE),
         pageCharacters = PAGE_CHARACTERS,
+        overlay = OVERLAY,
     )
 
     override fun route(request: ToolRequest<*>): DocumentWork = when (request) {
@@ -42,6 +43,9 @@ internal class Tools(heapBytes: Long) : ToolDispatcher {
 
         /** Bien plus qu'une page de texte dense, une dizaine de milliers ; provisoire, aucune mesure ne le fixe encore. */
         private const val PAGE_CHARACTERS = 50_000
+
+        /** Provisoire aussi : le premier palier de chaque mesure de D.4.2. */
+        private val OVERLAY = OverlayLimits(annotations = 250, bytes = 2L * 1024 * 1024)
 
         /**
          * Le répartiteur du processus qui l'appelle, `:pdf` en production. ART fixe la limite de son tas au démarrage

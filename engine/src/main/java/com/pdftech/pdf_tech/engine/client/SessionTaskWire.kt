@@ -18,6 +18,10 @@ internal sealed interface SessionDemand : Parcelable {
     /** Les occurrences de [query], de la page [from] à la dernière, puis de la première à celle d'avant [from] (D.3). */
     @Parcelize
     data class Search(val query: String, val from: Int) : SessionDemand
+
+    /** Le calque des annotations de la page de rang [page] (D.4.3). */
+    @Parcelize
+    data class Overlay(val page: Int) : SessionDemand
 }
 
 /** L'enveloppe d'une demande ; [id], unique dans sa session, vient du client, qui l'annule et l'accuse par lui. */
@@ -62,6 +66,10 @@ internal sealed interface SessionTaskEnd : Parcelable {
     @Parcelize
     data class Searched(val isTruncated: Boolean) : SessionTaskEnd
 
+    /** Ce que la session sait maintenant du calque de la page. */
+    @Parcelize
+    data class Overlaid(val overlay: KnownOverlay) : SessionTaskEnd
+
     @Parcelize
     data class Failed(val failure: Failure) : SessionTaskEnd
 
@@ -73,6 +81,9 @@ internal sealed interface SessionTaskEnd : Parcelable {
     @Parcelize
     data object Cancelled : SessionTaskEnd
 }
+
+/** Ce qu'une session retient du calque d'une page : prêt, rien à dessiner, ou rien qui se dessine. */
+internal enum class KnownOverlay { READY, NOTHING, NOT_DRAWABLE }
 
 /** L'enveloppe de la fin d'une tâche de session. */
 @Parcelize

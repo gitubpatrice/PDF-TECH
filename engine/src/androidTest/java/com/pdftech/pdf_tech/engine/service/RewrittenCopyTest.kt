@@ -204,7 +204,7 @@ internal class RewrittenCopyTest {
         pdfBox: PdfBoxOpener = PdfBoxOpener(DocumentOpener::open),
         space: DiskSpace = DiskSpace.of(context),
     ): Made {
-        val rules = SessionRules(PdfRendererOpener, SessionLimits(limits, limits, pageCharacters = 0), pdfBox = pdfBox)
+        val rules = SessionRules(PdfRendererOpener, SessionLimits(limits, limits, 0, OverlayLimits(0, 0)), pdfBox = pdfBox)
         val workspace = Workspace(directory, space, PdfMemory.MAIN_MEMORY_BYTES)
         return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { descriptor ->
             RewrittenCopy(rules, workspace, INPUT, checkpoint = {}).of(descriptor, password)

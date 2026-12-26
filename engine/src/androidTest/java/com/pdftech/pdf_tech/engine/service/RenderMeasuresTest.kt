@@ -2,6 +2,7 @@ package com.pdftech.pdf_tech.engine.service
 
 import android.os.SystemClock
 import com.google.common.truth.Truth.assertWithMessage
+import com.pdftech.pdf_tech.engine.client.Passage
 import com.pdftech.pdf_tech.engine.client.RenderMark
 import com.pdftech.pdf_tech.engine.contract.Outcome
 import com.pdftech.pdf_tech.engine.contract.PageFit
@@ -121,7 +122,7 @@ internal class RenderMeasuresTest : SessionHarness(EngineService::class.java) {
         val mark = RenderMark(directoryOf(heavyWorkspace))
         val nanos = List(REPEATS) {
             val holding = scope.async { rendered(holder, heavy.page, CAP) }
-            check(waitUntil(TIMEOUT_MILLIS) { mark.blamedFor(null) == heavy.page }) { "${heavy.name} sans sa marque" }
+            check(waitUntil(TIMEOUT_MILLIS) { mark.blamedFor(null) == Passage(heavy.page) }) { "${heavy.name} sans sa marque" }
             val (rendering, nanos) = timed { rendered(session, page.page, CAP) }
             val held = runBlocking { holding.await() }
             check(rendering is Rendering.Rendered) { "${page.name} p. ${page.page} sous concurrence : $rendering" }
@@ -159,12 +160,12 @@ internal class RenderMeasuresTest : SessionHarness(EngineService::class.java) {
     }
 
     /**
-     * Si [mark] nomme [page] avant que [over] soit vrai, sondée à chaque milliseconde : une ouverture brève passerait
+     * Si [mark] nomme [passage] avant que [over] soit vrai, sondée à chaque milliseconde : une ouverture brève passerait
      * entre deux sondages de [waitUntil].
      */
-    private fun markedBefore(mark: RenderMark, page: Int, over: () -> Boolean): Boolean {
+    private fun markedBefore(mark: RenderMark, passage: Passage, over: () -> Boolean): Boolean {
         while (!over()) {
-            if (mark.blamedFor(null) == page) return true
+            if (mark.blamedFor(null) == passage) return true
             Thread.sleep(1)
         }
         return false

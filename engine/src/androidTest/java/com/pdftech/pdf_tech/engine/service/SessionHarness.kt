@@ -28,7 +28,10 @@ import com.pdftech.pdf_tech.engine.client.SessionCalls
 import com.pdftech.pdf_tech.engine.client.SessionListener
 import com.pdftech.pdf_tech.engine.client.SessionOpening
 import com.pdftech.pdf_tech.engine.client.SessionRequest
+import com.pdftech.pdf_tech.engine.client.SessionTaskEnd
 import com.pdftech.pdf_tech.engine.client.SessionTaskRequest
+import com.pdftech.pdf_tech.engine.client.TaskEnd
+import com.pdftech.pdf_tech.engine.client.TaskPart
 import com.pdftech.pdf_tech.engine.contract.InputRef
 import com.pdftech.pdf_tech.engine.contract.Outcome
 import com.pdftech.pdf_tech.engine.contract.PageFit
@@ -225,7 +228,7 @@ internal abstract class SessionHarness(
      * Les règles des sessions de ce processus : PdfRenderer, ou [raster] ; les plafonds de Pivoter avant PdfRenderer,
      * ou [inputLimits] ; ceux de l'analyse de la production sur son tas, ou [analysisLimits] ; aucune attente d'une
      * place, ou [placeWaitMillis] ; l'ouverture de PdfBox de la production (l'analyse, la copie réécrite), ou [pdfBox] ;
-     * la sonde de chiffrement de la production, ou [prober].
+     * la sonde de chiffrement de la production, ou [prober] ; les plafonds du calque de la production, ou [overlay].
      */
     // LongParameterList : un paramètre par règle de `SessionRules`, chacun à sa valeur de production par défaut.
     @Suppress("LongParameterList")
@@ -236,7 +239,8 @@ internal abstract class SessionHarness(
         placeWaitMillis: Long = 0,
         pdfBox: PdfBoxOpener = PdfBoxOpener(DocumentOpener::open),
         prober: EncryptionProber = EncryptionProber(DocumentOpener::probe),
-    ) = SessionRules(raster, SessionLimits(inputLimits, analysisLimits, PAGE_CHARACTERS), placeWaitMillis, pdfBox, prober)
+        overlay: OverlayLimits = Tools.ofThisProcess().sessionLimits.overlay,
+    ) = SessionRules(raster, SessionLimits(inputLimits, analysisLimits, PAGE_CHARACTERS, overlay), placeWaitMillis, pdfBox, prober)
 
     /** [test] sur un lien du service de la sonde, délié à la fin. */
     protected fun withLink(test: (EngineConnection) -> Unit) {
@@ -334,6 +338,20 @@ internal abstract class SessionHarness(
         override fun released() {
             releases.incrementAndGet()
             released.complete(Unit)
+        }
+    }
+
+    /** L'écouteur d'une tâche qui n'accuse rien. */
+    protected class HeldTask : ISessionTaskListener.Stub() {
+        val parts = AtomicInteger()
+        val end = CompletableDeferred<SessionTaskEnd>()
+
+        override fun partial(part: TaskPart) {
+            parts.incrementAndGet()
+        }
+
+        override fun finished(end: TaskEnd) {
+            this.end.complete(end.end)
         }
     }
 

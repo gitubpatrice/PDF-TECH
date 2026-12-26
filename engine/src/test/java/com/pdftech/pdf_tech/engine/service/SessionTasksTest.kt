@@ -29,6 +29,7 @@ class SessionTasksTest {
             when (demand) {
                 is SessionDemand.Text -> CountedWork(demand.page)
                 is SessionDemand.Search -> CountedWork(demand.from)
+                is SessionDemand.Overlay -> CountedWork(demand.page)
             }
         },
         step = { work, checkpoint ->

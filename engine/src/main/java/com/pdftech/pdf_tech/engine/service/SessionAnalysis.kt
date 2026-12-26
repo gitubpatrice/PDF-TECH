@@ -151,16 +151,21 @@ internal class SessionAnalysis(
      */
     private fun judged(file: SessionInput.Readable, workspace: Workspace, rasterPages: Int): AnalysisEnd =
         admittedRead(file.descriptor, limits, workspace, slot::check) { channel, memory ->
-            opened(rules.pdfBox.open(channel, request.password, memory, slot::check), file, rasterPages)
+            opened(rules.pdfBox.open(channel, request.password, memory, slot::check), file, workspace, rasterPages)
         }.orIfRefused { AnalysisEnd.RenderOnly(RenderOnlyReason.TOO_LARGE) }
 
     /**
      * Le verdict sur ce qu'a donné l'ouverture de [file] : un refus de PdfBox (mot de passe, illisible) laisse le document se
-     * regarder (B1) ; ouvert, la session le tient, et ses faits sont jugés sous `OpenedDocument.checked`.
+     * regarder (B1) ; ouvert, la session le tient, avec [workspace], et ses faits sont jugés sous `OpenedDocument.checked`.
      */
-    private fun opened(opening: Opening, file: SessionInput.Readable, rasterPages: Int): AnalysisEnd = when (opening) {
+    private fun opened(
+        opening: Opening,
+        file: SessionInput.Readable,
+        workspace: Workspace,
+        rasterPages: Int,
+    ): AnalysisEnd = when (opening) {
         is Opening.Refused -> AnalysisEnd.RenderOnly(RenderOnlyReason.UNREADABLE)
-        is Opening.Opened -> opening.document.also { document = AnalysedDocument(it, file) }.let { opened ->
+        is Opening.Opened -> opening.document.also { document = AnalysedDocument(it, file, workspace) }.let { opened ->
             opened.checked { verdictOn(opened.facts, rasterPages) }
         }
     }

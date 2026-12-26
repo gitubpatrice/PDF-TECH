@@ -596,7 +596,7 @@ open class ProbeService(private val graceMillis: Long = GRACE_MILLIS) : Service(
             Workspaces(root, space, mainMemoryBytes = 0),
             SessionRules(
                 raster,
-                Tools.ofThisProcess().sessionLimits.let { SessionLimits(INPUT_LIMITS, it.analysis, it.pageCharacters) },
+                Tools.ofThisProcess().sessionLimits.let { SessionLimits(INPUT_LIMITS, it.analysis, it.pageCharacters, it.overlay) },
                 PLACE_WAIT_MILLIS,
                 ProbeAnalysis,
                 ProbeEncryption,

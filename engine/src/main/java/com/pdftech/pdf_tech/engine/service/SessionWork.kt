@@ -8,6 +8,7 @@ import com.pdftech.pdf_tech.engine.client.exhaustsEngine
 import com.pdftech.pdf_tech.engine.contract.Failure
 import com.pdftech.pdf_tech.engine.document.OpenedDocument
 import com.pdftech.pdf_tech.engine.document.PageTree
+import com.pdftech.pdf_tech.engine.write.Workspace
 import com.tom_roush.pdfbox.cos.COSDictionary
 
 /**
@@ -18,10 +19,11 @@ internal fun interface SessionWork {
     fun next(document: AnalysedDocument, checkpoint: () -> Unit): SessionStep
 
     companion object {
-        /** Le travail que [demand] demande ; une page y porte [pageCharacters] caractères au plus. */
-        fun of(demand: SessionDemand, pageCharacters: Int): SessionWork = when (demand) {
-            is SessionDemand.Text -> TextWork(demand.page, pageCharacters)
-            is SessionDemand.Search -> SearchWork(demand, pageCharacters)
+        /** Le travail que [demand] demande, sous [limits] ; [overlays], ce que la session sait des calques de ses pages. */
+        fun of(demand: SessionDemand, limits: SessionLimits, overlays: PageOverlays): SessionWork = when (demand) {
+            is SessionDemand.Text -> TextWork(demand.page, limits.pageCharacters)
+            is SessionDemand.Search -> SearchWork(demand, limits.pageCharacters)
+            is SessionDemand.Overlay -> OverlayWork(demand.page, limits.overlay, overlays)
         }
     }
 }
@@ -44,8 +46,15 @@ internal fun sessionTaskEndOf(end: JobEnd): SessionTaskEnd = when {
     else -> SessionTaskEnd.Failed(Failure.Internal)
 }
 
-/** Le document qu'une session analysée tient ouvert, lu de [file], et les places de ses pages, relevées à la première. */
-internal class AnalysedDocument(val opened: OpenedDocument, private val file: SessionInput.Readable) : AutoCloseable {
+/**
+ * Le document qu'une session analysée tient ouvert, lu de [file], les places de ses pages, relevées à la première, et l'espace
+ * où la session écrit ([workspace]).
+ */
+internal class AnalysedDocument(
+    val opened: OpenedDocument,
+    private val file: SessionInput.Readable,
+    val workspace: Workspace,
+) : AutoCloseable {
     private var slots: List<COSDictionary>? = null
 
     /** L'original n'est plus celui de l'ouverture (D-062, C.1, point 4). */

@@ -1,7 +1,6 @@
 package com.pdftech.pdf_tech.engine.write
 
 import com.pdftech.pdf_tech.engine.contract.OutputFile
-import java.io.BufferedOutputStream
 import java.io.Closeable
 import java.io.File
 import java.io.FileOutputStream
@@ -26,8 +25,7 @@ internal class PendingOutput internal constructor(
     checkpoint: () -> Unit,
 ) : Closeable {
     /** Le flux de la sortie. Celui qui l'écrit peut le fermer ; [commit] le ferme de toute façon. */
-    val stream: OutputStream =
-        BoundedOutput(BufferedOutputStream(FileOutputStream(part), BUFFER_BYTES), limitBytes, checkpoint)
+    val stream: OutputStream = BoundedOutput.buffered(FileOutputStream(part), limitBytes, checkpoint)
 
     private var committed = false
 
@@ -49,9 +47,5 @@ internal class PendingOutput internal constructor(
         } finally {
             if (!committed) part.delete()
         }
-    }
-
-    private companion object {
-        const val BUFFER_BYTES = 64 * 1024
     }
 }

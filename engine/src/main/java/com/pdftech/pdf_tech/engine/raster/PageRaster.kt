@@ -44,6 +44,12 @@ internal fun interface RasterOpener {
      * ne lui donne alors aucun chiffré que PdfBox lit (B.5.3, point 1).
      */
     val refusalSpoils: Boolean get() = false
+
+    /**
+     * Il dessine lui-même les champs de formulaire : PdfRenderer, à partir de l'API 35, pour une appli qui la vise
+     * (`PlatformDrawingTest` ; D-062, D.4, point 1). Le calque des annotations les lui laisse alors.
+     */
+    val drawsFields: Boolean get() = false
 }
 
 /** Ce que rend l'ouverture d'un document à rendre. */
@@ -71,6 +77,12 @@ internal interface RasterDocument : AutoCloseable {
      * pas la page, ou si la région du cadre la manque. L'appelant possède l'image.
      */
     fun render(page: Int, frame: PageFrame): RasterImage?
+
+    /**
+     * Dessine la première page de ce document, un calque, par-dessus [image], une page rendue au cadre [frame] : au même
+     * endroit, à la même échelle. Faux, sans rien dessiner, si elle ne se charge pas ou n'a pas la taille de cette page.
+     */
+    fun drawOver(image: RasterImage, frame: PageFrame): Boolean
 
     override fun close()
 }
@@ -101,6 +113,8 @@ internal object PdfRendererOpener : RasterOpener {
     override val takesPassword: Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM
 
     override val refusalSpoils: Boolean = Build.VERSION.SDK_INT <= Build.VERSION_CODES.O_MR1
+
+    override val drawsFields: Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM
 
     override fun open(file: ParcelFileDescriptor, password: Password?): RasterOpening {
         require(password == null || takesPassword) { "un mot de passe que PdfRenderer ne prend pas" }
@@ -150,6 +164,12 @@ private class PdfRendererDocument(private val renderer: PdfRenderer) : RasterDoc
         PageFit.render(size, frame)?.let { plan -> RasterImage(drawn(opened, plan), size) }
     }
 
+    override fun drawOver(image: RasterImage, frame: PageFrame): Boolean = loaded(0)?.use { opened ->
+        val plan = PageFit.render(image.page, frame)?.takeIf { sizeOf(opened) == image.page }
+        if (plan != null) draw(opened, plan, image.image)
+        plan != null
+    } ?: false
+
     /**
      * La page [index], ouverte, si PdfRenderer la charge ; nulle sinon (D-062, B.5.4.1). Jusqu'à l'API 34, une page
      * qu'il ne charge pas lève « cannot load page » ; à partir de l'API 35, elle s'ouvre de taille nulle, et son rendu
@@ -178,19 +198,23 @@ private class PdfRendererDocument(private val renderer: PdfRenderer) : RasterDoc
         var drawn = false
         try {
             image.eraseColor(Color.WHITE)
-            if (plan.scale > 0f) {
-                val transform = Matrix().apply {
-                    setScale(plan.scale, plan.scale)
-                    postTranslate(plan.dx, plan.dy)
-                }
-                page.render(image, null, transform, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-            }
+            draw(page, plan, image)
             drawn = true
         } finally {
             // Ses pixels sont dans le tas natif : une image ratée est rendue tout de suite, pas au ramasse-miettes.
             if (!drawn) image.recycle()
         }
         return image
+    }
+
+    /** Dessine [page] sur [image] selon [plan], par-dessus ce qui y est. */
+    private fun draw(page: PdfRenderer.Page, plan: PageRender, image: Bitmap) {
+        if (plan.scale <= 0f) return
+        val transform = Matrix().apply {
+            setScale(plan.scale, plan.scale)
+            postTranslate(plan.dx, plan.dy)
+        }
+        page.render(image, null, transform, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
     }
 
     private fun sizeOf(page: PdfRenderer.Page) = PageSize(page.width.toFloat(), page.height.toFloat())

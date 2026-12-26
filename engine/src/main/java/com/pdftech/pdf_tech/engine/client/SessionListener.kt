@@ -34,8 +34,9 @@ internal class SessionListener(private val link: EngineConnection) : ISessionLis
 
     /**
      * La perte que `:pdf` a dite de cette session, la première : son tas épuisé par elle ([exhausted]), l'original
-     * changé ([originalChanged]). Rangée ici avant ce qui finit la session, sa libération ou la mort de `:pdf`, dont elle
-     * est la raison (C.1, points 3 et 4) : la `ClientSession`, qui n'existe peut-être pas encore, la lit d'abord ([loss]).
+     * changé ([originalChanged]), ou, en réponse à un rendu, son calque refusé ([RenderResult.OverlayRefused]). Rangée ici
+     * avant ce qui finit la session, sa libération ou la mort de `:pdf`, dont elle est la raison (C.1, points 3 et 4) : la
+     * `ClientSession`, qui n'existe peut-être pas encore, la lit d'abord ([loss]).
      */
     val lost = CompletableDeferred<SessionLoss>()
 

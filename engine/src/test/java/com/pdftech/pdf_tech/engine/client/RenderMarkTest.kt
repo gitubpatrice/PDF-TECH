@@ -26,6 +26,16 @@ class RenderMarkTest {
     }
 
     @Test
+    fun `the pass of an overlay blames the overlay, not its page`() {
+        val overlay = Passage(LONGEST_PAGE, isOverlay = true)
+
+        val during = mark.around(overlay) { markFile().length() to mark.blamedFor(StopCause.RenderDeadline) }
+
+        assertThat(during).isEqualTo(RenderMark.SIZE.toLong() to overlay)
+        assertThat(mark.blamedFor(cause = null)).isNull()
+    }
+
+    @Test
     fun `a pass that throws is unmarked too`() {
         assertThrows<IllegalStateException> { mark.around(PAGE) { error("page refusée") } }
 
@@ -78,7 +88,7 @@ class RenderMarkTest {
     fun `a pass whose mark cannot be written still happens`() {
         val gone = RenderMark(File(workspace, "absent"))
 
-        assertThat(gone.around(PAGE) { PAGE }).isEqualTo(PAGE)
+        assertThat(gone.around(PAGE) { "fait" }).isEqualTo("fait")
         assertThat(gone.blamedFor(cause = null)).isNull()
     }
 
@@ -86,8 +96,9 @@ class RenderMarkTest {
     private fun markFile(): File = workspace.listFiles().orEmpty().single()
 
     private companion object {
-        const val PAGE = 7
-        const val LONG_PAGE = 1234
+        val PAGE = Passage(7)
+        val LONG_PAGE = Passage(1234)
+        const val LONGEST_PAGE = Int.MAX_VALUE
 
         /** Les arrêts demandés pour une raison qui n'est pas le passage en cours. */
         val ASKED = listOf(StopCause.Watchdog, StopCause.Exhausted, StopCause.RendererSpoiled)

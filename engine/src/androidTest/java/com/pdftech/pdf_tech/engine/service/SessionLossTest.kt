@@ -8,6 +8,7 @@ import android.os.SystemClock
 import com.google.common.truth.Truth.assertThat
 import com.pdftech.pdf_tech.engine.client.EngineProcess
 import com.pdftech.pdf_tech.engine.client.InputSource
+import com.pdftech.pdf_tech.engine.client.Passage
 import com.pdftech.pdf_tech.engine.client.RenderMark
 import com.pdftech.pdf_tech.engine.client.RenderResult
 import com.pdftech.pdf_tech.engine.client.SessionCalls
@@ -55,7 +56,7 @@ internal class SessionLossTest : SessionHarness() {
         assertThat(mark.blamedFor(null)).isNull()
 
         val slow = scope.async { session.render(PAGE, SLOW) }
-        assertMarked(mark, PAGE)
+        assertMarked(mark, Passage(PAGE))
         assertThat(awaited(slow)).isInstanceOf(Rendering.Rendered::class.java)
         assertThat(mark.blamedFor(null)).isNull()
 
@@ -174,13 +175,13 @@ internal class SessionLossTest : SessionHarness() {
         val workspace = newWorkspace()
         val session = open(pages, workspace)
         val slow = scope.async { session.render(PAGE, SLOW) }
-        assertMarked(markIn(workspace), PAGE)
+        assertMarked(markIn(workspace), Passage(PAGE))
 
         process.link().stop(StopCause.Watchdog)
 
         assertThat(awaited(slow)).isEqualTo(Rendering.Ended)
         assertThat(ended(session)).isEqualTo(SessionState.Ended(SessionLoss.EngineStopped))
-        assertThat(markIn(workspace).blamedFor(null)).isEqualTo(PAGE)
+        assertThat(markIn(workspace).blamedFor(null)).isEqualTo(Passage(PAGE))
     }
 
     /**
@@ -292,7 +293,7 @@ internal class SessionLossTest : SessionHarness() {
 
         assertEndsAtTheDeadline {
             val caller = scope.launch { session.render(PAGE, STUCK) }
-            assertMarked(markIn(workspace), PAGE)
+            assertMarked(markIn(workspace), Passage(PAGE))
             caller.cancel()
             assertThat(ended(session)).isEqualTo(SessionState.Ended(SessionLoss.PageStopped(PAGE)))
         }
@@ -331,7 +332,7 @@ internal class SessionLossTest : SessionHarness() {
         val stuck = open(pages, workspace, sessionsOf(process, PATIENT_MILLIS))
         val waiting = open(client = sessionsOf(process, DEADLINE_MILLIS))
         scope.launch { stuck.render(PAGE, STUCK) }
-        assertMarked(markIn(workspace), PAGE)
+        assertMarked(markIn(workspace), Passage(PAGE))
 
         assertEndsAtTheDeadline { assertThat(render(waiting, 0, FRAME)).isEqualTo(Rendering.Ended) }
 
@@ -396,9 +397,9 @@ internal class SessionLossTest : SessionHarness() {
     /** La marque des passages de la session de [workspace], que le client lit. */
     private fun markIn(workspace: WorkspaceRef) = RenderMark(directoryOf(workspace))
 
-    /** [mark] nomme [page] avant le délai : le passage a commencé, et dure. */
-    private fun assertMarked(mark: RenderMark, page: Int) {
-        assertThat(waitUntil(TIMEOUT_MILLIS) { mark.blamedFor(null) == page }).isTrue()
+    /** [mark] nomme [passage] avant le délai : il a commencé, et dure. */
+    private fun assertMarked(mark: RenderMark, passage: Passage) {
+        assertThat(waitUntil(TIMEOUT_MILLIS) { mark.blamedFor(null) == passage }).isTrue()
     }
 
     /** [session] rend sa page lentement, encore et encore, jusqu'à sa fin. */

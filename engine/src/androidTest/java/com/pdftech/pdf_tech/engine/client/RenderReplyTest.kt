@@ -5,6 +5,7 @@ import android.graphics.Color
 import android.os.Parcel
 import android.os.Parcelable
 import com.google.common.truth.Truth.assertThat
+import com.pdftech.pdf_tech.engine.contract.Annotations
 import com.pdftech.pdf_tech.engine.contract.PageSize
 import kotlinx.parcelize.parcelableCreator
 import org.junit.Test
@@ -14,28 +15,36 @@ class RenderReplyTest {
     /** Chaque réponse sans image se relit telle qu'écrite. */
     @Test
     fun eachReplyWithoutAnImageIsReadAsItWasWritten() {
-        val replies =
-            listOf(RenderResult.PageUnrenderable, RenderResult.Ended, RenderResult.Busy, RenderResult.Exhausted)
+        val replies = listOf(
+            RenderResult.PageUnrenderable,
+            RenderResult.Ended,
+            RenderResult.Busy,
+            RenderResult.Exhausted,
+            RenderResult.OverlayRefused,
+        )
         for (result in replies) assertThat(crossed(result)).isEqualTo(result)
     }
 
-    /** Une page rendue traverse avec sa taille et ses pixels, et l'image écrite en réponse est recyclée. */
+    /** Une page rendue traverse avec sa taille, ses annotations et ses pixels, et l'image écrite en réponse est recyclée. */
     @Test
     fun aRenderedPageCrossesWithItsSizeAndIsRecycledBehind() {
-        val image = image()
-        val expected = image.copy(Bitmap.Config.ARGB_8888, false)
+        for (annotations in Annotations.entries) {
+            val image = image()
+            val expected = image.copy(Bitmap.Config.ARGB_8888, false)
 
-        val read = crossed(RenderResult.Rendered(image, SIZE)) as RenderResult.Rendered
+            val read = crossed(RenderResult.Rendered(image, SIZE, annotations)) as RenderResult.Rendered
 
-        assertThat(read.page).isEqualTo(SIZE)
-        assertThat(read.image.sameAs(expected)).isTrue()
-        assertThat(image.isRecycled).isTrue()
+            assertThat(read.page).isEqualTo(SIZE)
+            assertThat(read.annotations).isEqualTo(annotations)
+            assertThat(read.image.sameAs(expected)).isTrue()
+            assertThat(image.isRecycled).isTrue()
+        }
     }
 
     /** Une image qui ne s'écrit pas ne laisse dans la réponse que son échec : un rang, rien de ce qui la précédait. */
     @Test
     fun anImageThatCannotBeWrittenLeavesOnlyItsFailure() {
-        val unwritable = RenderResult.Rendered(image().apply { recycle() }, SIZE)
+        val unwritable = RenderResult.Rendered(image().apply { recycle() }, SIZE, Annotations.NONE)
 
         val written = parcelled({ RenderReply(unwritable).writeToParcel(this, 0) }) { dataSize() }
 
@@ -46,8 +55,9 @@ class RenderReplyTest {
     /** Une réponse dont l'image manque, ou d'un rang inconnu, est une page impossible à rendre, sans lever dans l'appli. */
     @Test
     fun aReplyThatCannotBeReadIsAnUnrenderablePage() {
-        val headOfARenderedPage = 3 * Int.SIZE_BYTES
-        assertThat(crossed(RenderResult.Rendered(image(), SIZE), headOfARenderedPage)).isEqualTo(RenderResult.PageUnrenderable)
+        val headOfARenderedPage = 4 * Int.SIZE_BYTES
+        val rendered = RenderResult.Rendered(image(), SIZE, Annotations.NONE)
+        assertThat(crossed(rendered, headOfARenderedPage)).isEqualTo(RenderResult.PageUnrenderable)
 
         val unknown = parcelled({ writeInt(UNKNOWN) }) { parcelableCreator<RenderReply>().createFromParcel(this) }
         assertThat(unknown.result).isEqualTo(RenderResult.PageUnrenderable)

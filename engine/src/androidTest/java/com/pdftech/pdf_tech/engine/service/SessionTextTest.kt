@@ -40,7 +40,6 @@ import kotlinx.coroutines.withTimeout
 import org.junit.Before
 import org.junit.Test
 import java.io.File
-import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Le texte d'une page à travers la frontière (D-062, D.2.3) : `:probe` lit, ce processus reçoit. Les croisements des tâches se
@@ -281,20 +280,6 @@ internal class SessionTextTest : SessionHarness() {
         val content = "$STRAY " + (1..WORDS / WORDS_OF_A_FORM).joinToString(" ") { "q 1 0 0 1 10 ${it * 5} cm /F0 Do Q" }
         return ContentPdf.document(content, more = "/Type /Page").put(ContentPdf.FORM, ContentPdf.form(form))
             .write(File(directoryOf(newWorkspace()), "longue.pdf"))
-    }
-
-    /** L'écouteur d'une tâche qui n'accuse rien. */
-    private class HeldTask : ISessionTaskListener.Stub() {
-        val parts = AtomicInteger()
-        val end = CompletableDeferred<SessionTaskEnd>()
-
-        override fun partial(part: TaskPart) {
-            parts.incrementAndGet()
-        }
-
-        override fun finished(end: TaskEnd) {
-            this.end.complete(end.end)
-        }
     }
 
     private companion object {

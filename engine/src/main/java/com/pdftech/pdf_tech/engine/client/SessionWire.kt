@@ -3,6 +3,7 @@ package com.pdftech.pdf_tech.engine.client
 import android.graphics.Bitmap
 import android.os.Parcel
 import android.os.Parcelable
+import com.pdftech.pdf_tech.engine.contract.Annotations
 import com.pdftech.pdf_tech.engine.contract.InputRef
 import com.pdftech.pdf_tech.engine.contract.PageSize
 import com.pdftech.pdf_tech.engine.contract.Password
@@ -37,7 +38,8 @@ internal fun renderOnlyReasonOf(wire: Int): RenderOnlyReason =
     RenderOnlyReason.entries.getOrElse(wire) { RenderOnlyReason.INTERNAL }
 
 /**
- * La réponse d'un rendu sur le fil : le rang de son [result], puis, d'une page rendue, la taille de la page et son image.
+ * La réponse d'un rendu sur le fil : le rang de son [result], puis, d'une page rendue, sa taille, le rang de ce qu'elle
+ * montre de ses annotations, et son image.
  * Les pixels voyagent hors du tampon de la transaction (`Bitmap.writeToParcel`, comme Read Files Tech).
  *
  * Une image qui ne s'écrit pas (la mémoire partagée manque), ou que l'appli ne sait pas lire, se dit
@@ -51,8 +53,13 @@ internal class RenderReply(val result: RenderResult) : Parcelable {
         private const val RENDERED = 0
 
         /** Les réponses sans image, dont les rangs sur le fil suivent [RENDERED]. */
-        private val bare =
-            listOf(RenderResult.PageUnrenderable, RenderResult.Ended, RenderResult.Busy, RenderResult.Exhausted)
+        private val bare = listOf(
+            RenderResult.PageUnrenderable,
+            RenderResult.Ended,
+            RenderResult.Busy,
+            RenderResult.Exhausted,
+            RenderResult.OverlayRefused,
+        )
 
         override fun RenderReply.write(parcel: Parcel, flags: Int) = when (result) {
             is RenderResult.Rendered -> parcel.writeRendered(result, flags)
@@ -75,6 +82,7 @@ internal class RenderReply(val result: RenderResult) : Parcelable {
                 writeInt(RENDERED)
                 writeFloat(rendered.page.width)
                 writeFloat(rendered.page.height)
+                writeInt(rendered.annotations.ordinal)
                 rendered.image.writeToParcel(this, flags)
             } catch (expected: RuntimeException) {
                 // Ce qui en est déjà écrit s'enlève : la réponse ne dit que son échec.
@@ -90,7 +98,8 @@ internal class RenderReply(val result: RenderResult) : Parcelable {
         @Suppress("TooGenericExceptionCaught")
         private fun Parcel.readRendered(): RenderResult = try {
             val page = PageSize(readFloat(), readFloat())
-            RenderResult.Rendered(Bitmap.CREATOR.createFromParcel(this), page)
+            val annotations = Annotations.entries[readInt()]
+            RenderResult.Rendered(Bitmap.CREATOR.createFromParcel(this), page, annotations)
         } catch (expected: RuntimeException) {
             RenderResult.PageUnrenderable
         }
@@ -99,8 +108,8 @@ internal class RenderReply(val result: RenderResult) : Parcelable {
 
 /** Ce que `:pdf` répond à un rendu (B7). */
 internal sealed interface RenderResult {
-    /** L'image de la page, et la taille de la page. */
-    class Rendered(val image: Bitmap, val page: PageSize) : RenderResult
+    /** L'image de la page, la taille de la page, et ce que l'image montre de ses annotations. */
+    class Rendered(val image: Bitmap, val page: PageSize, val annotations: Annotations) : RenderResult
 
     /** La session ne rend plus rien : fermée, en cours de libération, ou servie par un processus qui va s'arrêter. */
     data object Ended : RenderResult
@@ -113,4 +122,7 @@ internal sealed interface RenderResult {
 
     /** Le rendu a épuisé le tas de `:pdf`, le premier : le client arrête le processus (C.2). */
     data object Exhausted : RenderResult
+
+    /** Le calque de la page a perdu PdfRenderer en étant refusé (Android 8) : le client arrête le processus (D-062, D.4.3). */
+    data object OverlayRefused : RenderResult
 }

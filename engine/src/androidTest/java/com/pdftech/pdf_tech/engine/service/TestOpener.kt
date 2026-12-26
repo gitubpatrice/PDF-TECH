@@ -10,7 +10,8 @@ import com.pdftech.pdf_tech.engine.write.Workspace
 import java.util.concurrent.CopyOnWriteArrayList
 
 /**
- * L'ouvreur des sessions servies dans le processus du test ([SessionCopyTest], [SessionRouteCorpusTest]) : PdfRenderer,
+ * L'ouvreur des sessions servies dans le processus du test ([SessionCopyTest], [SessionRouteCorpusTest]), et de la sonde dont
+ * les calques, des copies aussi, sont refusés ([RefusedOverlayProbeService]) : PdfRenderer,
  * qui note ce qu'il reçoit ([given]). Pour un original ou une copie, [originals] ou [copies] répondent à sa place, s'ils
  * ne sont pas nuls ; [beforeOriginal] passe avant tout original, [beforeCopy] avant toute copie. [spoilsOnRefusal], ce
  * que le choix en sait : vrai, un refus le perd, et le choix demande la copie de précaution, comme sous Android 8 ; faux,
@@ -30,6 +31,7 @@ internal class TestOpener(
     private var spoiled = false
 
     override val takesPassword: Boolean get() = PdfRendererOpener.takesPassword
+    override val drawsFields: Boolean get() = PdfRendererOpener.drawsFields
     override val refusalSpoils: Boolean get() = spoilsOnRefusal ?: PdfRendererOpener.refusalSpoils
     override val isSpoiled: Boolean get() = spoiled || PdfRendererOpener.isSpoiled
 

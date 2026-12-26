@@ -116,8 +116,9 @@ internal class Workspace(
     }
 
     /**
-     * La copie réécrite d'une session de la visionneuse, sans nom ([ViewCopy] ; D-062, B.5.3, point 5), dans `view/`,
-     * créé au besoin et vidé de ce qu'un plantage y a laissé : une session à la fois par espace, une copie à la fois.
+     * Un document de plus pour PdfRenderer, sans nom ([ViewCopy] ; D-062, B.5.3, point 5, et D.4.3), dans `view/`, créé au
+     * besoin et vidé de ce qu'un plantage y a laissé : une session à la fois par espace, sur un seul fil. Ceux d'avant,
+     * déjà sans nom, y restent.
      *
      * @throws IOException `view/` ne se crée pas, ou c'est un lien ; la copie ne se crée pas sans nom.
      */

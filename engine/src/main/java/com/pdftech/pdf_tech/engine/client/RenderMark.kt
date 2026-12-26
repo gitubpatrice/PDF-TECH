@@ -4,9 +4,12 @@ import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
 
+/** Un passage dans le natif de PdfRenderer : la page qu'il rend, ou le calque de ses annotations ([isOverlay] ; D-062, D.4). */
+internal data class Passage(val page: Int, val isOverlay: Boolean = false)
+
 /**
  * La marque des passages d'une session dans le natif de PdfRenderer (D-062, A3 ; B.3), dans son espace de travail
- * ([directory]) : `:pdf` y écrit le numéro de la page avant d'y entrer (0 pour l'ouverture et sa première page), et
+ * ([directory]) : `:pdf` y écrit le [Passage] avant d'y entrer (la page 0 pour l'ouverture et sa première page), et
  * l'efface au retour ([around]). Sous le verrou de rendu, un seul passage a lieu à la fois : une marque restée à la mort
  * de `:pdf` nomme la page sur laquelle il est mort, et la session qui la rendait ([blamedFor]).
  *
@@ -25,12 +28,12 @@ internal class RenderMark(directory: File) {
     private val file = File(directory, NAME)
 
     /**
-     * [block], un passage dans le natif pour la page [page], sous sa marque, que le blanc remplace au retour. Une marque
+     * [block], le passage [passage] dans le natif, sous sa marque, que le blanc remplace au retour. Une marque
      * qui ne s'écrit pas (le disque plein dès l'ouverture) ne l'empêche pas : la mort qui suivrait ne serait imputée à
      * personne.
      */
-    fun <T> around(page: Int, block: () -> T): T {
-        write("$page$END")
+    fun <T> around(passage: Passage, block: () -> T): T {
+        write("${if (passage.isOverlay) OVERLAY else ""}${passage.page}$END")
         try {
             return block()
         } finally {
@@ -51,26 +54,27 @@ internal class RenderMark(directory: File) {
     }
 
     /**
-     * La page que la mort de `:pdf`, arrêté pour [cause], impute à cette session : celle de sa marque, si personne n'a
-     * demandé l'arrêt ([cause] nulle) ou si un rendu a passé son échéance ; nulle sinon, ou sans marque entière. Les
+     * Le passage que la mort de `:pdf`, arrêté pour [cause], impute à cette session : celui de sa marque, si personne n'a
+     * demandé l'arrêt ([cause] nulle) ou si un rendu a passé son échéance ; nul sinon, ou sans marque entière. Les
      * autres arrêts ont leur raison ailleurs, que la marque d'un passage en cours ne change pas.
      */
-    fun blamedFor(cause: StopCause?): Int? = when (cause) {
+    fun blamedFor(cause: StopCause?): Passage? = when (cause) {
         null, StopCause.RenderDeadline -> read()
         StopCause.Watchdog, StopCause.Exhausted, StopCause.RendererSpoiled -> null
     }
 
-    private fun read(): Int? = try {
-        file.readText().trimEnd(BLANK).takeIf { it.endsWith(END) }?.removeSuffix(END)?.toIntOrNull()
+    private fun read(): Passage? = try {
+        val mark = file.readText().trimEnd(BLANK).takeIf { it.endsWith(END) }?.removeSuffix(END)
+        mark?.removePrefix(OVERLAY)?.toIntOrNull()?.let { Passage(it, isOverlay = mark.startsWith(OVERLAY)) }
     } catch (expected: IOException) {
         null
     }
 
     companion object {
-        /** La page de la marque de l'ouverture : PdfRenderer y lit aussi la taille de la première page. */
-        const val OPENING = 0
+        /** Le passage de l'ouverture : PdfRenderer y lit aussi la taille de la première page. */
+        val OPENING = Passage(page = 0)
 
-        /** La taille du fichier de la marque : le plus long numéro de page (dix chiffres), [END], et de la marge. */
+        /** La taille du fichier de la marque : [OVERLAY], le plus long numéro de page (dix chiffres), [END], de la marge. */
         const val SIZE = 16
 
         /** Ce qui complète une marque, et le fichier quand aucun passage n'a lieu. */
@@ -78,5 +82,8 @@ internal class RenderMark(directory: File) {
 
         private const val NAME = "rendering"
         private const val END = "\n"
+
+        /** Ce qui précède la page du passage de son calque. */
+        private const val OVERLAY = "+"
     }
 }

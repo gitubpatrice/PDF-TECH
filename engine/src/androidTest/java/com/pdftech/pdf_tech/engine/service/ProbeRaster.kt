@@ -23,7 +23,9 @@ import com.pdftech.pdf_tech.engine.raster.RasterOpening
  *   page qui bloque PdfRenderer ;
  * - [EXHAUSTING_WIDTH] : il manque de mémoire ; [EXHAUSTING_DISGUISED_WIDTH] : de même, sous la forme qu'Android lui
  *   donne parfois (`meansOutOfMemory`) ;
- * - [UNWRITABLE_WIDTH] : il rend une image déjà recyclée, que rien ne peut écrire dans la réponse.
+ * - [UNWRITABLE_WIDTH] : il rend une image déjà recyclée, que rien ne peut écrire dans la réponse ;
+ * - [OVERLAY_DYING_WIDTH], [OVERLAY_FAILING_WIDTH], [OVERLAY_EXHAUSTING_WIDTH] : la page se rend, et c'est son calque
+ *   (D.4.3) qui arrête `:probe`, lève ou manque de mémoire.
  * Un test choisit ainsi ce que fait un rendu, comme la sonde des outils lit ce qu'elle fait dans l'espace de travail.
  */
 internal object ProbeRaster : RasterOpener {
@@ -37,10 +39,15 @@ internal object ProbeRaster : RasterOpener {
     const val EXHAUSTING_WIDTH = 326
     const val EXHAUSTING_DISGUISED_WIDTH = 327
     const val UNWRITABLE_WIDTH = 328
+    const val OVERLAY_DYING_WIDTH = 329
+    const val OVERLAY_FAILING_WIDTH = 330
+    const val OVERLAY_EXHAUSTING_WIDTH = 331
 
     override val isSpoiled: Boolean get() = PdfRendererOpener.isSpoiled
 
     override val takesPassword: Boolean get() = PdfRendererOpener.takesPassword
+
+    override val drawsFields: Boolean get() = PdfRendererOpener.drawsFields
 
     override fun open(file: ParcelFileDescriptor, password: Password?): RasterOpening =
         when (val opening = PdfRendererOpener.open(file, password)) {
@@ -60,6 +67,15 @@ internal object ProbeRaster : RasterOpener {
                 EXHAUSTING_DISGUISED_WIDTH -> throw disguisedOutOfMemory()
             }
             return document.render(page, frame).also { if (frame.width == UNWRITABLE_WIDTH) it?.image?.recycle() }
+        }
+
+        override fun drawOver(image: RasterImage, frame: PageFrame): Boolean {
+            when (frame.width) {
+                OVERLAY_DYING_WIDTH -> die()
+                OVERLAY_FAILING_WIDTH -> error("calque refusé par la sonde")
+                OVERLAY_EXHAUSTING_WIDTH -> throw OutOfMemoryError("la sonde épuise le tas dans un calque")
+            }
+            return document.drawOver(image, frame)
         }
 
         /** Le ramasse-miettes, puis les finalisations : deux fois, ce qu'une finalisation libère y passant aussi. */

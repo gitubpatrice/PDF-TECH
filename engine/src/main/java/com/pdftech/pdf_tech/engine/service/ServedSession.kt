@@ -11,6 +11,7 @@ import com.pdftech.pdf_tech.engine.client.ISessionListener
 import com.pdftech.pdf_tech.engine.client.ISessionTaskListener
 import com.pdftech.pdf_tech.engine.client.JobEnd
 import com.pdftech.pdf_tech.engine.client.JobResult
+import com.pdftech.pdf_tech.engine.client.Passage
 import com.pdftech.pdf_tech.engine.client.RenderMark
 import com.pdftech.pdf_tech.engine.client.RenderReply
 import com.pdftech.pdf_tech.engine.client.RenderResult
@@ -56,9 +57,14 @@ internal class SessionRules(
 /**
  * Les plafonds d'une session : [input], ce qu'elle lit de son entrée avant PdfRenderer ([RenderSource]), la copie d'un tube
  * (B5.1), sa sonde de chiffrement et la détection d'une révision cachée (B.5) ; [analysis], son analyse (B.4, point 4) ;
- * [pageCharacters], les caractères que lit une tâche d'une page (D.1).
+ * [pageCharacters], les caractères que lit une tâche d'une page (D.1) ; [overlay], le calque des annotations d'une page (D.4).
  */
-internal class SessionLimits(val input: ToolLimits, val analysis: ToolLimits, val pageCharacters: Int)
+internal class SessionLimits(
+    val input: ToolLimits,
+    val analysis: ToolLimits,
+    val pageCharacters: Int,
+    val overlay: OverlayLimits,
+)
 
 /** Ce que le service donne à chacune de ses sessions : les espaces de travail de l'appli, et ses règles. */
 internal class SessionSupport(val workspaces: Workspaces, val rules: SessionRules)
@@ -104,9 +110,12 @@ internal class ServedSession(
         exhausted = exhausted,
     )
 
+    // Écrits par les tâches, lus par les rendus, sous le verrou de rendu.
+    private val overlays = PageOverlays(support.rules.raster)
+
     /** Ses tâches sur le document analysé (D.2.3), qui passent sur son fil, après l'analyse. */
     val tasks = SessionTasks(
-        workOf = { SessionWork.of(it, support.rules.limits.pageCharacters) },
+        workOf = { SessionWork.of(it, support.rules.limits, overlays) },
         step = analysis::step,
         post = thread::execute,
     )
@@ -193,7 +202,9 @@ internal class ServedSession(
     /**
      * Sous le verrou de rendu : une session fermée pendant que son rendu l'attendait ne rend plus rien (B8), ni une
      * session d'un processus qui va s'arrêter, son tas épuisé (C.2) ou PdfRenderer perdu (B6). L'original que PdfRenderer
-     * lirait, changé depuis l'ouverture, perd la session (C.1, point 4). Le rendu passe sous sa marque (A3).
+     * lirait, changé depuis l'ouverture, perd la session (C.1, point 4). Le rendu passe sous sa marque (A3), puis le calque de
+     * la page, s'il est prêt, se dessine par-dessus (D.4.3) ; son refus peut perdre PdfRenderer, et le processus s'arrête : le
+     * client le fait en le lisant, sinon `:pdf` lui-même.
      */
     private fun renderedNow(page: Int, frame: PageFrame): RenderResult {
         val stopping = EngineRuntime.isExhausted || support.rules.raster.isSpoiled
@@ -202,8 +213,9 @@ internal class ServedSession(
             open == null -> RenderResult.Ended
             showsOriginal && file.hasChanged -> RenderResult.Ended.also { close(originalChanged = true) }
             page !in 0 until open.pages -> RenderResult.PageUnrenderable
-            else -> mark.around(page) { open.render(page, frame) }
-                ?.let { RenderResult.Rendered(it.image, it.page) }
+            else -> mark.around(Passage(page)) { open.render(page, frame) }
+                ?.let { overlays.composed(page, it, frame, mark) }
+                ?.also { if (it == RenderResult.OverlayRefused) stopAfterGrace { true } }
                 ?: RenderResult.PageUnrenderable
         }
     }
@@ -271,7 +283,7 @@ internal class ServedSession(
 
     /**
      * La seule transition vers `RELEASED` (B2, B8), sur le fil de la session : sous le verrou de rendu, que le rendu en
-     * cours rend en finissant, le document et l'entrée se ferment ; puis celui de PdfBox, s'il a été analysé (B.4), sur
+     * cours rend en finissant, le document, les calques et l'entrée se ferment ; puis celui de PdfBox, s'il a été analysé (B.4), sur
      * son propre descripteur ; la place et la surveillance du client ; son binder la lâche ; puis [say] le dit au client.
      * Plus rien ne passe ensuite sur ce fil.
      */
@@ -279,6 +291,7 @@ internal class ServedSession(
         EngineRuntime.renderLock.withLock {
             document?.close()
             document = null
+            overlays.close()
             input?.closeQuietly()
             input = null
         }

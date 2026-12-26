@@ -57,6 +57,17 @@ public interface Session : AutoCloseable {
     public fun search(query: String, from: Int): Flow<SearchEvent>
 
     /**
+     * Prépare les annotations de la page [page] (de 0 à [pages] − 1), que PdfRenderer ne dessine pas : prêtes
+     * ([PageOverlay.Ready]), le prochain rendu de la page les montre ([Rendering.Rendered.annotations]). Une page rendue avant
+     * se redemande. Demandées pendant l'analyse, elles en attendent la fin ; une session qui ne fait que rendre n'en a pas
+     * ([PageOverlay.Unavailable]). Une page à la fois : une seconde attend la première. Une coroutine annulée arrête le
+     * travail.
+     *
+     * @throws IllegalArgumentException [page] n'est pas une page du document.
+     */
+    public suspend fun overlay(page: Int): PageOverlay
+
+    /**
      * Ferme la session sans attendre : plus rien ne s'y rend. Idempotent. Son espace de travail reste au moteur
      * jusqu'à [SessionState.Ended] (B4).
      */
@@ -147,8 +158,15 @@ public sealed interface SessionLoss {
     public data class PageStopped(val page: Int) : SessionLoss
 
     /**
-     * Le tas de `:pdf` s'est épuisé pendant l'analyse de ce document (C.1, point 3), ou une lecture de son texte (D.2.3) :
-     * rouvrir entame le budget. Rouvert sans analyse, il se rend encore ; la visionneuse en décide.
+     * `:pdf` s'est arrêté pendant que PdfRenderer dessinait les annotations de la page [page], ou les a refusées sous
+     * Android 8, ce qui le perd aussi (D-062, D.4) : rouvrir entame le budget, et la page se montre sans les redemander.
+     */
+    public data class OverlayStopped(val page: Int) : SessionLoss
+
+    /**
+     * Le tas de `:pdf` s'est épuisé pendant l'analyse de ce document (C.1, point 3), une lecture de son texte (D.2.3) ou la
+     * préparation de ses annotations (D.4.3) : rouvrir entame le budget. Rouvert sans analyse, il se rend encore ; la
+     * visionneuse en décide.
      */
     public data object OutOfMemory : SessionLoss
 
@@ -162,8 +180,15 @@ public sealed interface SessionLoss {
 
 /** L'issue d'un rendu de page. */
 public sealed interface Rendering {
-    /** L'image de la page, et la taille de la page, que l'écran n'avait peut-être pas encore (B1). */
-    public class Rendered(public val image: Bitmap, public val page: PageSize) : Rendering
+    /**
+     * L'image de la page, la taille de la page, que l'écran n'avait peut-être pas encore (B1), et ce qu'elle montre de ses
+     * annotations.
+     */
+    public class Rendered(
+        public val image: Bitmap,
+        public val page: PageSize,
+        public val annotations: Annotations,
+    ) : Rendering
 
     /** PdfRenderer n'a pas su rendre cette page ; les autres se rendent toujours (B6). */
     public data object PageUnrenderable : Rendering

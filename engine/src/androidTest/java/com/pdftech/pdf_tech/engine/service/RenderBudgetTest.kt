@@ -151,5 +151,7 @@ private class BudgetDocument(private val renderer: PdfRenderer) : RasterDocument
         RasterImage(image, size)
     }
 
+    override fun drawOver(image: RasterImage, frame: PageFrame): Boolean = error("un calque que le budget ne demande pas")
+
     override fun close() = renderer.close()
 }
