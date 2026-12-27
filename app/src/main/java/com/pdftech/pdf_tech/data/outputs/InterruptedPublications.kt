@@ -70,7 +70,9 @@ class InterruptedPublications @Inject constructor(
 
     /** Chacun à part : un fournisseur qui refuse, ou qui n'est plus là, n'empêche pas les autres. */
     suspend fun settle(leftovers: Leftovers) = withContext(io) {
-        leftovers.pendingRows.forEach { row -> loadOrFailure { MediaStoreTarget.remove(resolver, row) } }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            leftovers.pendingRows.forEach { row -> loadOrFailure { MediaStoreTarget.remove(resolver, row) } }
+        }
         leftovers.workingFiles.forEach { part -> SharedFolderTarget.discard(part, LocalDateTime.now()) }
         leftovers.journals.forEach { journal -> settle(journal) }
     }
