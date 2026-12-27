@@ -31,6 +31,7 @@
     <string name="document_pick">Choose a document</string>
     <string name="document_change">Change</string>
     <string name="document_unnamed">Unnamed document</string>
+    <string name="document_loading">Reading the name…</string>
     <string name="state_checking">Checking the document…</string>
     <string name="state_running">Working…</string>
     <string name="state_publishing">Saving…</string>
@@ -39,6 +40,7 @@
     <string name="consent_changed">The document has changed since it was checked. It has just been checked again.</string>
     <string name="leave_title">Stop the work?</string>
     <string name="leave_text">Nothing will be saved. Your document stays as it is.</string>
+    <string name="leave_text_saving">If saving has already started, it may still finish.</string>
     <string name="leave_stop">Stop</string>
     <string name="leave_stay">Stay</string>
     <string name="saved_title">Document saved</string>
@@ -46,8 +48,9 @@
     <string name="open_no_app">No app on this phone opens PDF files.</string>
     <string name="open_file_gone">This file can no longer be opened: it may have been deleted or moved.</string>
     <string name="not_saved">The document is ready, but it could not be saved.</string>
+    <string name="not_saved_elsewhere">It could not be saved in the place you chose. The file saved earlier is still there.</string>
     <string name="not_saved_left">An incomplete file could not be removed: %1$s</string>
-    <string name="not_saved_unrestored">“%1$s” could not be restored. PDF Tech kept its previous content: the home screen offers it.</string>
+    <string name="not_saved_unrestored">“%1$s” could not be restored. PDF Tech kept its previous content: you will find it on the app’s main page.</string>
 
     <!-- L'accueil : une publication que la mort de l'appli a coupée. -->
     <string name="interrupted_title">A save was interrupted</string>
@@ -66,6 +69,7 @@
     <string name="rescue_delete_text">It may be the only copy left of the original document.</string>
     <string name="rescue_delete_confirm">Delete</string>
     <string name="rescue_not_restored">The document could not be restored. Its previous content is still kept.</string>
+    <string name="rescue_not_saved">The previous content could not be saved. PDF Tech still has it.</string>
     <string name="rescue_handed_over">The previous content was handed to the app you chose. Check that it opens there before deleting it here.</string>
 
     <!-- Les refus du moteur : rien n'a été écrit. -->
@@ -126,7 +130,7 @@
     <string name="publish_destination_missing">The chosen place no longer exists.</string>
     <string name="publish_name_refused">This file name is not accepted there.</string>
     <string name="publish_already_there">A file with this name already exists. It was not touched: choose another name.</string>
-    <string name="publish_in_use">PDF Tech is already writing to this document, or has kept its previous content: see the home screen.</string>
+    <string name="publish_in_use">PDF Tech is already writing to this document, or has kept its previous content: see the app’s main page.</string>
     <string name="publish_other">Saving there failed.</string>
 
     <!-- La saisie d'un mot de passe. -->

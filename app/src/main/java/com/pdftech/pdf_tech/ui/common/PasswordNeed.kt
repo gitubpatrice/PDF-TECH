@@ -7,17 +7,17 @@ enum class PasswordNeed { OPENING, OWNER, BOTH }
 
 /**
  * Ce qu'il faut demander pour lever ce refus ; nul si ce n'en est pas un, ou si l'un de ses motifs tient quoi qu'on
- * tape : l'utilisateur chercherait en vain (docs/03-ARCHITECTURE.md §5). [bothGiven] : la demande portait déjà les deux
- * mots de passe, et un premier qui n'ouvre pas les redemande tous deux.
+ * tape : l'utilisateur chercherait en vain (docs/03-ARCHITECTURE.md §5). [answered] : ce à quoi la demande répondait
+ * déjà ; un mot de passe qui n'ouvre rien se redemande tel qu'il l'a été, celui du propriétaire comme les deux.
  */
-fun ToolProblem.passwordNeed(bothGiven: Boolean): PasswordNeed? {
-    val needs = (this as? ToolProblem.Refused)?.reasons?.map { it.passwordNeed(bothGiven) } ?: return null
+fun ToolProblem.passwordNeed(answered: PasswordNeed?): PasswordNeed? {
+    val needs = (this as? ToolProblem.Refused)?.reasons?.map { it.passwordNeed(answered) } ?: return null
     return if (null in needs) null else needs.filterNotNull().maxOrNull()
 }
 
-private fun Refusal.passwordNeed(bothGiven: Boolean): PasswordNeed? = when (this) {
+private fun Refusal.passwordNeed(answered: PasswordNeed?): PasswordNeed? = when (this) {
     Refusal.PasswordRequired -> PasswordNeed.OPENING
-    Refusal.WrongPassword -> if (bothGiven) PasswordNeed.BOTH else PasswordNeed.OPENING
+    Refusal.WrongPassword -> answered ?: PasswordNeed.OPENING
     is Refusal.RightDenied -> PasswordNeed.OWNER
     Refusal.RepairNeedsBothPasswords, Refusal.NotTheOwnerPassword, Refusal.WrongUserPassword -> PasswordNeed.BOTH
     Refusal.Unreadable, Refusal.CertificateEncryption, Refusal.UnknownEncryption, Refusal.RepairCannotKeepPasswords,

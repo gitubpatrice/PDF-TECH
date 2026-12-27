@@ -81,7 +81,7 @@ class HomeViewModelTest {
         val answer = answerTo(model) { save(ID, taken) }
 
         assertThat(answer.problem)
-            .containsExactly(uiText(R.string.not_saved), uiText(R.string.publish_already_there)).inOrder()
+            .containsExactly(uiText(R.string.rescue_not_saved), uiText(R.string.publish_already_there)).inOrder()
         assertThat(model.suspended.value).hasSize(1)
         assertThat(File(recovery, "copie-$ID").readText()).isEqualTo(BEFORE)
     }

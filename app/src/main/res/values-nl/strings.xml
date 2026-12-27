@@ -26,8 +26,9 @@
 
     <!-- L'écran commun des outils. -->
     <string name="document_pick">Een document kiezen</string>
-    <string name="document_change">Wijzigen</string>
+    <string name="document_change">Ander kiezen</string>
     <string name="document_unnamed">Naamloos document</string>
+    <string name="document_loading">Naam lezen…</string>
     <string name="state_checking">Document controleren…</string>
     <string name="state_running">Bezig met verwerken…</string>
     <string name="state_publishing">Opslaan…</string>
@@ -36,6 +37,7 @@
     <string name="consent_changed">Het document is veranderd sinds de controle. Het is zojuist opnieuw gecontroleerd.</string>
     <string name="leave_title">De taak stoppen?</string>
     <string name="leave_text">Er wordt niets opgeslagen. Je document blijft zoals het is.</string>
+    <string name="leave_text_saving">Als het opslaan al is begonnen, kan het toch nog worden voltooid.</string>
     <string name="leave_stop">Stoppen</string>
     <string name="leave_stay">Blijven</string>
     <string name="saved_title">Document opgeslagen</string>
@@ -43,8 +45,9 @@
     <string name="open_no_app">Geen enkele app op deze telefoon opent pdf-bestanden.</string>
     <string name="open_file_gone">Dit bestand kan niet meer worden geopend: het is misschien verwijderd of verplaatst.</string>
     <string name="not_saved">Het document is klaar, maar kon niet worden opgeslagen.</string>
+    <string name="not_saved_elsewhere">Opslaan op de gekozen plek is niet gelukt. Het eerder opgeslagen bestand is er nog.</string>
     <string name="not_saved_left">Een onvolledig bestand kon niet worden verwijderd: %1$s</string>
-    <string name="not_saved_unrestored">“%1$s” kon niet worden hersteld. PDF Tech heeft de vorige inhoud bewaard: die wordt op het startscherm aangeboden.</string>
+    <string name="not_saved_unrestored">“%1$s” kon niet worden hersteld. PDF Tech heeft de vorige inhoud bewaard: je vindt die op de startpagina van de app.</string>
 
     <!-- L'accueil : une publication que la mort de l'appli a coupée. -->
     <string name="interrupted_title">Het opslaan is onderbroken</string>
@@ -63,6 +66,7 @@
     <string name="rescue_delete_text">Dit is mogelijk het enige exemplaar dat van het oorspronkelijke document over is.</string>
     <string name="rescue_delete_confirm">Verwijderen</string>
     <string name="rescue_not_restored">Het document kon niet worden teruggezet. De vorige inhoud is nog steeds bewaard.</string>
+    <string name="rescue_not_saved">De vorige inhoud kon niet worden opgeslagen. PDF Tech bewaart die nog steeds.</string>
     <string name="rescue_handed_over">De vorige inhoud is overgedragen aan de gekozen app. Controleer of hij daar opent voordat je hem hier verwijdert.</string>
 
     <!-- Les refus du moteur : rien n'a été écrit. -->
@@ -123,7 +127,7 @@
     <string name="publish_destination_missing">De gekozen plek bestaat niet meer.</string>
     <string name="publish_name_refused">Deze bestandsnaam wordt daar niet geaccepteerd.</string>
     <string name="publish_already_there">Er bestaat al een bestand met deze naam. Het is niet aangeraakt: kies een andere naam.</string>
-    <string name="publish_in_use">PDF Tech schrijft al in dit document, of heeft de vorige inhoud ervan bewaard: zie het startscherm.</string>
+    <string name="publish_in_use">PDF Tech schrijft al in dit document, of heeft de vorige inhoud ervan bewaard: zie de startpagina van de app.</string>
     <string name="publish_other">Opslaan op die plek is mislukt.</string>
 
     <!-- La saisie d'un mot de passe. -->

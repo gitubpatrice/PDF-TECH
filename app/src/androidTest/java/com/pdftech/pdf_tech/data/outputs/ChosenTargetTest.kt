@@ -67,6 +67,16 @@ class ChosenTargetTest {
         assertNothingIsHeld()
     }
 
+    /** Un nom reçu est une donnée hostile (D-063, C3) : celui-ci renverse le sens d'écriture, et « fdp.exe » se lit « exe.pdf ». */
+    @Test
+    fun theNameTheProviderGivesIsMadeSafe() {
+        val document = documents.document("Contrat\u202Efdp.exe")
+
+        val result = publishNow(Destination.ChosenDocument(document))
+
+        assertThat(result).isEqualTo(PublishResult.Published(listOf(PublishedFile(document, "Contratfdp.exe"))))
+    }
+
     /** Le sélecteur rend le document existant quand l'utilisateur dit « remplacer » : l'ouvrir en écriture le viderait. */
     @Test
     fun aDocumentThatHoldsSomethingIsRefusedAndKept() {

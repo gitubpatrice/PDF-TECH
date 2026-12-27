@@ -6,10 +6,8 @@ import android.content.Intent
 import com.pdftech.pdf_tech.R
 import com.pdftech.pdf_tech.core.UiText
 import com.pdftech.pdf_tech.core.uiText
+import com.pdftech.pdf_tech.data.files.PDF_TYPE
 import com.pdftech.pdf_tech.data.outputs.PublishedFile
-
-/** Le type des documents que l'appli reçoit et rend. */
-const val PDF_TYPE = "application/pdf"
 
 /** Ouvre [file] dans l'appli que l'utilisateur préfère, en lecture ; ce qui l'empêche, ou nul. */
 fun Context.openElsewhere(file: PublishedFile): UiText? = handOver(

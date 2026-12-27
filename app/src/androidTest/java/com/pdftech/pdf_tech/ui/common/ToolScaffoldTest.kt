@@ -3,6 +3,9 @@ package com.pdftech.pdf_tech.ui.common
 import android.content.Context
 import android.net.Uri
 import androidx.annotation.StringRes
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -12,6 +15,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
 import com.pdftech.pdf_tech.R
+import com.pdftech.pdf_tech.data.files.DocumentInfo
 import com.pdftech.pdf_tech.data.files.Documents
 import com.pdftech.pdf_tech.data.work.WorkLease
 import com.pdftech.pdf_tech.engine.client.Engine
@@ -81,6 +85,19 @@ class ToolScaffoldTest {
         compose.runOnUiThread { tool.saveInto(document) }
 
         assertThat(abandoned).containsExactly(document)
+    }
+
+    /** Un fournisseur en ligne peut tarder : ce n'est pas un document sans nom. */
+    @Test
+    fun aDocumentIsUnnamedOnlyOnceItsProviderAnswered() {
+        val uri = Uri.parse("content://essai/document/entree.pdf")
+        var document by mutableStateOf(ChosenDocument(uri, info = null))
+        compose.setContent { DocumentCard(document, onChange = {}) }
+        text(R.string.document_loading).assertIsDisplayed()
+
+        document = ChosenDocument(uri, DocumentInfo(name = null, size = null))
+
+        text(R.string.document_unnamed).assertIsDisplayed()
     }
 
     private fun text(@StringRes id: Int) = compose.onNodeWithText(context.getString(id))

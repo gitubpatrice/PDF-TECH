@@ -51,7 +51,7 @@ class DocumentsTest {
     }
 
     /** Un fournisseur en ligne qui attend le réseau : l'annulation va jusqu'à lui, et l'ouverture cesse. */
-    @Test
+    @Test(timeout = STOPPED_MILLIS)
     fun anOpeningThatWaitsStopsWhenCancelled() {
         val uri = fickle.document("Contrat.pdf")
         fickle.mood(Mood.NeverAnswers)
@@ -101,5 +101,8 @@ class DocumentsTest {
     private companion object {
         /** Le temps que l'ouverture arrive chez le fournisseur : annulée avant, elle ne partirait même pas. */
         const val OPENING_MILLIS = 500L
+
+        /** Une ouverture que rien n'arrête attendrait sans fin, et le test avec elle. */
+        const val STOPPED_MILLIS = 30_000L
     }
 }

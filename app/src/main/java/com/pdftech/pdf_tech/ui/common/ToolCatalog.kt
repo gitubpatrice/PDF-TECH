@@ -15,7 +15,15 @@ enum class ToolCatalog(
     @param:StringRes val summary: Int,
     /** Le verbe de son bouton principal. */
     @param:StringRes val action: Int,
+    /** Ce que le nom d'une sortie ajoute à celui de l'entrée. */
+    @param:StringRes val suffix: Int,
     val icon: ImageVector,
 ) {
-    Rotate(R.string.tool_rotate_title, R.string.tool_rotate_summary, R.string.tool_rotate_action, Icons.Outlined.RotateRight),
+    Rotate(
+        title = R.string.tool_rotate_title,
+        summary = R.string.tool_rotate_summary,
+        action = R.string.tool_rotate_action,
+        suffix = R.string.rotate_output_suffix,
+        icon = Icons.Outlined.RotateRight,
+    ),
 }

@@ -28,6 +28,7 @@
     <string name="document_pick">Choisir un document</string>
     <string name="document_change">Changer</string>
     <string name="document_unnamed">Document sans nom</string>
+    <string name="document_loading">Lecture du nom…</string>
     <string name="state_checking">Vérification du document…</string>
     <string name="state_running">Traitement en cours…</string>
     <string name="state_publishing">Enregistrement…</string>
@@ -36,6 +37,7 @@
     <string name="consent_changed">Le document a changé depuis sa vérification. Il vient d’être vérifié de nouveau.</string>
     <string name="leave_title">Arrêter le travail ?</string>
     <string name="leave_text">Rien ne sera enregistré. Votre document reste tel quel.</string>
+    <string name="leave_text_saving">Un enregistrement déjà commencé peut se terminer malgré tout.</string>
     <string name="leave_stop">Arrêter</string>
     <string name="leave_stay">Rester</string>
     <string name="saved_title">Document enregistré</string>
@@ -43,8 +45,9 @@
     <string name="open_no_app">Aucune application de ce téléphone n’ouvre les PDF.</string>
     <string name="open_file_gone">Ce fichier ne s’ouvre plus : il a peut-être été supprimé ou déplacé.</string>
     <string name="not_saved">Le document est prêt, mais il n’a pas pu être enregistré.</string>
+    <string name="not_saved_elsewhere">L’enregistrement à l’endroit choisi n’a pas abouti. Le fichier déjà enregistré est toujours là.</string>
     <string name="not_saved_left">Un fichier incomplet n’a pas pu être retiré : %1$s</string>
-    <string name="not_saved_unrestored">« %1$s » n’a pas pu être remis comme avant. PDF Tech a gardé son contenu d’avant : l’accueil le propose.</string>
+    <string name="not_saved_unrestored">« %1$s » n’a pas pu être remis comme avant. PDF Tech a gardé son contenu d’avant : vous le trouverez à l’accueil de l’application.</string>
 
     <!-- L'accueil : une publication que la mort de l'appli a coupée. -->
     <string name="interrupted_title">Un enregistrement a été interrompu</string>
@@ -63,6 +66,7 @@
     <string name="rescue_delete_text">C’est peut-être le seul exemplaire qui reste du document d’origine.</string>
     <string name="rescue_delete_confirm">Supprimer</string>
     <string name="rescue_not_restored">Le document n’a pas pu être remis. Son contenu d’avant est toujours gardé.</string>
+    <string name="rescue_not_saved">Le contenu d’avant n’a pas pu être enregistré. PDF Tech le garde toujours.</string>
     <string name="rescue_handed_over">Le contenu d’avant a été remis à l’application choisie. Vérifiez qu’il s’y ouvre avant de le supprimer ici.</string>
 
     <!-- Les refus du moteur : rien n'a été écrit. -->
@@ -123,7 +127,7 @@
     <string name="publish_destination_missing">L’endroit choisi n’existe plus.</string>
     <string name="publish_name_refused">Ce nom de fichier n’est pas accepté à cet endroit.</string>
     <string name="publish_already_there">Un fichier existe déjà sous ce nom. Il n’a pas été touché : choisissez un autre nom.</string>
-    <string name="publish_in_use">PDF Tech écrit déjà dans ce document, ou en a gardé le contenu d’avant : voyez l’accueil.</string>
+    <string name="publish_in_use">PDF Tech écrit déjà dans ce document, ou en a gardé le contenu d’avant : voyez l’accueil de l’application.</string>
     <string name="publish_other">L’enregistrement a échoué à cet endroit.</string>
 
     <!-- La saisie d'un mot de passe. -->

@@ -14,6 +14,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.google.common.truth.Truth.assertThat
 import com.pdftech.pdf_tech.R
 import com.pdftech.pdf_tech.core.uiText
+import com.pdftech.pdf_tech.data.files.PDF_TYPE
 import com.pdftech.pdf_tech.data.outputs.Destination
 import com.pdftech.pdf_tech.data.outputs.DocumentClaims
 import com.pdftech.pdf_tech.data.outputs.PublishTargets

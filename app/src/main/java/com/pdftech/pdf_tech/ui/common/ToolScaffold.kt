@@ -34,24 +34,28 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pdftech.pdf_tech.R
+import com.pdftech.pdf_tech.data.files.PDF_TYPE
 import com.pdftech.pdf_tech.data.outputs.Destination
 import com.pdftech.pdf_tech.ui.theme.Spacing
 
 /**
  * L'écran de tous les outils (docs/03-ARCHITECTURE.md §8 ; D-063, F8) : le document, les réglages, ce que le travail
- * coûtera, sa progression, puis son résultat. Un outil n'apporte que ses [options] et ce que fait [onStart].
+ * coûtera, sa progression, puis son résultat. Un outil n'apporte que ses [options] et ce que fait [onStart], qui reçoit le
+ * suffixe de sa sortie.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ToolScaffold(
     entry: ToolCatalog,
     tool: DocumentTool,
-    onStart: () -> Unit,
+    onStart: (suffix: String) -> Unit,
     onBack: () -> Unit,
     options: @Composable ColumnScope.() -> Unit,
 ) {
     val state by tool.run.state.collectAsStateWithLifecycle()
-    val isWorking = state is ToolState.Working
+    val working = state as? ToolState.Working
+    val isWorking = working != null
+    val suffix = stringResource(entry.suffix)
     var leaving by rememberSaveable { mutableStateOf(false) }
     // Ici, et non dans le panneau du résultat : l'appli morte pendant le sélecteur, ce panneau n'est plus là à son retour.
     val saveAs = rememberLauncherForActivityResult(CreateDocument(PDF_TYPE)) { uri -> uri?.let(tool::saveInto) }
@@ -81,7 +85,7 @@ fun ToolScaffold(
             verticalArrangement = Arrangement.spacedBy(Spacing.gap),
         ) {
             when (val now = state) {
-                is ToolState.Ready -> Settings(entry, tool, now.problem, onStart, options)
+                is ToolState.Ready -> Settings(entry, tool, now.problem, { onStart(suffix) }, options)
                 is ToolState.Consent -> ConsentPanel(now, onAccept = tool.run::accept, onCancel = tool.run::cancel)
                 is ToolState.Working -> WorkingPanel(now, onCancel = tool.run::cancel)
                 is ToolState.Finished -> FinishedPanel(
@@ -93,7 +97,7 @@ fun ToolScaffold(
             }
         }
     }
-    if (leaving && isWorking) LeaveDialog(onLeave = onBack, onStay = { leaving = false })
+    if (leaving && working != null) LeaveDialog(working, onLeave = onBack, onStay = { leaving = false })
 }
 
 /** Le document, les réglages, et le mot de passe si l'essai précédent l'a réclamé ; le bouton n'apparaît qu'avec un document. */
@@ -111,7 +115,7 @@ private fun Settings(
     val asked = remember(problem) { problem?.let(tool::passwordNeed)?.let(::PasswordEntry) }
     val ready = asked == null || asked.passwords != null
     val start = afterAskingSharedStorage {
-        asked?.passwords?.let(tool::unlock)
+        asked?.let { entry -> entry.passwords?.let { tool.unlock(it, entry.need) } }
         onStart()
     }
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.gap)) {
@@ -129,10 +133,10 @@ private fun Settings(
 }
 
 @Composable
-private fun LeaveDialog(onLeave: () -> Unit, onStay: () -> Unit) = AlertDialog(
+private fun LeaveDialog(work: ToolState.Working, onLeave: () -> Unit, onStay: () -> Unit) = AlertDialog(
     onDismissRequest = onStay,
     title = { Text(stringResource(R.string.leave_title)) },
-    text = { Text(stringResource(R.string.leave_text)) },
+    text = { Text(stringResource(work.leavingText)) },
     confirmButton = { TextButton(onClick = onLeave) { Text(stringResource(R.string.leave_stop)) } },
     dismissButton = { TextButton(onClick = onStay) { Text(stringResource(R.string.leave_stay)) } },
 )

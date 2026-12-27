@@ -40,7 +40,8 @@ import com.pdftech.pdf_tech.ui.theme.Spacing
 internal fun DocumentCard(document: ChosenDocument, onChange: () -> Unit) = Card(Modifier.fillMaxWidth()) {
     Row(Modifier.padding(Spacing.gap), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            val name = document.info?.name ?: stringResource(R.string.document_unnamed)
+            val unknown = if (document.info == null) R.string.document_loading else R.string.document_unnamed
+            val name = document.info?.name ?: stringResource(unknown)
             Text(name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
             document.info?.size?.let { Text(UiText.Size(it).resolve(), style = MaterialTheme.typography.bodySmall) }
         }
@@ -99,7 +100,8 @@ internal fun WorkingPanel(state: ToolState.Working, onCancel: () -> Unit) {
 /** La sortie est faite : où elle est, ce qui a pu manquer, et ce qu'on peut en faire. */
 @Composable
 internal fun FinishedPanel(state: ToolState.Finished, onRetry: () -> Unit, onSaveAs: () -> Unit, onRestart: () -> Unit) {
-    state.problem?.let { ProblemCard(it.texts()) }
+    val problem = state.problemTexts()
+    if (problem.isNotEmpty()) ProblemCard(problem)
     state.saved?.let { SavedFiles(it) }
     if (state.saved == null) {
         Button(onClick = afterAskingSharedStorage(onRetry), modifier = Modifier.fillMaxWidth()) {

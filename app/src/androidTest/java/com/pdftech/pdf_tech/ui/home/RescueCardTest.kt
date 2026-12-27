@@ -2,8 +2,10 @@ package com.pdftech.pdf_tech.ui.home
 
 import android.content.Context
 import androidx.annotation.StringRes
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -62,9 +64,10 @@ class RescueCardTest {
     }
 
     @Test
-    fun anAnswerInProgressLocksTheOthers() {
+    fun anAnswerInProgressShowsAndLocksTheOthers() {
         show(name = "Contrat.pdf", RescueAnswer(busy = true))
 
+        compose.onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate)).assertIsDisplayed()
         for (action in listOf(R.string.rescue_restore, R.string.rescue_save, R.string.rescue_delete)) {
             compose.onNodeWithText(context.getString(action)).assertIsNotEnabled()
         }

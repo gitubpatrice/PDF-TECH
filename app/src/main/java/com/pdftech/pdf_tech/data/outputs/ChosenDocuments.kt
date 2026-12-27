@@ -9,6 +9,7 @@ import android.provider.DocumentsContract
 import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
+import com.pdftech.pdf_tech.data.files.describeProviderFile
 import com.pdftech.pdf_tech.data.files.openProviderFile
 import com.pdftech.pdf_tech.engine.contract.FileFingerprint
 import com.pdftech.pdf_tech.engine.contract.FingerprintDigest
@@ -50,12 +51,8 @@ internal class ChosenDocuments(private val context: Context, private val local: 
     }
 
     /** Le nom que l'utilisateur lui voit ; nul si le fournisseur ne le dit pas. */
-    fun nameOf(document: Uri, cancellation: CancellationSignal): String? {
-        val name = arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
-        return resolver.query(document, name, null, null, null, cancellation)?.use { row ->
-            if (row.moveToFirst()) row.getString(0) else null
-        }
-    }
+    fun nameOf(document: Uri, cancellation: CancellationSignal): String? =
+        context.describeProviderFile(document, cancellation)?.name
 
     /** Un document vide de plus dans le dossier [tree]. */
     fun create(tree: Uri, mimeType: String, name: String): Uri {

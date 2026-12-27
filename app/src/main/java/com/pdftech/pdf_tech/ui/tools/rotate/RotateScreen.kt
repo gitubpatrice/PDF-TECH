@@ -21,8 +21,7 @@ import com.pdftech.pdf_tech.ui.common.ToolScaffold
 @Composable
 fun RotateScreen(onBack: () -> Unit, model: RotateViewModel = hiltViewModel()) {
     val rotation by model.rotation.collectAsStateWithLifecycle()
-    val suffix = stringResource(R.string.rotate_output_suffix)
-    ToolScaffold(ToolCatalog.Rotate, model.tool, onStart = { model.start(suffix) }, onBack = onBack) {
+    ToolScaffold(ToolCatalog.Rotate, model.tool, onStart = model::start, onBack = onBack) {
         Text(stringResource(R.string.rotate_choice), style = MaterialTheme.typography.titleMedium)
         RotationChoice(rotation, onChoose = model::turn)
         Text(stringResource(R.string.rotate_explained), style = MaterialTheme.typography.bodyMedium)

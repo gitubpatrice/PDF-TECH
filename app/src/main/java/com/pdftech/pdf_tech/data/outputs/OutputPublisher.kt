@@ -2,19 +2,16 @@ package com.pdftech.pdf_tech.data.outputs
 
 import android.os.CancellationSignal
 import com.pdftech.pdf_tech.core.StartupGate
+import com.pdftech.pdf_tech.core.cancelling
 import com.pdftech.pdf_tech.core.loadOrFailure
+import com.pdftech.pdf_tech.data.files.PDF_TYPE
 import com.pdftech.pdf_tech.engine.contract.OutputFile
 import com.pdftech.pdf_tech.engine.contract.OutputKind
 import com.pdftech.pdf_tech.engine.contract.WorkspaceRef
 import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.coroutines.CoroutineContext
@@ -51,7 +48,7 @@ class OutputPublisher internal constructor(
         require(sources.size == 1 || destination !is Destination.ChosenDocument) { "plusieurs sorties pour un seul document" }
         gate.await()
         val caller = currentCoroutineContext()
-        return cancelling(caller) { cancellation ->
+        return cancelling { cancellation ->
             withContext(NonCancellable) {
                 withContext(io) {
                     loadOrFailure { targetOf(destination, sources.size, cancellation) }.fold(
@@ -63,26 +60,6 @@ class OutputPublisher internal constructor(
                     )
                 }
             }
-        }
-    }
-
-    /**
-     * [work], avec un signal qui s'annule avec la coroutine de [caller], à l'instant même et d'où qu'elle s'annule. Le travail
-     * fini, il ne s'annule plus : un fournisseur finit parfois d'envoyer après avoir tout reçu.
-     */
-    private suspend fun <T> cancelling(caller: CoroutineContext, work: suspend (CancellationSignal) -> T): T {
-        val signal = CancellationSignal()
-        val relay = CoroutineScope(caller).launch(Dispatchers.Unconfined) {
-            try {
-                awaitCancellation()
-            } finally {
-                if (!caller.isActive) signal.cancel()
-            }
-        }
-        return try {
-            work(signal)
-        } finally {
-            relay.cancel()
         }
     }
 
@@ -113,7 +90,7 @@ class OutputPublisher internal constructor(
         drafts.filterNot { draft -> loadOrFailure { draft.remove() }.getOrDefault(false) }.map(Draft::name)
 
     private fun mimeTypeOf(kind: OutputKind): String = when (kind) {
-        OutputKind.PDF -> "application/pdf"
+        OutputKind.PDF -> PDF_TYPE
         OutputKind.IMAGE -> "image/jpeg"
         OutputKind.TEXT -> "text/plain"
     }

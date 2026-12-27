@@ -39,12 +39,13 @@ class PasswordNeedTest {
     fun `a single reason no password lifts asks for none`() {
         assertThat(need(denied, Refusal.Certified(AllowedChanges.NONE))).isNull()
         assertThat(need(Refusal.Unreadable)).isNull()
-        assertThat(ToolProblem.Failed(Failure.Internal).passwordNeed(bothGiven = false)).isNull()
+        assertThat(ToolProblem.Failed(Failure.Internal).passwordNeed(answered = null)).isNull()
     }
 
+    /** Celui du propriétaire, faux, n'ouvre rien : redemander « le mot de passe » ferait taper celui de l'ouverture. */
     @Test
-    fun `both passwords are asked again when the first of them opens nothing`() {
-        assertThat(need(Refusal.WrongPassword, bothGiven = true)).isEqualTo(PasswordNeed.BOTH)
+    fun `a password that opens nothing is asked again as it was`() {
+        for (need in PasswordNeed.entries) assertThat(need(Refusal.WrongPassword, answered = need)).isEqualTo(need)
     }
 
     @Test
@@ -60,6 +61,6 @@ class PasswordNeedTest {
         assertThat(two.passwords).isEqualTo(Passwords(Password("a"), Password("b")))
     }
 
-    private fun need(vararg reasons: Refusal, bothGiven: Boolean = false) =
-        ToolProblem.Refused(reasons.toList()).passwordNeed(bothGiven)
+    private fun need(vararg reasons: Refusal, answered: PasswordNeed? = null) =
+        ToolProblem.Refused(reasons.toList()).passwordNeed(answered)
 }

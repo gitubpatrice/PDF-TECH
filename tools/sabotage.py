@@ -107,7 +107,8 @@ Suites :
 
 Un test des mesures (`PartEMeasuresTest`, `RelaunchMeasuresTest`) se joue dans l'APK des mesures, non debuggable
 (`-Ppdftech.mesures=true`), avec `-e mesures 1`. Une méthode nommée qui se saute (un corpus absent de l'émulateur) ne
-dit rien : son sabotage est NON JOUÉ, son témoin ROUGE.
+dit rien : son sabotage est NON JOUÉ, son témoin ROUGE. De même un test qui ne finit pas (`TEST_SECONDS`) : c'est à lui
+de se borner, pour échouer, et ne pas bloquer non plus la CI le jour où le défaut est vrai.
 
 Un sabotage qui ne se voit que jusqu'à une version d'Android (une garde contre un défaut que les suivantes
 corrigent, ou contre un défaut qu'elles introduisent, supposé partout) porte la plus haute API qui le montre
@@ -4813,11 +4814,11 @@ PORTE = [Sabotage(*entry) for entry in [(*entry[:5], APP_SOURCES, *entry[5:]) fo
      ".getOrDefault(false) }.map(Draft::name)",
      ".getOrDefault(true) }.map(Draft::name)",
      "OutputPublisherTest#whatCannotBeRemovedIsNamed"),
-    ("annulation ignorée pendant l'écriture", "data/outputs/OutputPublisher.kt",
+    ("annulation ignorée pendant l'écriture", "core/Cancelling.kt",
      "if (!caller.isActive) signal.cancel()",
      "signal.hashCode()",
      "OutputPublisherTest#aCancelledPublicationLeavesNothing"),
-    ("envoi coupé une fois tout remis", "data/outputs/OutputPublisher.kt",
+    ("envoi coupé une fois tout remis", "core/Cancelling.kt",
      "if (!caller.isActive) signal.cancel()",
      "signal.cancel()",
      "OutputPublisherTest#aPublicationThatEndsLeavesItsSignalAlone"),
@@ -4870,7 +4871,7 @@ PORTE = [Sabotage(*entry) for entry in [(*entry[:5], APP_SOURCES, *entry[5:]) fo
      "            isGone(document)" + NL,
      "",
      "ChosenTargetTest#aDocumentWithNothingToPutInItIsRemovedOnlyIfItIsEmpty"),
-    ("annulation arrêtée avant le fournisseur muet", "data/outputs/OutputPublisher.kt",
+    ("annulation arrêtée avant le fournisseur muet", "core/Cancelling.kt",
      "if (!caller.isActive) signal.cancel()",
      "signal.hashCode()",
      "ChosenTargetTest#aProviderThatNeverAnswersIsLeftByCancelling"),
@@ -4943,8 +4944,8 @@ PORTE = [Sabotage(*entry) for entry in [(*entry[:5], APP_SOURCES, *entry[5:]) fo
      "",
      "ReplacementTest#aDamagedCopyOverwritesNothing"),
     ("copie oubliée avant d'être à l'abri", "ui/home/HomeViewModel.kt",
-     "            is PublishResult.NotPublished -> result.texts()" + NL,
-     "            is PublishResult.NotPublished -> result.texts().also { replacements.delete(id) }" + NL,
+     "            is PublishResult.NotPublished -> result.texts(missed = R.string.rescue_not_saved)" + NL,
+     "            is PublishResult.NotPublished -> result.texts(missed = R.string.rescue_not_saved).also { replacements.delete(id) }" + NL,
      "HomeViewModelTest#aCopyThatCouldNotBeSavedIsKeptAndTheReasonIsSaid"),
     ("copie relue ailleurs que la carte garde", "data/outputs/InterruptedReplacements.kt",
      "        delete(id)" + NL + "        return true",
@@ -4973,11 +4974,35 @@ PORTE = [Sabotage(*entry) for entry in [(*entry[:5], APP_SOURCES, *entry[5:]) fo
     ("réponses encore ouvertes pendant une réponse", "ui/home/RescueCard.kt",
      "enabled = answer?.busy != true",
      "enabled = true",
-     "RescueCardTest#anAnswerInProgressLocksTheOthers"),
+     "RescueCardTest#anAnswerInProgressShowsAndLocksTheOthers"),
+    ("réponse qui dure sans rien montrer", "ui/home/RescueCard.kt",
+     "            if (answer?.busy == true) LinearProgressIndicator(Modifier.fillMaxWidth())" + NL,
+     "",
+     "RescueCardTest#anAnswerInProgressShowsAndLocksTheOthers"),
     ("réponse manquée tue", "ui/home/RescueCard.kt",
      "            if (!answer?.problem.isNullOrEmpty()) ProblemCard(answer.problem)" + NL,
      "",
      "RescueCardTest#anAnswerThatFailedSaysSo"),
+    ("premier fichier enregistré dit perdu", "ui/common/PublishTexts.kt",
+     "if (saved == null) R.string.not_saved else R.string.not_saved_elsewhere",
+     "R.string.not_saved",
+     "PublishTextsTest"),
+    ("enregistrement en cours promis sans suite", "ui/common/PublishTexts.kt",
+     "ToolState.Publishing, ToolState.Cancelling -> R.string.leave_text_saving",
+     "ToolState.Publishing, ToolState.Cancelling -> R.string.leave_text",
+     "PublishTextsTest"),
+    ("contenu d'avant dit « document prêt »", "ui/home/HomeViewModel.kt",
+     "result.texts(missed = R.string.rescue_not_saved)",
+     "result.texts(missed = R.string.not_saved)",
+     "HomeViewModelTest#aCopyThatCouldNotBeSavedIsKeptAndTheReasonIsSaid"),
+    ("nom reçu montré tel quel", "data/files/ProviderFiles.kt",
+     "DocumentInfo(name?.let(FileNames::safe), size)",
+     "DocumentInfo(name, size)",
+     "ChosenTargetTest#theNameTheProviderGivesIsMadeSafe"),
+    ("nom qui tarde dit absent", "ui/common/ToolPanels.kt",
+     "if (document.info == null) R.string.document_loading else R.string.document_unnamed",
+     "R.string.document_unnamed",
+     "ToolScaffoldTest#aDocumentIsUnnamedOnlyOnceItsProviderAnswered"),
     ("pas remis dit « pas retiré »", "ui/common/PublishTexts.kt",
      "        unrestored -> R.string.not_saved_unrestored" + NL,
      "",
@@ -5141,8 +5166,8 @@ OUTIL = [Sabotage(*entry) for entry in [(*entry[:5], APP_SOURCES, *entry[5:]) fo
      "        val name = outputs.first().name" + NL + "        attempt.lease.close()" + NL,
      "ToolRunTest"),
     ("espace de l'essai précédent gardé", "ui/common/ToolRun.kt",
-     "            close()" + NL + "            try {",
-     "            try {",
+     "            close()" + NL + "            val space = try {",
+     "            val space = try {",
      "ToolRunTest"),
     ("stockage plein qui tue l'appli", "ui/common/ToolRun.kt",
      "catch (expected: IOException)",
@@ -5205,19 +5230,23 @@ OUTIL += [Sabotage(*entry) for entry in [(*entry[:5], APP_SOURCES, *entry[5:]) f
      "needs.first()",
      "PasswordNeedTest"),
     ("second mot de passe plus demandé", "ui/common/PasswordNeed.kt",
-     "if (bothGiven) PasswordNeed.BOTH else PasswordNeed.OPENING",
-     "PasswordNeed.OPENING",
+     "answered ?: PasswordNeed.OPENING",
+     "answered.takeIf { it == PasswordNeed.OWNER } ?: PasswordNeed.OPENING",
+     "PasswordNeedTest"),
+    ("mot de passe du propriétaire redemandé comme celui de l'ouverture", "ui/common/PasswordNeed.kt",
+     "answered ?: PasswordNeed.OPENING",
+     "answered.takeIf { it == PasswordNeed.BOTH } ?: PasswordNeed.OPENING",
      "PasswordNeedTest"),
     ("saisie incomplète envoyée", "ui/common/PasswordEntry.kt",
      "            user.isEmpty() -> null" + NL,
      "",
      "PasswordNeedTest"),
     ("mots de passe donnés oubliés de l'écran", "ui/common/DocumentTool.kt",
-     "problem.passwordNeed(bothGiven = passwords.user != null)",
-     "problem.passwordNeed(bothGiven = false)",
+     "problem.passwordNeed(answered)",
+     "problem.passwordNeed(answered = null)",
      "RotateEndToEndTest#aDamagedEncryptedDocumentTakesBothPasswords"),
     ("mot de passe tapé jamais donné", "ui/common/ToolScaffold.kt",
-     "        asked?.passwords?.let(tool::unlock)" + NL,
+     "        asked?.let { entry -> entry.passwords?.let { tool.unlock(it, entry.need) } }" + NL,
      "",
      "RotateEndToEndTest#aPasswordIsAskedUntilTheOwnersIsGivenThenForgottenWithTheDocument"),
     ("mot de passe gardé pour un autre document", "ui/common/DocumentTool.kt",
@@ -5285,8 +5314,14 @@ class Test(NamedTuple):
         return Test(module, f"{module.package}.{path}", method, where)
 
 
-def run(args: list[str], cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(args, cwd=cwd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+# Rien n'attend sans fin. La plus longue classe entière dure quelques minutes ; une compilation, moins encore.
+TEST_SECONDS = 900
+COMMAND_SECONDS = 1200
+
+
+def run(args: list[str], cwd: Path | None = None, seconds: int = COMMAND_SECONDS) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(args, cwd=cwd, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                          timeout=seconds)
 
 
 # Ce que dit un sabotage, selon que son test a échoué (False), passé (True) ou rien dit (None : la copie sabotée ne
@@ -5329,8 +5364,14 @@ class Bench:
     def instrumented(self, test: Test) -> bool | None:
         target = test.cls if test.method is None else f"{test.cls}#{test.method}"
         asked = ["-e", "mesures", "1"] if test.where == MEASURED else []
-        output = run([self.adb, "-s", self.serial, "shell", "am", "instrument", "-w", "-r", *asked,
-                      "-e", "class", target, f"{test.module.test_package}/androidx.test.runner.AndroidJUnitRunner"]).stdout
+        try:
+            output = run([self.adb, "-s", self.serial, "shell", "am", "instrument", "-w", "-r", *asked, "-e", "class",
+                          target, f"{test.module.test_package}/androidx.test.runner.AndroidJUnitRunner"], None, TEST_SECONDS).stdout
+        except subprocess.TimeoutExpired:
+            print(f"{target} ne finit pas en {TEST_SECONDS} s : à borner dans le test")
+            for package in (test.module.test_package, test.module.test_package.removesuffix(".test")):
+                run([self.adb, "-s", self.serial, "shell", "am", "force-stop", package])
+            return None
         if "FAILURES!!!" in output or re.search(r"^INSTRUMENTATION_STATUS_CODE: -2$", output, re.MULTILINE):
             return False
         # Une méthode nommée qui se saute (une hypothèse non tenue : un corpus absent de l'émulateur) n'a rien dit.

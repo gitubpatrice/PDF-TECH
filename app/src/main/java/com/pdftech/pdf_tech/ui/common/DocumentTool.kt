@@ -43,6 +43,9 @@ class DocumentTool(
     /** Ceux du document choisi, oubliés avec lui ; en mémoire seulement, jamais dans [saved] (R-16). */
     private var passwords = Passwords()
 
+    /** Ce que l'écran demandait quand ils ont été donnés ; nul si rien ne l'a été pour ce document. */
+    private var answered: PasswordNeed? = null
+
     val document: StateFlow<ChosenDocument?> = chosen.asStateFlow()
 
     init {
@@ -58,15 +61,17 @@ class DocumentTool(
     fun choose(uri: Uri) {
         saved[DOCUMENT] = uri
         passwords = Passwords()
+        answered = null
         run.restart()
     }
 
     /** Le mot de passe à demander pour lever [problem] ; nul si aucun ne le lève. */
-    fun passwordNeed(problem: ToolProblem): PasswordNeed? = problem.passwordNeed(bothGiven = passwords.user != null)
+    fun passwordNeed(problem: ToolProblem): PasswordNeed? = problem.passwordNeed(answered)
 
-    /** Les essais suivants sur ce document porteront [given]. */
-    fun unlock(given: Passwords) {
+    /** Les essais suivants sur ce document porteront [given], tapés pour répondre à [need]. */
+    fun unlock(given: Passwords, need: PasswordNeed) {
         passwords = given
+        answered = need
     }
 
     /** Traite le document choisi : [request] fait la demande, la sortie prend son nom suivi de [suffix]. */

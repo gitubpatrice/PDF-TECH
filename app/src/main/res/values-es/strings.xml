@@ -27,6 +27,7 @@
     <string name="document_pick">Elegir un documento</string>
     <string name="document_change">Cambiar</string>
     <string name="document_unnamed">Documento sin nombre</string>
+    <string name="document_loading">Leyendo el nombre…</string>
     <string name="state_checking">Comprobando el documento…</string>
     <string name="state_running">Procesando…</string>
     <string name="state_publishing">Guardando…</string>
@@ -35,6 +36,7 @@
     <string name="consent_changed">El documento ha cambiado desde que se comprobó. Se acaba de comprobar de nuevo.</string>
     <string name="leave_title">¿Detener el trabajo?</string>
     <string name="leave_text">No se guardará nada. Su documento queda como está.</string>
+    <string name="leave_text_saving">Si ya se ha empezado a guardar, puede que termine de todos modos.</string>
     <string name="leave_stop">Detener</string>
     <string name="leave_stay">Quedarse</string>
     <string name="saved_title">Documento guardado</string>
@@ -42,8 +44,9 @@
     <string name="open_no_app">Ninguna aplicación de este teléfono abre archivos PDF.</string>
     <string name="open_file_gone">Este archivo ya no se puede abrir: puede que se haya eliminado o movido.</string>
     <string name="not_saved">El documento está listo, pero no se ha podido guardar.</string>
+    <string name="not_saved_elsewhere">No se ha podido guardar en el lugar elegido. El archivo guardado antes sigue ahí.</string>
     <string name="not_saved_left">No se ha podido quitar un archivo incompleto: %1$s</string>
-    <string name="not_saved_unrestored">No se ha podido restaurar «%1$s». PDF Tech ha conservado el contenido anterior: se ofrece en la pantalla de inicio.</string>
+    <string name="not_saved_unrestored">No se ha podido restaurar «%1$s». PDF Tech ha conservado el contenido anterior: lo encontrará en la página principal de la aplicación.</string>
 
     <!-- L'accueil : une publication que la mort de l'appli a coupée. -->
     <string name="interrupted_title">Se interrumpió un guardado</string>
@@ -62,6 +65,7 @@
     <string name="rescue_delete_text">Puede ser la única copia que queda del documento original.</string>
     <string name="rescue_delete_confirm">Eliminar</string>
     <string name="rescue_not_restored">No se pudo restaurar el documento. Su contenido anterior sigue guardado.</string>
+    <string name="rescue_not_saved">No se ha podido guardar el contenido anterior. PDF Tech lo sigue conservando.</string>
     <string name="rescue_handed_over">El contenido anterior se ha entregado a la aplicación elegida. Compruebe que se abre allí antes de eliminarlo aquí.</string>
 
     <!-- Les refus du moteur : rien n'a été écrit. -->
@@ -122,7 +126,7 @@
     <string name="publish_destination_missing">El lugar elegido ya no existe.</string>
     <string name="publish_name_refused">Este nombre de archivo no se acepta ahí.</string>
     <string name="publish_already_there">Ya existe un archivo con este nombre. No se ha tocado: elija otro nombre.</string>
-    <string name="publish_in_use">PDF Tech ya está escribiendo en este documento, o ha guardado su contenido anterior: consulte la pantalla de inicio.</string>
+    <string name="publish_in_use">PDF Tech ya está escribiendo en este documento, o ha guardado su contenido anterior: consulte la página principal de la aplicación.</string>
     <string name="publish_other">No se ha podido guardar en ese lugar.</string>
 
     <!-- La saisie d'un mot de passe. -->

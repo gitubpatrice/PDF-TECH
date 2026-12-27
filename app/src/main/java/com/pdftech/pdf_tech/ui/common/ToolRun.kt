@@ -59,14 +59,16 @@ class ToolRun(
         if (current.value !is ToolState.Ready) return
         work(ToolState.Checking, otherwise = ToolState.Ready()) {
             close()
-            try {
-                val started = Attempt(task, lease())
-                attempt = started
-                check(started, changed = false)
+            val space = try {
+                lease()
             } catch (expected: IOException) {
                 // L'espace de travail ne se crée pas : le stockage est plein.
                 current.value = ToolState.Ready(ToolProblem.Failed(Failure.StorageFull))
+                return@work
             }
+            val started = Attempt(task, space)
+            attempt = started
+            check(started, changed = false)
         }
     }
 

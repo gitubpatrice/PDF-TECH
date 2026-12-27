@@ -51,7 +51,7 @@ class HomeViewModel @Inject constructor(
     /** Enregistre la copie dans [document], par la porte, comme toute sortie ; elle ne s'oublie qu'une fois relue là. */
     fun save(id: String, document: Uri) = answer(id) {
         when (val result = publisher.publish(replacements.copy(id), Destination.ChosenDocument(document))) {
-            is PublishResult.NotPublished -> result.texts()
+            is PublishResult.NotPublished -> result.texts(missed = R.string.rescue_not_saved)
             is PublishResult.Published ->
                 if (replacements.forgetOnceIn(document, id)) emptyList() else listOf(uiText(R.string.rescue_handed_over))
         }

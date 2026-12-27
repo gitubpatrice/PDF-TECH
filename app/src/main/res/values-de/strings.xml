@@ -25,8 +25,9 @@
 
     <!-- L'écran commun des outils. -->
     <string name="document_pick">Dokument auswählen</string>
-    <string name="document_change">Ändern</string>
+    <string name="document_change">Anderes wählen</string>
     <string name="document_unnamed">Dokument ohne Namen</string>
+    <string name="document_loading">Name wird gelesen…</string>
     <string name="state_checking">Dokument wird geprüft…</string>
     <string name="state_running">Wird bearbeitet…</string>
     <string name="state_publishing">Wird gespeichert…</string>
@@ -35,6 +36,7 @@
     <string name="consent_changed">Das Dokument hat sich seit der Prüfung geändert. Es wurde soeben erneut geprüft.</string>
     <string name="leave_title">Vorgang beenden?</string>
     <string name="leave_text">Es wird nichts gespeichert. Ihr Dokument bleibt unverändert.</string>
+    <string name="leave_text_saving">Ein bereits begonnener Speichervorgang kann trotzdem noch abgeschlossen werden.</string>
     <string name="leave_stop">Beenden</string>
     <string name="leave_stay">Bleiben</string>
     <string name="saved_title">Dokument gespeichert</string>
@@ -42,8 +44,9 @@
     <string name="open_no_app">Keine App auf diesem Telefon öffnet PDF-Dateien.</string>
     <string name="open_file_gone">Diese Datei lässt sich nicht mehr öffnen: Sie wurde möglicherweise gelöscht oder verschoben.</string>
     <string name="not_saved">Das Dokument ist fertig, konnte aber nicht gespeichert werden.</string>
+    <string name="not_saved_elsewhere">Am gewählten Ort konnte nicht gespeichert werden. Die zuvor gespeicherte Datei ist noch vorhanden.</string>
     <string name="not_saved_left">Eine unvollständige Datei konnte nicht entfernt werden: %1$s</string>
-    <string name="not_saved_unrestored">„%1$s“ konnte nicht wiederhergestellt werden. PDF Tech hat den vorherigen Inhalt behalten: Er wird auf dem Startbildschirm angeboten.</string>
+    <string name="not_saved_unrestored">„%1$s“ konnte nicht wiederhergestellt werden. PDF Tech hat den vorherigen Inhalt aufbewahrt: Sie finden ihn auf der Startseite der App.</string>
 
     <!-- L'accueil : une publication que la mort de l'appli a coupée. -->
     <string name="interrupted_title">Ein Speichervorgang wurde unterbrochen</string>
@@ -62,6 +65,7 @@
     <string name="rescue_delete_text">Dies ist möglicherweise das letzte Exemplar des ursprünglichen Dokuments.</string>
     <string name="rescue_delete_confirm">Löschen</string>
     <string name="rescue_not_restored">Das Dokument konnte nicht wiederhergestellt werden. Der vorherige Inhalt ist weiterhin aufbewahrt.</string>
+    <string name="rescue_not_saved">Der vorherige Inhalt konnte nicht gespeichert werden. PDF Tech bewahrt ihn weiterhin auf.</string>
     <string name="rescue_handed_over">Der vorherige Inhalt wurde der gewählten App übergeben. Prüfen Sie, ob er sich dort öffnen lässt, bevor Sie ihn hier löschen.</string>
 
     <!-- Les refus du moteur : rien n'a été écrit. -->
@@ -122,7 +126,7 @@
     <string name="publish_destination_missing">Der gewählte Ort existiert nicht mehr.</string>
     <string name="publish_name_refused">Dieser Dateiname wird dort nicht akzeptiert.</string>
     <string name="publish_already_there">Eine Datei mit diesem Namen existiert bereits. Sie wurde nicht verändert: Wählen Sie einen anderen Namen.</string>
-    <string name="publish_in_use">PDF Tech schreibt bereits in dieses Dokument oder hat seinen vorherigen Inhalt aufbewahrt: siehe Startbildschirm.</string>
+    <string name="publish_in_use">PDF Tech schreibt bereits in dieses Dokument oder hat seinen vorherigen Inhalt aufbewahrt: siehe Startseite der App.</string>
     <string name="publish_other">Das Speichern dort ist fehlgeschlagen.</string>
 
     <!-- La saisie d'un mot de passe. -->
