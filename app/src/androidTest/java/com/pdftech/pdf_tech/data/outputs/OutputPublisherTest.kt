@@ -77,16 +77,17 @@ class OutputPublisherTest {
         assertThat(gestures).containsAtLeast("retirer 1", "retirer 2", "retirer 3").inOrder()
     }
 
-    /** Annulée au milieu d'une écriture, la porte s'arrête au morceau suivant, et ne laisse rien. */
+    /** Annulée au milieu d'une écriture, la porte s'arrête au morceau suivant, ne laisse rien, et n'en fait pas un échec. */
     @Test
     fun aCancelledPublicationLeavesNothing() = runTest {
         lateinit var publishing: Job
+        var result: PublishResult? = null
         incidents = mapOf("écrire 2" to { publishing.cancel() })
 
-        publishing = launch { publisher().publish(WORKSPACE, outputs(3), Destination.AppFolder()) }
+        publishing = launch { result = publisher().publish(WORKSPACE, outputs(3), Destination.AppFolder()) }
         publishing.join()
 
-        assertThat(publishing.isCancelled).isTrue()
+        assertThat(result).isNull()
         assertThat(whole).containsExactly("1")
         assertThat(gestures)
             .containsExactly("créer 1", "écrire 1", "créer 2", "écrire 2", "retirer 1", "retirer 2", "fermer").inOrder()

@@ -5318,6 +5318,9 @@ class Test(NamedTuple):
 TEST_SECONDS = 900
 COMMAND_SECONDS = 1200
 
+# Android 9 : le dernier où l'appli demande le stockage partagé.
+LAST_API_ASKING_FOR_STORAGE = 28
+
 
 def run(args: list[str], cwd: Path | None = None, seconds: int = COMMAND_SECONDS) -> subprocess.CompletedProcess[str]:
     return subprocess.run(args, cwd=cwd, capture_output=True, text=True, encoding="utf-8", errors="replace",
@@ -5359,6 +5362,11 @@ class Bench:
             if result.returncode != 0:
                 print(result.stdout[-2000:], result.stderr[-2000:])
                 return False
+        # Une permission accordée survit à la réinstallation : le test la trouverait, que l'appli la demande ou non.
+        if module == APP and self.api <= LAST_API_ASKING_FOR_STORAGE:
+            for permission in ("READ_EXTERNAL_STORAGE", "WRITE_EXTERNAL_STORAGE"):
+                run([self.adb, "-s", self.serial, "shell", "pm", "revoke", module.test_package.removesuffix(".test"),
+                     f"android.permission.{permission}"])
         return True
 
     def instrumented(self, test: Test) -> bool | None:

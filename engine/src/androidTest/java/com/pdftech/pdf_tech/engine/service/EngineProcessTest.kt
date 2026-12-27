@@ -27,6 +27,7 @@ import org.junit.Test
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 
 /**
@@ -256,14 +257,25 @@ internal class EngineProcessTest : FrontierHarness() {
         assertThat(opening.toOutcome()).isEqualTo(Outcome.Refused(listOf(Refusal.Unreadable)))
     }
 
-    /** Un `:pdf` d'une vie précédente est mort, pour Android aussi, quand la main revient (D-063, B4). */
+    /**
+     * Un `:pdf` d'une vie précédente est mort, pour Android aussi, quand la main revient (D-063, B4). La mort est souvent
+     * vue si vite que ne pas l'attendre ne se remarquerait pas : le test compte aussi le regard d'après l'arrêt.
+     */
     @Test
     fun anOrphanIsDeadOnceItIsStopped() {
         val orphan = engineOf(process.link()).pid()
+        val looks = AtomicInteger()
+        val watched = object : ContextWrapper(context) {
+            override fun getSystemService(name: String): Any? {
+                if (name == ACTIVITY_SERVICE) looks.incrementAndGet()
+                return super.getSystemService(name)
+            }
+        }
 
-        assertThat(runBlocking { stopOrphan(context, service) }).isTrue()
+        assertThat(runBlocking { stopOrphan(watched, service) }).isTrue()
 
         assertThat(pidOf(PROBE)).isNotEqualTo(orphan)
+        assertThat(looks.get()).isAtLeast(2)
     }
 
     private fun readyLink(): EngineConnection = process.link().also { engineOf(it) }

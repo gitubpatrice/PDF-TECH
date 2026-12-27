@@ -269,6 +269,19 @@ class ToolRunTest {
         assertThat(released).containsExactlyElementsIn(leases).inOrder()
     }
 
+    /** Après un échec, l'écran est aux réglages sans être passé par « recommencer » : l'essai suivant rend l'espace. */
+    @Test
+    fun `a try after a failure gives back the workspace of the one that failed`() = runTest {
+        engine.checks += { Outcome.Failed(Failure.OutOfMemory) }
+        engine.plans(PlanTerms())
+        val run = toolRun().apply { start(TASK) }
+
+        run.start(TASK)
+
+        assertThat(leases).hasSize(2)
+        assertThat(released).containsExactly(leases[0])
+    }
+
     @Test
     fun `a workspace that cannot be made is a full storage`() = runTest {
         val run = ToolRun(this, engine, lease = { throw IOException("plein") }, publish = { _, _, _ -> PUBLISHED })
