@@ -23,6 +23,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.file.Files;
+import java.util.EnumSet;
+import java.util.Set;
 
 /**
  * Un fournisseur de documents d'essai (D-063, G.3), dans l'APK de test, donc sous une autre identité que l'appli : elle n'y
@@ -38,6 +40,7 @@ public final class FickleProvider extends DocumentsProvider {
     static final int CAPACITY = 100_000;
     private static final int CHUNK_BYTES = 8192;
     private static final long POLL_MILLIS = 20;
+    private static final Set<Mood> SMALL_DISKS = EnumSet.of(Mood.FullAfterAWhile, Mood.KeepsWhatItHas, Mood.LosesTheEnd);
     private static final String[] COLUMNS = {
         Document.COLUMN_DOCUMENT_ID,
         Document.COLUMN_DISPLAY_NAME,
@@ -58,8 +61,17 @@ public final class FickleProvider extends DocumentsProvider {
 
         /** De même, et rien ne se supprime. */
         KeepsWhatItHas,
+
+        /** Au-delà de {@link #CAPACITY} octets, il dit « écrit » et n'écrit plus rien. */
+        LosesTheEnd,
         ServesPipes,
         LiesAboutSizes,
+
+        /** Il sert un tube, et l'abandonne à la moitié du document. */
+        BreaksWhileReading,
+
+        /** Il se lit, et ne se laisse pas écrire. */
+        RefusesWrites,
 
         /** Un fournisseur en ligne qui attend le réseau : rien ne s'ouvre, jusqu'à ce que l'appli renonce. */
         NeverAnswers,
@@ -129,9 +141,11 @@ public final class FickleProvider extends DocumentsProvider {
         if (!file.exists()) throw new FileNotFoundException("document absent");
         if (mood == Mood.NeverAnswers) waitForCancellation(signal);
         boolean writes = mode.contains("w");
+        if (writes && mood == Mood.RefusesWrites) throw new SecurityException("lecture seule");
         try {
-            if (writes && (mood == Mood.FullAfterAWhile || mood == Mood.KeepsWhatItHas)) return smallDisk(file);
+            if (writes && SMALL_DISKS.contains(mood)) return smallDisk(file);
             if (writes && mood == Mood.ServesPipes) return pipeInto(file);
+            if (!writes && mood == Mood.BreaksWhileReading) return brokenPipeFrom(file);
         } catch (IOException failed) {
             throw new IllegalStateException(failed);
         }
@@ -149,7 +163,10 @@ public final class FickleProvider extends DocumentsProvider {
 
             @Override
             public int onWrite(long offset, int size, byte[] data) throws ErrnoException {
-                if (offset + size > CAPACITY) throw new ErrnoException("write", OsConstants.ENOSPC);
+                if (offset + size > CAPACITY) {
+                    if (mood == Mood.LosesTheEnd) return size;
+                    throw new ErrnoException("write", OsConstants.ENOSPC);
+                }
                 try (OutputStream target = new FileOutputStream(file, true)) {
                     target.write(data, 0, size);
                 } catch (IOException failed) {
@@ -172,10 +189,10 @@ public final class FickleProvider extends DocumentsProvider {
             .openProxyFileDescriptor(ParcelFileDescriptor.MODE_WRITE_ONLY, callback, proxies);
     }
 
+    /** Sans signal, il attend jusqu'à la fin du test, comme un vrai. */
     private static void waitForCancellation(CancellationSignal signal) {
-        if (signal == null) throw new IllegalStateException("ouvert sans signal : rien ne pourrait l'arrêter");
-        while (true) {
-            signal.throwIfCanceled();
+        while (mood == Mood.NeverAnswers) {
+            if (signal != null) signal.throwIfCanceled();
             SystemClock.sleep(POLL_MILLIS);
         }
     }
@@ -192,6 +209,20 @@ public final class FickleProvider extends DocumentsProvider {
             }
         }).start();
         return ends[1];
+    }
+
+    private static ParcelFileDescriptor brokenPipeFrom(File file) throws IOException {
+        byte[] content = Files.readAllBytes(file.toPath());
+        ParcelFileDescriptor[] ends = ParcelFileDescriptor.createReliablePipe();
+        new Thread(() -> {
+            try {
+                new FileOutputStream(ends[1].getFileDescriptor()).write(content, 0, content.length / 2);
+                ends[1].closeWithError("réseau perdu");
+            } catch (IOException left) {
+                // L'appli n'a lu qu'un octet, pour savoir si le document est vide.
+            }
+        }).start();
+        return ends[0];
     }
 
     private void addRow(MatrixCursor rows, String documentId) throws FileNotFoundException {

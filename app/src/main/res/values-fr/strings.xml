@@ -41,13 +41,29 @@
     <string name="saved_title">Document enregistré</string>
     <string name="saved_in_app_folder">Dans le dossier Documents/PDF Tech du téléphone.</string>
     <string name="open_no_app">Aucune application de ce téléphone n’ouvre les PDF.</string>
+    <string name="open_file_gone">Ce fichier ne s’ouvre plus : il a peut-être été supprimé ou déplacé.</string>
     <string name="not_saved">Le document est prêt, mais il n’a pas pu être enregistré.</string>
     <string name="not_saved_left">Un fichier incomplet n’a pas pu être retiré : %1$s</string>
+    <string name="not_saved_unrestored">« %1$s » n’a pas pu être remis comme avant. PDF Tech a gardé son contenu d’avant : l’accueil le propose.</string>
 
     <!-- L'accueil : une publication que la mort de l'appli a coupée. -->
     <string name="interrupted_title">Un enregistrement a été interrompu</string>
     <string name="interrupted_count">Fichiers enregistrés : %1$d sur %2$d.</string>
     <string name="interrupted_incomplete">Peut être incomplet : %1$s</string>
+
+    <!-- L'accueil : un document dont le remplacement ne s'est pas fini. -->
+    <string name="rescue_title">Un document n’a pas été remplacé jusqu’au bout</string>
+    <string name="rescue_text">« %1$s » est peut-être incomplet, ou a changé depuis. PDF Tech a gardé son contenu d’avant.</string>
+    <string name="rescue_text_unknown">Le document n’est plus identifiable, mais PDF Tech a gardé son contenu d’avant.</string>
+    <string name="rescue_unknown_name">Document retrouvé.pdf</string>
+    <string name="rescue_restore">Remettre le contenu d’avant</string>
+    <string name="rescue_save">Enregistrer le contenu d’avant sous…</string>
+    <string name="rescue_delete">Supprimer le contenu d’avant</string>
+    <string name="rescue_delete_title">Supprimer le contenu d’avant ?</string>
+    <string name="rescue_delete_text">C’est peut-être le seul exemplaire qui reste du document d’origine.</string>
+    <string name="rescue_delete_confirm">Supprimer</string>
+    <string name="rescue_not_restored">Le document n’a pas pu être remis. Son contenu d’avant est toujours gardé.</string>
+    <string name="rescue_handed_over">Le contenu d’avant a été remis à l’application choisie. Vérifiez qu’il s’y ouvre avant de le supprimer ici.</string>
 
     <!-- Les refus du moteur : rien n'a été écrit. -->
     <string name="refusal_unreadable">Ce fichier ne se lit pas : il est abîmé, ou ce n’est pas un PDF.</string>
@@ -107,6 +123,7 @@
     <string name="publish_destination_missing">L’endroit choisi n’existe plus.</string>
     <string name="publish_name_refused">Ce nom de fichier n’est pas accepté à cet endroit.</string>
     <string name="publish_already_there">Un fichier existe déjà sous ce nom. Il n’a pas été touché : choisissez un autre nom.</string>
+    <string name="publish_in_use">PDF Tech écrit déjà dans ce document, ou en a gardé le contenu d’avant : voyez l’accueil.</string>
     <string name="publish_other">L’enregistrement a échoué à cet endroit.</string>
 
     <!-- La saisie d'un mot de passe. -->

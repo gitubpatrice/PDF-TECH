@@ -3,6 +3,7 @@ package com.pdftech.pdf_tech.data.outputs
 import android.content.Context
 import android.net.Uri
 import android.os.Build
+import android.os.CancellationSignal
 import android.provider.MediaStore
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.filters.SdkSuppress
@@ -98,7 +99,7 @@ class AppFolderTest {
     fun aRowLeftPendingIsRemovedAtTheNextStart() = runBlocking {
         val kept = publish("Fini.pdf", PDF)
         draft("Coupé.pdf", PDF)
-        val interrupted = InterruptedPublications(context, Dispatchers.IO)
+        val interrupted = InterruptedPublications(context, Dispatchers.IO, DocumentClaims())
 
         val leftovers = interrupted.survey()
         assertThat(leftovers.pendingRows).hasSize(1)
@@ -115,7 +116,7 @@ class AppFolderTest {
     fun aWorkingFileLeftIsRemovedAtTheNextStart() = runBlocking {
         val kept = publish("Fini.pdf", PDF)
         draft("Coupé.pdf", PDF)
-        val interrupted = InterruptedPublications(context, Dispatchers.IO)
+        val interrupted = InterruptedPublications(context, Dispatchers.IO, DocumentClaims())
 
         interrupted.settle(interrupted.survey())
 
@@ -124,10 +125,11 @@ class AppFolderTest {
     }
 
     private fun draft(name: String, mimeType: String): Draft {
-        val target = PublishTargets(context) { NOW }.open(Destination.AppFolder(folder), 1)
+        val target = PublishTargets(context, DocumentClaims(), suspended = {}) { NOW }
+            .open(Destination.AppFolder(folder), 1, CancellationSignal())
         return target.create(name, mimeType).also {
             drafts += it
-            it.write(source) {}
+            it.write(source)
         }
     }
 

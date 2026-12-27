@@ -15,11 +15,16 @@ sealed interface Destination {
     /** `Documents/PDF Tech/`, ou son dossier [folder] pour plusieurs sorties. */
     data class AppFolder(val folder: String? = null) : Destination
 
-    /** Le document que le sélecteur vient de rendre (« Enregistrer sous… »), pour une seule sortie. */
-    data class ChosenDocument(val document: Uri) : Destination
+    /** Ce que le sélecteur a rendu, chez un fournisseur de documents. */
+    sealed interface Chosen : Destination {
+        val uri: Uri
+    }
 
-    /** Le dossier que le sélecteur a rendu, pour plusieurs. */
-    data class ChosenFolder(val tree: Uri) : Destination
+    /** Un document (« Enregistrer sous… »), pour une seule sortie. */
+    data class ChosenDocument(override val uri: Uri) : Chosen
+
+    /** Un dossier, pour plusieurs. */
+    data class ChosenFolder(override val uri: Uri) : Chosen
 }
 
 /** Une sortie publiée : où elle est, et le nom qu'elle porte vraiment, relu après coup. */
@@ -29,8 +34,15 @@ data class PublishedFile(val uri: Uri, val name: String)
 sealed interface PublishResult {
     data class Published(val files: List<PublishedFile>) : PublishResult
 
-    /** Rien n'est publié ; [left] nomme ce qui n'a pas pu être retiré, au lieu de le taire. */
-    data class NotPublished(val problem: PublishProblem, val left: List<String>) : PublishResult
+    /**
+     * Rien n'est publié ; [left] nomme ce qui n'a pas pu être retiré, au lieu de le taire. [unrestored] : c'est un document
+     * que l'appli remplaçait et n'a pas pu remettre ; elle en garde le contenu d'avant, que l'accueil propose.
+     */
+    data class NotPublished(
+        val problem: PublishProblem,
+        val left: List<String>,
+        val unrestored: Boolean = false,
+    ) : PublishResult
 }
 
 /** Pourquoi rien n'est publié : un code, que l'interface traduit (R-23). */
@@ -42,11 +54,17 @@ enum class PublishProblem {
 
     /** Le document choisi existe déjà et n'est pas vide : l'écrire le tronquerait (D-063, E4 bis). */
     AlreadyThere,
+
+    /** L'appli tient déjà le document choisi : elle l'écrit, ou en garde le contenu d'avant (D-063, B4). */
+    InUse,
     Other,
 }
 
 /** Le document choisi n'est pas vide : rien n'y a été écrit. */
 internal class AlreadyThereException : IOException("le document choisi n'est pas vide")
+
+/** L'appli tient déjà le document choisi ([DocumentClaims]). */
+internal class DocumentInUseException : IOException("document déjà tenu")
 
 /** Le nom et tous ses numéros sont pris. */
 internal class NamesExhaustedException : IOException("aucun nom libre")
@@ -71,6 +89,7 @@ internal fun problemOf(failure: Throwable): PublishProblem {
     return when {
         errno != null -> errno
         causes.any { it is AlreadyThereException } -> PublishProblem.AlreadyThere
+        causes.any { it is DocumentInUseException } -> PublishProblem.InUse
         causes.any { it is NamesExhaustedException } -> PublishProblem.NameRefused
         causes.any { it is SecurityException } -> PublishProblem.AccessLost
         causes.any { it is FileNotFoundException } -> PublishProblem.DestinationMissing

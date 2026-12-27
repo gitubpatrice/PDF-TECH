@@ -6,7 +6,7 @@ import android.net.Uri
 import android.os.Build
 import com.pdftech.pdf_tech.core.IoDispatcher
 import com.pdftech.pdf_tech.core.loadOrFailure
-import com.pdftech.pdf_tech.data.outputs.ChosenTarget.Content
+import com.pdftech.pdf_tech.data.outputs.ChosenDocuments.Content
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -44,8 +44,10 @@ class Leftovers internal constructor(
 class InterruptedPublications @Inject constructor(
     @param:ApplicationContext private val context: Context,
     @param:IoDispatcher private val io: CoroutineDispatcher,
+    private val claims: DocumentClaims,
 ) {
     private val resolver: ContentResolver = context.contentResolver
+    private val documents = ChosenDocuments(context)
     private val folder = PublishTargets.recoveryFolder(context)
     private val found = MutableStateFlow(emptyList<InterruptedPublication>())
 
@@ -53,18 +55,24 @@ class InterruptedPublications @Inject constructor(
 
     suspend fun survey(): Leftovers = withContext(io) {
         val modern = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+        val journals = PublicationJournal.filesIn(folder)
+        // Tenus jusqu'à ce qu'ils soient réglés : une publication d'ici pourrait sinon y écrire, et la suite l'effacer.
+        journals.forEach { journal -> PublicationJournal.read(journal)?.chosen?.let(claims::take) }
         Leftovers(
             pendingRows = if (modern) MediaStoreTarget.pendingRows(resolver, context.packageName) else emptyList(),
             workingFiles = if (modern) emptyList() else SharedFolderTarget.workingFiles(PublishTargets.sharedFolder()),
-            journals = PublicationJournal.filesIn(folder),
+            journals = journals,
         )
     }
+
+    /** Rend les permissions qu'aucune reprise ne demande : après tous les relevés, et avant que rien d'autre ne commence. */
+    suspend fun giveBackForgottenPermissions() = withContext(io) { DocumentLease.giveBackForgotten(resolver, claims) }
 
     /** Chacun à part : un fournisseur qui refuse, ou qui n'est plus là, n'empêche pas les autres. */
     suspend fun settle(leftovers: Leftovers) = withContext(io) {
         leftovers.pendingRows.forEach { row -> loadOrFailure { MediaStoreTarget.remove(resolver, row) } }
         leftovers.workingFiles.forEach { part -> SharedFolderTarget.discard(part, LocalDateTime.now()) }
-        leftovers.journals.forEach { journal -> loadOrFailure { settle(journal) } }
+        leftovers.journals.forEach { journal -> settle(journal) }
     }
 
     /** L'utilisateur a lu ce que dit la publication [id] : elle s'oublie. */
@@ -73,9 +81,21 @@ class InterruptedPublications @Inject constructor(
         found.update { all -> all.filterNot { it.id == id } }
     }
 
+    /**
+     * Le sélecteur a rendu [document], et il n'y a plus rien à y mettre : l'appli est morte pendant qu'il était à l'écran.
+     * Vide, comme il vient de le créer, il s'efface.
+     */
+    suspend fun abandon(document: Uri) = withContext(io) {
+        if (claims.take(document)) {
+            isGone(document)
+            claims.release(document)
+        }
+    }
+
     private suspend fun settle(journal: File) {
         val story = PublicationJournal.read(journal)
         val incomplete = story?.entries.orEmpty().filterNot { it.written || isGone(it.document) }
+        story?.chosen?.let(claims::release)
         val published = story?.entries.orEmpty().count { it.written }
         val nothingToSay = incomplete.isEmpty() && (published == 0 || published == story?.expected)
         if (story == null || nothingToSay) {
@@ -88,15 +108,15 @@ class InterruptedPublications @Inject constructor(
 
     /** Vrai si [document] n'existe plus, ou s'il était vide et vient d'être supprimé. */
     private suspend fun isGone(document: Uri): Boolean = loadOrFailure {
-        when (ChosenTarget.contentOf(resolver, document)) {
+        when (documents.contentOf(document)) {
             Content.Missing -> true
-            Content.Empty -> ChosenTarget.remove(resolver, document)
+            Content.Empty -> documents.remove(document)
             Content.Unknown -> false
         }
     }.getOrDefault(false)
 
     private fun forget(journal: File) {
-        PublicationJournal.read(journal)?.let { PermissionLease.release(resolver, it.chosen) }
+        PublicationJournal.read(journal)?.let { DocumentLease.giveBack(resolver, claims, it.chosen) }
         journal.delete()
     }
 }

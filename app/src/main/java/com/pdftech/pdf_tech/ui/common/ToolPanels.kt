@@ -1,7 +1,5 @@
 package com.pdftech.pdf_tech.ui.common
 
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts.CreateDocument
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -33,7 +31,6 @@ import com.pdftech.pdf_tech.R
 import com.pdftech.pdf_tech.core.UiText
 import com.pdftech.pdf_tech.core.resolve
 import com.pdftech.pdf_tech.data.outputs.Destination
-import com.pdftech.pdf_tech.data.outputs.PublishResult
 import com.pdftech.pdf_tech.engine.contract.Consequence
 import com.pdftech.pdf_tech.engine.contract.Notice
 import com.pdftech.pdf_tech.ui.theme.Spacing
@@ -101,45 +98,33 @@ internal fun WorkingPanel(state: ToolState.Working, onCancel: () -> Unit) {
 
 /** La sortie est faite : où elle est, ce qui a pu manquer, et ce qu'on peut en faire. */
 @Composable
-internal fun FinishedPanel(state: ToolState.Finished, onSave: (Destination) -> Unit, onRestart: () -> Unit) {
-    val saveAs = rememberLauncherForActivityResult(CreateDocument(PDF_TYPE)) { uri ->
-        uri?.let { onSave(Destination.ChosenDocument(it)) }
-    }
-    state.problem?.let { NotSaved(it) }
+internal fun FinishedPanel(state: ToolState.Finished, onRetry: () -> Unit, onSaveAs: () -> Unit, onRestart: () -> Unit) {
+    state.problem?.let { ProblemCard(it.texts()) }
     state.saved?.let { SavedFiles(it) }
     if (state.saved == null) {
-        Button(onClick = { onSave(Destination.AppFolder()) }, modifier = Modifier.fillMaxWidth()) {
+        Button(onClick = afterAskingSharedStorage(onRetry), modifier = Modifier.fillMaxWidth()) {
             Text(stringResource(R.string.action_retry))
         }
     }
-    OutlinedButton(
-        onClick = { saveAs.launch(state.name) },
-        modifier = Modifier.fillMaxWidth(),
-    ) { Text(stringResource(R.string.action_save_as)) }
+    OutlinedButton(onClick = onSaveAs, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.action_save_as)) }
     TextButton(onClick = onRestart, modifier = Modifier.fillMaxWidth()) {
         Text(stringResource(R.string.action_back_to_settings))
     }
 }
 
 @Composable
-private fun NotSaved(problem: PublishResult.NotPublished) {
-    val left = if (problem.left.isEmpty()) null else UiText.Res(R.string.not_saved_left, listOf(problem.left.joinToString()))
-    ProblemCard(listOfNotNull(UiText.Res(R.string.not_saved), problem.problem.text(), left))
-}
-
-@Composable
 private fun SavedFiles(saved: Saved) {
     val context = LocalContext.current
-    var noViewer by remember(saved) { mutableStateOf(false) }
+    var refusal by remember(saved) { mutableStateOf<UiText?>(null) }
     val file = saved.files.first()
     Title(stringResource(R.string.saved_title))
     Text(file.name, style = MaterialTheme.typography.bodyLarge)
     if (saved.destination is Destination.AppFolder) Text(stringResource(R.string.saved_in_app_folder))
-    if (noViewer) ProblemCard(listOf(UiText.Res(R.string.open_no_app)))
-    Button(onClick = { noViewer = !context.openElsewhere(file) }, modifier = Modifier.fillMaxWidth()) {
+    refusal?.let { ProblemCard(listOf(it)) }
+    Button(onClick = { refusal = context.openElsewhere(file) }, modifier = Modifier.fillMaxWidth()) {
         Text(stringResource(R.string.action_open))
     }
-    OutlinedButton(onClick = { context.share(file) }, modifier = Modifier.fillMaxWidth()) {
+    OutlinedButton(onClick = { refusal = context.share(file) }, modifier = Modifier.fillMaxWidth()) {
         Text(stringResource(R.string.action_share))
     }
 }

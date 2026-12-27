@@ -2,6 +2,7 @@ package com.pdftech.pdf_tech.ui.common
 
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts.CreateDocument
 import androidx.activity.result.contract.ActivityResultContracts.OpenDocument
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -23,6 +24,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -32,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pdftech.pdf_tech.R
+import com.pdftech.pdf_tech.data.outputs.Destination
 import com.pdftech.pdf_tech.ui.theme.Spacing
 
 /**
@@ -48,10 +51,15 @@ fun ToolScaffold(
     options: @Composable ColumnScope.() -> Unit,
 ) {
     val state by tool.run.state.collectAsStateWithLifecycle()
+    val isWorking = state is ToolState.Working
     var leaving by rememberSaveable { mutableStateOf(false) }
+    // Ici, et non dans le panneau du résultat : l'appli morte pendant le sélecteur, ce panneau n'est plus là à son retour.
+    val saveAs = rememberLauncherForActivityResult(CreateDocument(PDF_TYPE)) { uri -> uri?.let(tool::saveInto) }
     // Quitter abandonnerait le travail en route : l'écran le demande d'abord.
-    val leave: () -> Unit = { if (state is ToolState.Working) leaving = true else onBack() }
-    BackHandler(enabled = state is ToolState.Working, onBack = leave)
+    val leave: () -> Unit = { if (isWorking) leaving = true else onBack() }
+    BackHandler(enabled = isWorking, onBack = leave)
+    // Le travail fini entre-temps, il n'y a plus rien à abandonner : la question ne doit pas revenir avec le suivant.
+    if (!isWorking) SideEffect { leaving = false }
     Scaffold(
         topBar = {
             TopAppBar(
@@ -76,14 +84,16 @@ fun ToolScaffold(
                 is ToolState.Ready -> Settings(entry, tool, now.problem, onStart, options)
                 is ToolState.Consent -> ConsentPanel(now, onAccept = tool.run::accept, onCancel = tool.run::cancel)
                 is ToolState.Working -> WorkingPanel(now, onCancel = tool.run::cancel)
-                is ToolState.Finished -> FinishedPanel(now, onSave = tool.run::save, onRestart = tool.run::restart)
+                is ToolState.Finished -> FinishedPanel(
+                    state = now,
+                    onRetry = { tool.run.save(Destination.AppFolder()) },
+                    onSaveAs = { saveAs.launch(now.name) },
+                    onRestart = tool.run::restart,
+                )
             }
         }
     }
-    // Le travail fini entre-temps, il n'y a plus rien à abandonner, ni à demander.
-    if (leaving && state is ToolState.Working) {
-        LeaveDialog(onLeave = onBack, onStay = { leaving = false })
-    }
+    if (leaving && isWorking) LeaveDialog(onLeave = onBack, onStay = { leaving = false })
 }
 
 /** Le document, les réglages, et le mot de passe si l'essai précédent l'a réclamé ; le bouton n'apparaît qu'avec un document. */

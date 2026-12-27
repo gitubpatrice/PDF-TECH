@@ -2,6 +2,7 @@ package com.pdftech.pdf_tech.data.outputs
 
 import android.content.Context
 import android.net.Uri
+import android.os.CancellationSignal
 import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
 import com.pdftech.pdf_tech.core.StartupGate
@@ -10,8 +11,13 @@ import com.pdftech.pdf_tech.engine.contract.OutputKind
 import com.pdftech.pdf_tech.engine.contract.WorkspaceRef
 import com.pdftech.pdf_tech.testing.FickleDocuments
 import com.pdftech.pdf_tech.testing.FickleProvider.Mood
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
@@ -26,11 +32,12 @@ class ChosenTargetTest {
     private val resolver = context.contentResolver
     private val documents = FickleDocuments(resolver)
     private val recovery = PublishTargets.recoveryFolder(context)
+    private val claims = DocumentClaims()
     private val source = File(context.cacheDir, "source.pdf")
     private val publisher = OutputPublisher(
         gate = StartupGate().apply { open() },
         io = Dispatchers.IO,
-        targetOf = PublishTargets(context)::open,
+        targetOf = PublishTargets(context, claims, suspended = {})::open,
         fileOf = { _, _ -> source },
     )
 
@@ -46,14 +53,14 @@ class ChosenTargetTest {
         documents.clear()
         recovery.deleteRecursively()
         source.delete()
-        resolver.persistedUriPermissions.forEach { PermissionLease.release(resolver, it.uri) }
+        DocumentLease.giveBackForgotten(resolver, DocumentClaims())
     }
 
     @Test
     fun anEmptyChosenDocumentReceivesTheOutput() {
         val document = documents.document("Contrat.pdf")
 
-        val result = publish(Destination.ChosenDocument(document))
+        val result = publishNow(Destination.ChosenDocument(document))
 
         assertThat(result).isEqualTo(PublishResult.Published(listOf(PublishedFile(document, "Contrat.pdf"))))
         assertThat(documents.read("Contrat.pdf")).isEqualTo(BYTES)
@@ -66,7 +73,7 @@ class ChosenTargetTest {
         val document = documents.document("Contrat.pdf", "à l'utilisateur".toByteArray())
         documents.mood(Mood.LiesAboutSizes)
 
-        val result = publish(Destination.ChosenDocument(document))
+        val result = publishNow(Destination.ChosenDocument(document))
 
         assertThat(result).isEqualTo(PublishResult.NotPublished(PublishProblem.AlreadyThere, left = emptyList()))
         assertThat(documents.read("Contrat.pdf")).isEqualTo("à l'utilisateur".toByteArray())
@@ -75,7 +82,7 @@ class ChosenTargetTest {
 
     @Test
     fun severalOutputsLandInTheChosenFolder() {
-        val result = publish(Destination.ChosenFolder(documents.grantTree()), "a.pdf", "b.pdf")
+        val result = publishNow(Destination.ChosenFolder(documents.grantTree()), "a.pdf", "b.pdf")
 
         assertThat((result as PublishResult.Published).files.map { it.name }).containsExactly("a.pdf", "b.pdf").inOrder()
         assertThat(documents.read("a.pdf")).isEqualTo(BYTES)
@@ -87,7 +94,7 @@ class ChosenTargetTest {
     fun aProviderThatServesAPipeReceivesEveryByte() {
         documents.mood(Mood.ServesPipes)
 
-        publish(Destination.ChosenDocument(documents.document("Contrat.pdf")))
+        publishNow(Destination.ChosenDocument(documents.document("Contrat.pdf")))
 
         // Le fournisseur finit d'écrire à son rythme : « remis au fournisseur » n'est pas « écrit ».
         val end = System.nanoTime() + PIPE_NANOS
@@ -99,7 +106,7 @@ class ChosenTargetTest {
     fun aProviderThatFillsUpSaysSoAndNothingIsLeft() {
         documents.mood(Mood.FullAfterAWhile)
 
-        val result = publish(Destination.ChosenFolder(documents.grantTree()), "a.pdf", "b.pdf")
+        val result = publishNow(Destination.ChosenFolder(documents.grantTree()), "a.pdf", "b.pdf")
 
         assertThat(result).isEqualTo(PublishResult.NotPublished(PublishProblem.NoRoom, left = emptyList()))
         assertThat(documents.read("a.pdf")).isNull()
@@ -110,7 +117,7 @@ class ChosenTargetTest {
     fun whatTheProviderKeepsIsNamed() {
         documents.mood(Mood.KeepsWhatItHas)
 
-        val result = publish(Destination.ChosenDocument(documents.document("Contrat.pdf")))
+        val result = publishNow(Destination.ChosenDocument(documents.document("Contrat.pdf")))
 
         assertThat(result).isEqualTo(PublishResult.NotPublished(PublishProblem.NoRoom, left = listOf("Contrat.pdf")))
         assertNothingIsHeld()
@@ -123,11 +130,12 @@ class ChosenTargetTest {
     @Test
     fun theNextStartRemovesWhatIsEmptyAndTellsTheRest() = runBlocking {
         val target = open(Destination.ChosenFolder(documents.grantTree()), count = 4)
-        target.create("finie.pdf", PDF).write(source) {}
-        // Morte juste après avoir noté le document, avant le premier octet : le point d'arrêt précède la première lecture.
-        runCatching { target.create("vide.pdf", PDF).write(source) { error("mort") } }
+        target.create("finie.pdf", PDF).write(source)
+        // Morte juste après avoir noté le document, avant le premier octet : le fournisseur ne l'a pas ouvert.
+        documents.mood(Mood.RefusesWrites)
+        runCatching { target.create("vide.pdf", PDF).write(source) }
         documents.mood(Mood.FullAfterAWhile)
-        runCatching { target.create("coupée.pdf", PDF).write(source) {} }
+        runCatching { target.create("coupée.pdf", PDF).write(source) }
         documents.mood(Mood.Obliging)
         // Sans permission durable, l'appli relancée n'aurait plus accès à rien de tout cela.
         assertThat(resolver.persistedUriPermissions.map { it.uri }).containsExactly(documents.tree)
@@ -143,6 +151,8 @@ class ChosenTargetTest {
         assertThat(documents.read("coupée.pdf")).isNotNull()
         assertThat(nextStart().publications.value).hasSize(1)
 
+        // Deux fois, comme un doigt rapide : la seconde ne trouve plus de journal.
+        interrupted.dismiss(left.id)
         interrupted.dismiss(left.id)
         assertThat(interrupted.publications.value).isEmpty()
         assertThat(nextStart().publications.value).isEmpty()
@@ -154,11 +164,13 @@ class ChosenTargetTest {
     fun aPublicationThatLeftNothingUnfinishedIsForgotten() = runBlocking {
         open(Destination.ChosenDocument(documents.document("Contrat.pdf")), count = 1)
             .create("Contrat.pdf", PDF)
-            .write(source) {}
+            .write(source)
+        documents.mood(Mood.RefusesWrites)
         runCatching {
             open(Destination.ChosenDocument(documents.document("vide.pdf")), count = 1).create("vide.pdf", PDF)
-                .write(source) { error("mort") }
+                .write(source)
         }
+        documents.mood(Mood.Obliging)
 
         assertThat(nextStart().publications.value).isEmpty()
 
@@ -167,16 +179,65 @@ class ChosenTargetTest {
         assertNothingIsHeld()
     }
 
-    private suspend fun nextStart() = InterruptedPublications(context, Dispatchers.IO).also { it.settle(it.survey()) }
+    /** Un fournisseur en ligne qui attend le réseau : annuler va jusqu'à lui, et rien n'est tenu. */
+    @Test
+    fun aProviderThatNeverAnswersIsLeftByCancelling() = runBlocking {
+        val document = documents.document("Contrat.pdf")
+        documents.mood(Mood.NeverAnswers)
+
+        // Hors de la portée du test, qui attendrait sinon sans fin une publication que rien n'arrête.
+        val publishing = CoroutineScope(Dispatchers.Default).launch { publish(Destination.ChosenDocument(document)) }
+        delay(OPENING_MILLIS)
+        withTimeout(PIPE_MILLIS) { publishing.cancelAndJoin() }
+
+        assertNothingIsHeld()
+    }
+
+    /** Tant que la suite d'une publication coupée n'est pas réglée, elle effacerait ce qu'une autre y écrirait. */
+    @Test
+    fun aDocumentStillToSettleIsNotWritten() = runBlocking {
+        val document = documents.document("vide.pdf")
+        documents.mood(Mood.RefusesWrites)
+        runCatching { open(Destination.ChosenDocument(document), count = 1).create("vide.pdf", PDF).write(source) }
+        documents.mood(Mood.Obliging)
+        val interrupted = InterruptedPublications(context, Dispatchers.IO, claims)
+        val leftovers = interrupted.survey()
+
+        assertThat(publish(Destination.ChosenDocument(document)))
+            .isEqualTo(PublishResult.NotPublished(PublishProblem.InUse, left = emptyList()))
+
+        interrupted.settle(leftovers)
+        val again = documents.document("vide.pdf")
+        assertThat(publish(Destination.ChosenDocument(again))).isInstanceOf(PublishResult.Published::class.java)
+        assertNothingIsHeld()
+    }
+
+    /** L'appli morte pendant le sélecteur, sa sortie n'est plus là : le document vide qu'il a créé ne sert à rien. */
+    @Test
+    fun aDocumentWithNothingToPutInItIsRemovedOnlyIfItIsEmpty() = runBlocking {
+        val interrupted = InterruptedPublications(context, Dispatchers.IO, claims)
+
+        interrupted.abandon(documents.document("vide.pdf"))
+        interrupted.abandon(documents.document("Contrat.pdf", "à l'utilisateur".toByteArray()))
+
+        assertThat(documents.read("vide.pdf")).isNull()
+        assertThat(documents.read("Contrat.pdf")).isEqualTo("à l'utilisateur".toByteArray())
+    }
+
+    private suspend fun nextStart() =
+        InterruptedPublications(context, Dispatchers.IO, DocumentClaims()).also { it.settle(it.survey()) }
 
     /** Ouvre la destination comme la porte, sans jamais la fermer : ce que laisse une mort. */
-    private fun open(destination: Destination, count: Int) = PublishTargets(context).open(destination, count)
+    private fun open(destination: Destination, count: Int) =
+        PublishTargets(context, DocumentClaims(), suspended = {}).open(destination, count, CancellationSignal())
 
-    private fun publish(destination: Destination, vararg names: String): PublishResult = runBlocking {
+    private fun publishNow(destination: Destination, vararg names: String) = runBlocking { publish(destination, *names) }
+
+    private suspend fun publish(destination: Destination, vararg names: String): PublishResult {
         val outputs = names.ifEmpty { arrayOf("demandé.pdf") }.mapIndexed { i, name ->
             NamedOutput(OutputFile("sortie-$i", OutputKind.PDF), name)
         }
-        publisher.publish(WorkspaceRef("essai"), outputs, destination)
+        return publisher.publish(WorkspaceRef("essai"), outputs, destination)
     }
 
     /** Ni journal, ni permission gardée. */
@@ -188,6 +249,10 @@ class ChosenTargetTest {
     private companion object {
         const val PDF = "application/pdf"
         const val PIPE_NANOS = 5_000_000_000L
+        const val PIPE_MILLIS = 15_000L
+
+        /** Le temps que l'ouverture arrive chez le fournisseur : annulée avant, elle ne partirait même pas. */
+        const val OPENING_MILLIS = 500L
         val BYTES = ByteArray(200_000) { it.toByte() }
     }
 }

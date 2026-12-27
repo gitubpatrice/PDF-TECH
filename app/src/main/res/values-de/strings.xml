@@ -40,13 +40,29 @@
     <string name="saved_title">Dokument gespeichert</string>
     <string name="saved_in_app_folder">Im Ordner Documents/PDF Tech des Telefons.</string>
     <string name="open_no_app">Keine App auf diesem Telefon öffnet PDF-Dateien.</string>
+    <string name="open_file_gone">Diese Datei lässt sich nicht mehr öffnen: Sie wurde möglicherweise gelöscht oder verschoben.</string>
     <string name="not_saved">Das Dokument ist fertig, konnte aber nicht gespeichert werden.</string>
     <string name="not_saved_left">Eine unvollständige Datei konnte nicht entfernt werden: %1$s</string>
+    <string name="not_saved_unrestored">„%1$s“ konnte nicht wiederhergestellt werden. PDF Tech hat den vorherigen Inhalt behalten: Er wird auf dem Startbildschirm angeboten.</string>
 
     <!-- L'accueil : une publication que la mort de l'appli a coupée. -->
     <string name="interrupted_title">Ein Speichervorgang wurde unterbrochen</string>
     <string name="interrupted_count">Gespeicherte Dateien: %1$d von %2$d.</string>
     <string name="interrupted_incomplete">Möglicherweise unvollständig: %1$s</string>
+
+    <!-- L'accueil : un document dont le remplacement ne s'est pas fini. -->
+    <string name="rescue_title">Ein Dokument wurde nicht vollständig ersetzt</string>
+    <string name="rescue_text">„%1$s“ ist möglicherweise unvollständig oder wurde inzwischen geändert. PDF Tech hat den vorherigen Inhalt aufbewahrt.</string>
+    <string name="rescue_text_unknown">Das Dokument lässt sich nicht mehr zuordnen, aber PDF Tech hat den vorherigen Inhalt aufbewahrt.</string>
+    <string name="rescue_unknown_name">Wiedergefundenes Dokument.pdf</string>
+    <string name="rescue_restore">Vorherigen Inhalt wiederherstellen</string>
+    <string name="rescue_save">Vorherigen Inhalt speichern unter…</string>
+    <string name="rescue_delete">Vorherigen Inhalt löschen</string>
+    <string name="rescue_delete_title">Vorherigen Inhalt löschen?</string>
+    <string name="rescue_delete_text">Dies ist möglicherweise das letzte Exemplar des ursprünglichen Dokuments.</string>
+    <string name="rescue_delete_confirm">Löschen</string>
+    <string name="rescue_not_restored">Das Dokument konnte nicht wiederhergestellt werden. Der vorherige Inhalt ist weiterhin aufbewahrt.</string>
+    <string name="rescue_handed_over">Der vorherige Inhalt wurde der gewählten App übergeben. Prüfen Sie, ob er sich dort öffnen lässt, bevor Sie ihn hier löschen.</string>
 
     <!-- Les refus du moteur : rien n'a été écrit. -->
     <string name="refusal_unreadable">Diese Datei ist nicht lesbar: Sie ist beschädigt oder kein PDF.</string>
@@ -106,6 +122,7 @@
     <string name="publish_destination_missing">Der gewählte Ort existiert nicht mehr.</string>
     <string name="publish_name_refused">Dieser Dateiname wird dort nicht akzeptiert.</string>
     <string name="publish_already_there">Eine Datei mit diesem Namen existiert bereits. Sie wurde nicht verändert: Wählen Sie einen anderen Namen.</string>
+    <string name="publish_in_use">PDF Tech schreibt bereits in dieses Dokument oder hat seinen vorherigen Inhalt aufbewahrt: siehe Startbildschirm.</string>
     <string name="publish_other">Das Speichern dort ist fehlgeschlagen.</string>
 
     <!-- La saisie d'un mot de passe. -->

@@ -97,9 +97,11 @@ class ToolRun(
         }
     }
 
-    /** Revient aux réglages, le résultat lu ou le document changé. */
+    /** Revient aux réglages, le résultat lu ou le document changé ; l'essai s'oublie, mots de passe compris. */
     fun restart() {
-        if (current.value !is ToolState.Working) current.value = ToolState.Ready()
+        if (current.value is ToolState.Working) return
+        close()
+        current.value = ToolState.Ready()
     }
 
     /** Rend l'espace de travail : l'écran s'en va, ou un autre essai commence. */

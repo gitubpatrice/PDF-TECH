@@ -1,6 +1,7 @@
 package com.pdftech.pdf_tech.data.outputs
 
 import android.net.Uri
+import android.os.CancellationSignal
 import com.google.common.truth.Truth.assertThat
 import com.pdftech.pdf_tech.core.StartupGate
 import com.pdftech.pdf_tech.engine.contract.OutputFile
@@ -25,6 +26,9 @@ class OutputPublisherTest {
     private val gestures = mutableListOf<String>()
     private val whole = mutableListOf<String>()
     private val gate = StartupGate().apply { open() }
+
+    /** Celui qu'a reçu la dernière destination ouverte. */
+    private lateinit var signal: CancellationSignal
 
     /** Ce qui arrive au moment d'un geste : « écrire 2 », « finir 1 »… */
     private var incidents = mapOf<String, () -> Unit>()
@@ -88,6 +92,46 @@ class OutputPublisherTest {
             .containsExactly("créer 1", "écrire 1", "créer 2", "écrire 2", "retirer 1", "retirer 2", "fermer").inOrder()
     }
 
+    /** Annulée pendant que la destination s'ouvre, l'écran n'a rien à en dire. */
+    @Test
+    fun aCancelledOpeningIsNotAFailure() = runTest {
+        lateinit var publishing: Job
+        var result: PublishResult? = null
+        val opening = OutputPublisher(gate, StandardTestDispatcher(testScheduler), { _, _, _ ->
+            publishing.cancel()
+            throw IOException("coupé")
+        }) { _, output -> File(output.name) }
+
+        publishing = launch { result = opening.publish(WORKSPACE, outputs(1), Destination.AppFolder()) }
+        publishing.join()
+
+        assertThat(result).isNull()
+    }
+
+    /** Annulée, elle se tait d'ordinaire ; mais un fichier tronqué qui reste, personne d'autre ne le dirait. */
+    @Test
+    fun aCancelledPublicationStillNamesWhatItCouldNotRemove() = runTest {
+        lateinit var publishing: Job
+        var result: PublishResult? = null
+        incidents = mapOf(
+            "écrire 1" to { publishing.cancel() },
+            "retirer 1" to { throw UnsupportedOperationException("refusé") },
+        )
+
+        publishing = launch { result = publisher().publish(WORKSPACE, outputs(1), Destination.AppFolder()) }
+        publishing.join()
+
+        assertThat((result as PublishResult.NotPublished).left).containsExactly("1")
+    }
+
+    /** Le signal est celui que reçoit un fournisseur : l'annuler une fois tout remis couperait peut-être son envoi. */
+    @Test
+    fun aPublicationThatEndsLeavesItsSignalAlone() = runTest {
+        publisher().publish(WORKSPACE, outputs(1), Destination.AppFolder())
+
+        assertThat(signal.isCanceled).isFalse()
+    }
+
     /** Annulée au dernier geste, il est trop tard : l'appelant apprend que ses fichiers sont là. */
     @Test
     fun aCancellationThatComesTooLateSaysWhatIsPublished() = runTest {
@@ -105,7 +149,7 @@ class OutputPublisherTest {
     /** Une destination qui ne s'ouvre pas (un journal qui ne s'écrit pas, disque plein) est un échec comme un autre. */
     @Test
     fun aDestinationThatDoesNotOpenIsAProblemNotACrash() = runTest {
-        val broken = OutputPublisher(gate, StandardTestDispatcher(testScheduler), { _, _ -> throw IOException("panne") }) { _, output ->
+        val broken = OutputPublisher(gate, StandardTestDispatcher(testScheduler), { _, _, _ -> throw IOException("panne") }) { _, output ->
             File(output.name)
         }
 
@@ -125,7 +169,13 @@ class OutputPublisherTest {
     }
 
     private fun TestScope.publisher(gate: StartupGate = this@OutputPublisherTest.gate) =
-        OutputPublisher(gate, StandardTestDispatcher(testScheduler), { _, _ -> NotingTarget() }) { _, output -> File(output.name) }
+        OutputPublisher(gate, StandardTestDispatcher(testScheduler), ::openNoting) { _, output -> File(output.name) }
+
+    @Suppress("UNUSED_PARAMETER")
+    private fun openNoting(destination: Destination, count: Int, cancellation: CancellationSignal): PublishTarget {
+        signal = cancellation
+        return NotingTarget()
+    }
 
     private fun outputs(count: Int) = (1..count).map { NamedOutput(OutputFile("sortie-$it", OutputKind.PDF), "$it") }
 
@@ -144,9 +194,9 @@ class OutputPublisherTest {
     }
 
     private inner class NotingDraft(override val name: String) : Draft {
-        override fun write(source: File, checkpoint: () -> Unit) {
+        override fun write(source: File) {
             gesture("écrire $name")
-            checkpoint()
+            signal.throwIfCanceled()
             whole += name
         }
 

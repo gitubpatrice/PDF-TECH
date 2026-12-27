@@ -26,20 +26,28 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pdftech.pdf_tech.R
 import com.pdftech.pdf_tech.data.outputs.InterruptedPublication
+import com.pdftech.pdf_tech.data.outputs.SuspendedReplacement
 import com.pdftech.pdf_tech.ui.common.ToolCatalog
 import com.pdftech.pdf_tech.ui.theme.Spacing
 
-/** Les outils du catalogue, sous les publications qu'une mort de l'appli a coupées, s'il y en a. */
+/** Les outils du catalogue, sous ce qui attend une réponse ou une lecture : remplacements et publications coupés. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(onOpenTool: (ToolCatalog) -> Unit, model: HomeViewModel = hiltViewModel()) {
     val interrupted by model.publications.collectAsStateWithLifecycle()
+    val suspended by model.suspended.collectAsStateWithLifecycle()
+    val answers by model.answers.collectAsStateWithLifecycle()
     Scaffold(topBar = { TopAppBar(title = { Text(stringResource(R.string.app_name)) }) }) { insets ->
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(insets),
             contentPadding = PaddingValues(Spacing.screen),
             verticalArrangement = Arrangement.spacedBy(Spacing.gap),
         ) {
+            items(suspended, key = SuspendedReplacement::id) { replacement ->
+                val id = replacement.id
+                val actions = RescueActions({ model.restore(id) }, { model.save(id, it) }, { model.delete(id) })
+                RescueCard(replacement, answers[id], actions)
+            }
             items(interrupted, key = InterruptedPublication::id) { InterruptedCard(it, onRead = { model.dismiss(it.id) }) }
             items(ToolCatalog.entries, key = ToolCatalog::name) { ToolCard(it, onOpen = { onOpenTool(it) }) }
         }

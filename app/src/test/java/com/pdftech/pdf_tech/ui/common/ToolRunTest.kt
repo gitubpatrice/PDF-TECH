@@ -258,10 +258,12 @@ class ToolRunTest {
         val run = toolRun().apply { start(TASK) }
         assertThat(released).isEmpty()
 
+        // Dès le retour aux réglages : l'essai porte les mots de passe du document que l'utilisateur vient de quitter.
         run.restart()
+        assertThat(released).containsExactly(leases[0])
         run.start(TASK)
         assertThat(leases).hasSize(2)
-        assertThat(released).containsExactly(leases[0])
+        assertThat(released).hasSize(1)
 
         run.close()
         assertThat(released).containsExactlyElementsIn(leases).inOrder()

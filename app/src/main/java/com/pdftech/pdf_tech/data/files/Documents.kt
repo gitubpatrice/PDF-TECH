@@ -4,8 +4,6 @@ import android.content.ContentResolver
 import android.content.Context
 import android.net.Uri
 import android.os.CancellationSignal
-import android.os.ParcelFileDescriptor
-import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import com.pdftech.pdf_tech.core.IoDispatcher
 import com.pdftech.pdf_tech.core.loadOrFailure
@@ -53,23 +51,15 @@ class Documents @Inject constructor(
     }
 
     private fun open(uri: Uri, cancellation: CancellationSignal): InputOpening = try {
-        val descriptor = if (isForeignContent(uri)) openToRead(uri, cancellation) else null
-        descriptor?.let(InputOpening::Opened) ?: InputOpening.Unavailable(InputProblem.OPEN_FAILED)
+        if (isForeignContent(uri)) {
+            InputOpening.Opened(context.openProviderFile(uri, READ, cancellation))
+        } else {
+            InputOpening.Unavailable(InputProblem.OPEN_FAILED)
+        }
     } catch (expected: FileNotFoundException) {
         InputOpening.Unavailable(InputProblem.NOT_FOUND)
     } catch (expected: SecurityException) {
         InputOpening.Unavailable(InputProblem.ACCESS_LOST)
-    }
-
-    /**
-     * Chez un fournisseur de documents, `openFileDescriptor` perdrait [cancellation] : en lecture, Android passe par
-     * `openTypedAssetFile`, que `DocumentsProvider` sert sans le signal reçu. Un document en ligne continuerait à se
-     * télécharger une fois l'outil quitté. Un fournisseur que `isDocumentUri` ne verrait pas ne perd que cela.
-     */
-    private fun openToRead(uri: Uri, cancellation: CancellationSignal): ParcelFileDescriptor? {
-        if (!DocumentsContract.isDocumentUri(context, uri)) return resolver.openFileDescriptor(uri, READ, cancellation)
-        val provider = resolver.acquireUnstableContentProviderClient(uri) ?: throw FileNotFoundException("fournisseur absent")
-        return provider.use { it.openFile(uri, READ, cancellation) }
     }
 
     private fun query(uri: Uri, signal: CancellationSignal): DocumentInfo? =

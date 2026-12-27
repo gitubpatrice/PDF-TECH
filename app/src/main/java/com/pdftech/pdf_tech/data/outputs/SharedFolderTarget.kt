@@ -1,6 +1,7 @@
 package com.pdftech.pdf_tech.data.outputs
 
 import android.net.Uri
+import android.os.CancellationSignal
 import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
@@ -22,6 +23,7 @@ import java.time.LocalDateTime
  */
 internal class SharedFolderTarget(
     private val folder: File,
+    private val cancellation: CancellationSignal,
     private val now: () -> LocalDateTime,
     private val uriOf: (File) -> Uri,
     private val published: (File) -> Unit,
@@ -36,9 +38,9 @@ internal class SharedFolderTarget(
     private inner class Part(private val part: File, override val name: String) : Draft {
         private var placed: File? = null
 
-        override fun write(source: File, checkpoint: () -> Unit) {
+        override fun write(source: File) {
             FileOutputStream(part).use { target ->
-                source.copyInto(target, checkpoint)
+                source.copyInto(target, cancellation)
                 target.fd.sync()
             }
         }

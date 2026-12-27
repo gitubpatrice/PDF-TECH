@@ -41,13 +41,29 @@
     <string name="saved_title">Document opgeslagen</string>
     <string name="saved_in_app_folder">In de map Documents/PDF Tech van de telefoon.</string>
     <string name="open_no_app">Geen enkele app op deze telefoon opent pdf-bestanden.</string>
+    <string name="open_file_gone">Dit bestand kan niet meer worden geopend: het is misschien verwijderd of verplaatst.</string>
     <string name="not_saved">Het document is klaar, maar kon niet worden opgeslagen.</string>
     <string name="not_saved_left">Een onvolledig bestand kon niet worden verwijderd: %1$s</string>
+    <string name="not_saved_unrestored">“%1$s” kon niet worden hersteld. PDF Tech heeft de vorige inhoud bewaard: die wordt op het startscherm aangeboden.</string>
 
     <!-- L'accueil : une publication que la mort de l'appli a coupée. -->
     <string name="interrupted_title">Het opslaan is onderbroken</string>
     <string name="interrupted_count">Opgeslagen bestanden: %1$d van %2$d.</string>
     <string name="interrupted_incomplete">Mogelijk onvolledig: %1$s</string>
+
+    <!-- L'accueil : un document dont le remplacement ne s'est pas fini. -->
+    <string name="rescue_title">Een document is niet volledig vervangen</string>
+    <string name="rescue_text">‘%1$s’ is mogelijk onvolledig of is intussen gewijzigd. PDF Tech heeft de vorige inhoud bewaard.</string>
+    <string name="rescue_text_unknown">Het document is niet meer te herkennen, maar PDF Tech heeft de vorige inhoud bewaard.</string>
+    <string name="rescue_unknown_name">Teruggevonden document.pdf</string>
+    <string name="rescue_restore">Vorige inhoud terugzetten</string>
+    <string name="rescue_save">Vorige inhoud opslaan als…</string>
+    <string name="rescue_delete">Vorige inhoud verwijderen</string>
+    <string name="rescue_delete_title">Vorige inhoud verwijderen?</string>
+    <string name="rescue_delete_text">Dit is mogelijk het enige exemplaar dat van het oorspronkelijke document over is.</string>
+    <string name="rescue_delete_confirm">Verwijderen</string>
+    <string name="rescue_not_restored">Het document kon niet worden teruggezet. De vorige inhoud is nog steeds bewaard.</string>
+    <string name="rescue_handed_over">De vorige inhoud is overgedragen aan de gekozen app. Controleer of hij daar opent voordat je hem hier verwijdert.</string>
 
     <!-- Les refus du moteur : rien n'a été écrit. -->
     <string name="refusal_unreadable">Dit bestand kan niet worden gelezen: het is beschadigd of het is geen pdf.</string>
@@ -107,6 +123,7 @@
     <string name="publish_destination_missing">De gekozen plek bestaat niet meer.</string>
     <string name="publish_name_refused">Deze bestandsnaam wordt daar niet geaccepteerd.</string>
     <string name="publish_already_there">Er bestaat al een bestand met deze naam. Het is niet aangeraakt: kies een andere naam.</string>
+    <string name="publish_in_use">PDF Tech schrijft al in dit document, of heeft de vorige inhoud ervan bewaard: zie het startscherm.</string>
     <string name="publish_other">Opslaan op die plek is mislukt.</string>
 
     <!-- La saisie d'un mot de passe. -->

@@ -3,7 +3,6 @@ package com.pdftech.pdf_tech.ui.common
 import com.pdftech.pdf_tech.R
 import com.pdftech.pdf_tech.core.UiText
 import com.pdftech.pdf_tech.core.uiText
-import com.pdftech.pdf_tech.data.outputs.PublishProblem
 import com.pdftech.pdf_tech.engine.contract.AllowedChanges
 import com.pdftech.pdf_tech.engine.contract.Consequence
 import com.pdftech.pdf_tech.engine.contract.DocumentRight
@@ -13,7 +12,7 @@ import com.pdftech.pdf_tech.engine.contract.LimitKind
 import com.pdftech.pdf_tech.engine.contract.Notice
 import com.pdftech.pdf_tech.engine.contract.Refusal
 
-// Les codes du moteur et de la porte, dits à l'utilisateur (R-23). Chaque `when` est exhaustif et sans branche `else` : un
+// Les codes du moteur, dits à l'utilisateur (R-23). Chaque `when` est exhaustif et sans branche `else` : un
 // code nouveau sans texte ne compile pas.
 
 /** Ce qui a arrêté un essai, un texte par motif. */
@@ -90,13 +89,4 @@ fun Consequence.text(): UiText = when (this) {
 
 fun Notice.text(): UiText = when (this) {
     Notice.SignedRevisionKept -> uiText(R.string.notice_signed_revision_kept)
-}
-
-fun PublishProblem.text(): UiText = when (this) {
-    PublishProblem.NoRoom -> uiText(R.string.failure_storage_full)
-    PublishProblem.AccessLost -> uiText(R.string.publish_access_lost)
-    PublishProblem.DestinationMissing -> uiText(R.string.publish_destination_missing)
-    PublishProblem.NameRefused -> uiText(R.string.publish_name_refused)
-    PublishProblem.AlreadyThere -> uiText(R.string.publish_already_there)
-    PublishProblem.Other -> uiText(R.string.publish_other)
 }

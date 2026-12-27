@@ -48,10 +48,11 @@ class RotateEndToEndTest {
 
     private val picker = object : Instrumentation.ActivityMonitor() {
         override fun onStartActivity(intent: Intent): Instrumentation.ActivityResult? =
-            if (intent.action == Intent.ACTION_OPEN_DOCUMENT) {
-                Instrumentation.ActivityResult(Activity.RESULT_OK, Intent().setData(picked))
-            } else {
-                null
+            when (intent.action) {
+                Intent.ACTION_OPEN_DOCUMENT -> Instrumentation.ActivityResult(Activity.RESULT_OK, Intent().setData(picked))
+                Intent.ACTION_CREATE_DOCUMENT ->
+                    Instrumentation.ActivityResult(Activity.RESULT_OK, Intent().setData(documents.document(ELSEWHERE)))
+                else -> null
             }
     }
 
@@ -80,6 +81,19 @@ class RotateEndToEndTest {
 
         compose.onNodeWithText(output).assertIsDisplayed()
         assertThat(published.read(output).decodeToString()).contains("/Rotate 180")
+    }
+
+    /** Déjà enregistrée dans le dossier de l'appli, la sortie s'enregistre encore là où l'utilisateur le veut. */
+    @Test
+    fun aRotatedDocumentIsAlsoSavedWhereTheUserWants() {
+        openRotate()
+        rotate()
+        waitFor(R.string.saved_title)
+
+        button(R.string.action_save_as).performScrollTo().performClick()
+
+        waitFor(ELSEWHERE)
+        assertThat(documents.read(ELSEWHERE)).isEqualTo(published.read(output))
     }
 
     /** Un fournisseur muet ne tient pas l'écran : quitter le demande, puis rend l'accueil. */
@@ -191,12 +205,14 @@ class RotateEndToEndTest {
         waitFor(R.string.tool_rotate_action)
     }
 
-    private fun waitFor(@StringRes id: Int) = try {
-        compose.waitUntil(WORK_MILLIS) { compose.onAllNodesWithText(text(id)).fetchSemanticsNodes().isNotEmpty() }
+    private fun waitFor(@StringRes id: Int) = waitFor(text(id))
+
+    private fun waitFor(text: String) = try {
+        compose.waitUntil(WORK_MILLIS) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
     } catch (late: ComposeTimeoutException) {
         val shown = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Text)).fetchSemanticsNodes()
             .flatMap { it.config[SemanticsProperties.Text] }
-        throw AssertionError("« ${text(id)} » attendu ; l'écran montre $shown", late)
+        throw AssertionError("« $text » attendu ; l'écran montre $shown", late)
     }
 
     private fun button(@StringRes id: Int): SemanticsNodeInteraction = compose.onNodeWithText(text(id))
@@ -206,6 +222,9 @@ class RotateEndToEndTest {
 
     private companion object {
         const val WORK_MILLIS = 20_000L
+
+        /** Le document que rend le sélecteur de « Enregistrer sous… ». */
+        const val ELSEWHERE = "ailleurs.pdf"
 
         /** Les mots de passe de tout le corpus (`tools/corpus_passwords.py`). */
         const val USER = "motdepasse"

@@ -2,6 +2,7 @@ package com.pdftech.pdf_tech.data.outputs
 
 import android.content.Context
 import android.net.Uri
+import android.os.CancellationSignal
 import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.Truth.assertWithMessage
@@ -17,7 +18,7 @@ class SharedFolderTargetTest {
     private val folder = File(context.cacheDir, "publications/dossier")
     private val source = File(context.cacheDir, "source.pdf")
     private val announced = mutableListOf<File>()
-    private val target = SharedFolderTarget(folder, { NOW }, Uri::fromFile, announced::add)
+    private val target = SharedFolderTarget(folder, CancellationSignal(), { NOW }, Uri::fromFile, announced::add)
 
     @Before
     fun prepare() {
@@ -34,7 +35,7 @@ class SharedFolderTargetTest {
     @Test
     fun aFileIsHiddenUntilItIsWholeThenTakesItsName() {
         val draft = target.create("Contrat.pdf", PDF)
-        draft.write(source) {}
+        draft.write(source)
         assertThat(names().single()).matches("\\.Contrat\\.pdf\\.[0-9a-f]{16}\\.part")
 
         val published = draft.finish()
@@ -49,7 +50,7 @@ class SharedFolderTargetTest {
     @Test
     fun aFileOfTheSameNameIsNeverOverwritten() {
         val draft = target.create("Contrat.pdf", PDF)
-        draft.write(source) {}
+        draft.write(source)
         File(folder, "Contrat.pdf").writeText("à l'utilisateur")
         File(folder, "Contrat (1).pdf").writeText("aussi")
 
@@ -75,7 +76,7 @@ class SharedFolderTargetTest {
     fun anOutputIsRemovedFinishedOrNot() {
         val unfinished = target.create("a.pdf", PDF)
         val finished = target.create("b.pdf", PDF).apply {
-            write(source) {}
+            write(source)
             finish()
         }
 
@@ -104,7 +105,7 @@ class SharedFolderTargetTest {
     @Test
     fun aFolderThatCannotBeWrittenIsAnAccessLost() {
         for (path in listOf("/data/system", "/data/system/nouveau/dossier")) {
-            val forbidden = SharedFolderTarget(File(path), { NOW }, Uri::fromFile, {})
+            val forbidden = SharedFolderTarget(File(path), CancellationSignal(), { NOW }, Uri::fromFile, {})
 
             val failure = runCatching { forbidden.create("a.pdf", PDF) }.exceptionOrNull()
 

@@ -5,6 +5,7 @@ import android.content.ContentValues
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.CancellationSignal
 import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
 import androidx.annotation.RequiresApi
@@ -27,6 +28,7 @@ import java.time.LocalDateTime
 internal class MediaStoreTarget(
     private val resolver: ContentResolver,
     private val folder: String,
+    private val cancellation: CancellationSignal,
     private val now: () -> LocalDateTime,
 ) : PublishTarget {
     override fun create(name: String, mimeType: String): Draft = Row(underAFreeName(name) { insert(it, mimeType) }, name)
@@ -49,10 +51,10 @@ internal class MediaStoreTarget(
     }
 
     private inner class Row(private val uri: Uri, override val name: String) : Draft {
-        override fun write(source: File, checkpoint: () -> Unit) {
+        override fun write(source: File) {
             val descriptor = resolver.openFileDescriptor(uri, "w") ?: throw FileNotFoundException("ligne sans fichier")
             ParcelFileDescriptor.AutoCloseOutputStream(descriptor).use { target ->
-                source.copyInto(target, checkpoint)
+                source.copyInto(target, cancellation)
                 target.fd.sync()
             }
         }

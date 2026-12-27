@@ -5,6 +5,8 @@ import androidx.lifecycle.SavedStateHandle
 import com.pdftech.pdf_tech.data.files.DocumentInfo
 import com.pdftech.pdf_tech.data.files.Documents
 import com.pdftech.pdf_tech.data.files.FileNames
+import com.pdftech.pdf_tech.data.outputs.Destination
+import com.pdftech.pdf_tech.data.outputs.InterruptedPublications
 import com.pdftech.pdf_tech.data.outputs.NamedOutput
 import com.pdftech.pdf_tech.data.outputs.OutputPublisher
 import com.pdftech.pdf_tech.data.work.WorkFolders
@@ -27,13 +29,14 @@ data class ChosenDocument(val uri: Uri, val info: DocumentInfo?)
 /**
  * Ce qu'ont en commun les outils qui modifient un document (D-063, F8) : le document choisi, gardé dans [saved] si l'appli
  * meurt en arrière-plan, sa description, et la suite de l'outil ([run]). Le ViewModel d'un outil n'y ajoute que ses options
- * et sa demande.
+ * et sa demande. [abandon] efface un document que le sélecteur a créé, et où il n'y a plus rien à mettre.
  */
 class DocumentTool(
-    scope: CoroutineScope,
+    private val scope: CoroutineScope,
     private val saved: SavedStateHandle,
     private val documents: Documents,
     val run: ToolRun,
+    private val abandon: suspend (Uri) -> Unit,
 ) : AutoCloseable by run {
     private val chosen = MutableStateFlow<ChosenDocument?>(null)
 
@@ -81,6 +84,16 @@ class DocumentTool(
         run.start(task)
     }
 
+    /** Enregistre la sortie dans [document], que le sélecteur vient de rendre. */
+    fun saveInto(document: Uri) {
+        if (run.state.value is ToolState.Finished) {
+            run.save(Destination.ChosenDocument(document))
+        } else {
+            // L'appli est morte pendant que le sélecteur était à l'écran, et la sortie avec elle.
+            scope.launch { abandon(document) }
+        }
+    }
+
     private companion object {
         const val DOCUMENT = "document"
         val INPUT = InputRef(0)
@@ -93,7 +106,8 @@ class DocumentTools @Inject constructor(
     private val work: WorkFolders,
     private val publisher: OutputPublisher,
     private val documents: Documents,
+    private val interrupted: InterruptedPublications,
 ) {
     fun create(scope: CoroutineScope, saved: SavedStateHandle): DocumentTool =
-        DocumentTool(scope, saved, documents, ToolRun(scope, engine, work::lease, publisher::publish))
+        DocumentTool(scope, saved, documents, ToolRun(scope, engine, work::lease, publisher::publish), interrupted::abandon)
 }
