@@ -253,12 +253,14 @@ jobs:
             adb wait-for-device
             adb shell 'setprop sys.boot_completed 0; stop; start'
             adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 1; done'
-            ./gradlew --no-daemon :engine:connectedDebugAndroidTest
+            ./gradlew --no-daemon :engine:connectedDebugAndroidTest :app:connectedDebugAndroidTest
 
       # Ce lanceur compte un test sauté par une hypothèse comme réussi : seul le décompte des rapports les distingue,
       # et un passage vide paraît vert lui aussi.
       - name: Instrumented tests were actually executed
-        run: python3 tools/check-test-results.py engine/build/outputs/androidTest-results/connected/debug
+        run: |
+          python3 tools/check-test-results.py engine/build/outputs/androidTest-results/connected/debug
+          python3 tools/check-test-results.py app/build/outputs/androidTest-results/connected/debug
 
       - name: Upload instrumented reports
         if: always()
@@ -266,6 +268,8 @@ jobs:
         with:
           name: instrumented-reports
           path: |
+            app/build/reports/androidTests/
+            app/build/outputs/androidTest-results/
             engine/build/reports/androidTests/
             engine/build/outputs/androidTest-results/
           retention-days: 14

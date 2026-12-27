@@ -7,6 +7,8 @@
 # Plafonné sous 2.4.20 : CodeQL 2.27 refuse de compiler au-delà (mesuré sur Agenda Tech). Le build racine
 # épingle le plugin Gradle de Kotlin à cette version EXACTE par `strictly`.
 kotlin                  = "2.4.10"
+# Le processeur d'annotations de Hilt, sous le Kotlin intégré d'AGP 9. Version de Read Files Tech (3f474a8).
+ksp                     = "2.3.12"
 
 # --- Android Gradle Plugin (Kotlin est intégré à AGP 9) ---
 agp                     = "9.4.1"
@@ -15,6 +17,16 @@ agp                     = "9.4.1"
 androidxCore            = "1.19.1"
 androidxActivity        = "1.13.0"
 composeBom              = "2026.09.00"
+# L'interface (D-063, F) : états collectés selon le cycle de vie, navigation, écran de démarrage. Versions de Read Files
+# Tech (3f474a8).
+androidxLifecycle       = "2.11.0"
+androidxNavigation      = "2.10.2"
+androidxSplashscreen    = "1.2.0"
+
+# --- Hilt ---
+# L'injection, dans le processus principal seulement (R-02 ; D-063, B1). Version de Read Files Tech (3f474a8).
+hilt                    = "2.60.1"
+hiltNavigationCompose   = "1.4.0"
 
 # --- Coroutines ---
 # Le client du moteur rend des `Flow` et des fonctions `suspend` (docs/03-ARCHITECTURE.md §4) : `:engine` l'expose
@@ -46,11 +58,24 @@ detekt                  = "1.23.8"
 androidx-core-ktx                       = { group = "androidx.core",                   name = "core-ktx",                          version.ref = "androidxCore" }
 androidx-activity-compose               = { group = "androidx.activity",               name = "activity-compose",                  version.ref = "androidxActivity" }
 
+androidx-lifecycle-runtime-compose      = { group = "androidx.lifecycle",              name = "lifecycle-runtime-compose",         version.ref = "androidxLifecycle" }
+androidx-lifecycle-viewmodel-compose    = { group = "androidx.lifecycle",              name = "lifecycle-viewmodel-compose",       version.ref = "androidxLifecycle" }
+androidx-navigation-compose             = { group = "androidx.navigation",             name = "navigation-compose",                version.ref = "androidxNavigation" }
+androidx-splashscreen                   = { group = "androidx.core",                   name = "core-splashscreen",                 version.ref = "androidxSplashscreen" }
+
 compose-bom                             = { group = "androidx.compose",                name = "compose-bom",                       version.ref = "composeBom" }
 compose-ui                              = { group = "androidx.compose.ui",             name = "ui" }
 compose-ui-tooling                      = { group = "androidx.compose.ui",             name = "ui-tooling" }
 compose-ui-tooling-preview              = { group = "androidx.compose.ui",             name = "ui-tooling-preview" }
 compose-material3                       = { group = "androidx.compose.material3",      name = "material3" }
+compose-material-icons-extended         = { group = "androidx.compose.material",       name = "material-icons-extended" }
+compose-ui-test-junit4                  = { group = "androidx.compose.ui",             name = "ui-test-junit4" }
+compose-ui-test-manifest                = { group = "androidx.compose.ui",             name = "ui-test-manifest" }
+
+hilt-android                            = { group = "com.google.dagger",               name = "hilt-android",                      version.ref = "hilt" }
+hilt-android-compiler                   = { group = "com.google.dagger",               name = "hilt-android-compiler",             version.ref = "hilt" }
+
+hilt-navigation-compose                 = { group = "androidx.hilt",                   name = "hilt-navigation-compose",           version.ref = "hiltNavigationCompose" }
 
 coroutines-core                         = { group = "org.jetbrains.kotlinx",           name = "kotlinx-coroutines-core",           version.ref = "coroutines" }
 coroutines-test                         = { group = "org.jetbrains.kotlinx",           name = "kotlinx-coroutines-test",           version.ref = "coroutines" }
@@ -84,4 +109,6 @@ android-application    = { id = "com.android.application",                    ve
 android-library        = { id = "com.android.library",                        version.ref = "agp" }
 kotlin-compose         = { id = "org.jetbrains.kotlin.plugin.compose",        version.ref = "kotlin" }
 kotlin-parcelize       = { id = "org.jetbrains.kotlin.plugin.parcelize",      version.ref = "kotlin" }
+hilt                   = { id = "com.google.dagger.hilt.android",             version.ref = "hilt" }
+ksp                    = { id = "com.google.devtools.ksp",                    version.ref = "ksp" }
 detekt                 = { id = "io.gitlab.arturbosch.detekt",                version.ref = "detekt" }

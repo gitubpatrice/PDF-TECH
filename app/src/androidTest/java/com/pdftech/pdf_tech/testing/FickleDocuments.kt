@@ -1,0 +1,38 @@
+package com.pdftech.pdf_tech.testing
+
+import android.content.ContentResolver
+import android.net.Uri
+import android.os.Bundle
+import android.provider.DocumentsContract
+import androidx.test.platform.app.InstrumentationRegistry
+
+/** Le fournisseur d'essai ([FickleProvider]) et ses commandes ([FickleControls]), vus du test, qui tourne dans l'appli. */
+class FickleDocuments(private val resolver: ContentResolver) {
+    private val tests = InstrumentationRegistry.getInstrumentation().context.packageName
+    private val authority = "$tests.documents"
+
+    /** Le dossier que rendrait le sélecteur, permission comprise. */
+    val tree: Uri = DocumentsContract.buildTreeDocumentUri(authority, FickleProvider.ROOT)
+
+    fun mood(mood: FickleProvider.Mood) = call("mood", mood.name)
+
+    fun clear() {
+        call("clear")
+        mood(FickleProvider.Mood.Obliging)
+    }
+
+    /** Donne à l'appli la permission sur le dossier. */
+    fun grantTree(): Uri = tree.also { call("grant", it.toString()) }
+
+    /** Le document [name], qui contient [bytes], et la permission que donnerait le sélecteur. */
+    fun document(name: String, bytes: ByteArray = ByteArray(0)): Uri {
+        call("put", name, Bundle().apply { putByteArray("bytes", bytes) })
+        return DocumentsContract.buildDocumentUri(authority, name).also { call("grant", it.toString()) }
+    }
+
+    /** Le contenu du document [name] ; nul s'il n'existe pas. */
+    fun read(name: String): ByteArray? = call("read", name)?.getByteArray("bytes")
+
+    private fun call(method: String, arg: String? = null, extras: Bundle? = null): Bundle? =
+        resolver.call(Uri.parse("content://$tests.controls"), method, arg, extras)
+}

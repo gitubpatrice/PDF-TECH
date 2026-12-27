@@ -1,0 +1,99 @@
+package com.pdftech.pdf_tech.ui.common
+
+import android.net.Uri
+import androidx.lifecycle.SavedStateHandle
+import com.pdftech.pdf_tech.data.files.DocumentInfo
+import com.pdftech.pdf_tech.data.files.Documents
+import com.pdftech.pdf_tech.data.files.FileNames
+import com.pdftech.pdf_tech.data.outputs.NamedOutput
+import com.pdftech.pdf_tech.data.outputs.OutputPublisher
+import com.pdftech.pdf_tech.data.work.WorkFolders
+import com.pdftech.pdf_tech.engine.client.Engine
+import com.pdftech.pdf_tech.engine.contract.DocumentRequest
+import com.pdftech.pdf_tech.engine.contract.InputRef
+import com.pdftech.pdf_tech.engine.contract.Passwords
+import com.pdftech.pdf_tech.engine.contract.WorkspaceRef
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+/** Le document choisi ; [info] est nul tant que son fournisseur n'a pas répondu. */
+data class ChosenDocument(val uri: Uri, val info: DocumentInfo?)
+
+/**
+ * Ce qu'ont en commun les outils qui modifient un document (D-063, F8) : le document choisi, gardé dans [saved] si l'appli
+ * meurt en arrière-plan, sa description, et la suite de l'outil ([run]). Le ViewModel d'un outil n'y ajoute que ses options
+ * et sa demande.
+ */
+class DocumentTool(
+    scope: CoroutineScope,
+    private val saved: SavedStateHandle,
+    private val documents: Documents,
+    val run: ToolRun,
+) : AutoCloseable by run {
+    private val chosen = MutableStateFlow<ChosenDocument?>(null)
+
+    /** Ceux du document choisi, oubliés avec lui ; en mémoire seulement, jamais dans [saved] (R-16). */
+    private var passwords = Passwords()
+
+    val document: StateFlow<ChosenDocument?> = chosen.asStateFlow()
+
+    init {
+        scope.launch {
+            saved.getStateFlow<Uri?>(DOCUMENT, null).collectLatest { uri ->
+                chosen.value = uri?.let { ChosenDocument(it, info = null) }
+                if (uri != null) chosen.value = ChosenDocument(uri, documents.describe(uri))
+            }
+        }
+    }
+
+    /** Prend [uri], et oublie ce que l'essai précédent a donné. */
+    fun choose(uri: Uri) {
+        saved[DOCUMENT] = uri
+        passwords = Passwords()
+        run.restart()
+    }
+
+    /** Le mot de passe à demander pour lever [problem] ; nul si aucun ne le lève. */
+    fun passwordNeed(problem: ToolProblem): PasswordNeed? = problem.passwordNeed(bothGiven = passwords.user != null)
+
+    /** Les essais suivants sur ce document porteront [given]. */
+    fun unlock(given: Passwords) {
+        passwords = given
+    }
+
+    /** Traite le document choisi : [request] fait la demande, la sortie prend son nom suivi de [suffix]. */
+    fun start(suffix: String, request: (InputRef, WorkspaceRef, Passwords) -> DocumentRequest) {
+        val uri = saved.get<Uri>(DOCUMENT) ?: return
+        val given = passwords
+        val task = ToolTask(
+            inputs = documents.opener(mapOf(INPUT to uri)),
+            request = { workspace -> request(INPUT, workspace, given) },
+            names = { outputs ->
+                val name = FileNames.output(chosen.value?.info?.name, suffix)
+                outputs.files.map { NamedOutput(it, name) }
+            },
+        )
+        run.start(task)
+    }
+
+    private companion object {
+        const val DOCUMENT = "document"
+        val INPUT = InputRef(0)
+    }
+}
+
+/** Fait un [DocumentTool] pour le ViewModel de chaque outil. */
+class DocumentTools @Inject constructor(
+    private val engine: Engine,
+    private val work: WorkFolders,
+    private val publisher: OutputPublisher,
+    private val documents: Documents,
+) {
+    fun create(scope: CoroutineScope, saved: SavedStateHandle): DocumentTool =
+        DocumentTool(scope, saved, documents, ToolRun(scope, engine, work::lease, publisher::publish))
+}

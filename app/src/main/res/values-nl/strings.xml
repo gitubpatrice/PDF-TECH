@@ -2,5 +2,117 @@
 <!-- Néerlandais. Source : le français de values-fr/ (D-009). Tutoiement (je), comme Agenda Tech. Traduction assistée,
      non relue par un natif. -->
 <resources>
-    <string name="under_construction">PDF Tech 2.0 is in aanbouw. Blijf voor je documenten PDF Tech 1.x gebruiken.</string>
+    <!-- Actions. -->
+    <string name="action_back">Terug</string>
+    <string name="action_cancel">Annuleren</string>
+    <string name="action_continue">Doorgaan</string>
+    <string name="action_retry">Opnieuw proberen</string>
+    <string name="action_open">Openen</string>
+    <string name="action_share">Delen</string>
+    <string name="action_save_as">Opslaan als…</string>
+    <string name="action_back_to_settings">Terug naar de instellingen</string>
+    <string name="action_understood">Begrepen</string>
+
+    <!-- Pivoter. -->
+    <string name="tool_rotate_title">Draaien</string>
+    <string name="tool_rotate_summary">Alle pagina’s draaien</string>
+    <string name="tool_rotate_action">Pagina’s draaien</string>
+    <string name="rotate_choice">Draaiing</string>
+    <string name="rotate_right">90° rechtsom</string>
+    <string name="rotate_half">180°</string>
+    <string name="rotate_left">90° linksom</string>
+    <string name="rotate_explained">Elke pagina draait vanuit de stand waarin ze nu wordt getoond.</string>
+    <string name="rotate_output_suffix">gedraaid</string>
+
+    <!-- L'écran commun des outils. -->
+    <string name="document_pick">Een document kiezen</string>
+    <string name="document_change">Wijzigen</string>
+    <string name="document_unnamed">Naamloos document</string>
+    <string name="state_checking">Document controleren…</string>
+    <string name="state_running">Bezig met verwerken…</string>
+    <string name="state_publishing">Opslaan…</string>
+    <string name="state_cancelling">Annuleren…</string>
+    <string name="consent_title">Voordat je doorgaat</string>
+    <string name="consent_changed">Het document is veranderd sinds de controle. Het is zojuist opnieuw gecontroleerd.</string>
+    <string name="leave_title">De taak stoppen?</string>
+    <string name="leave_text">Er wordt niets opgeslagen. Je document blijft zoals het is.</string>
+    <string name="leave_stop">Stoppen</string>
+    <string name="leave_stay">Blijven</string>
+    <string name="saved_title">Document opgeslagen</string>
+    <string name="saved_in_app_folder">In de map Documents/PDF Tech van de telefoon.</string>
+    <string name="open_no_app">Geen enkele app op deze telefoon opent pdf-bestanden.</string>
+    <string name="not_saved">Het document is klaar, maar kon niet worden opgeslagen.</string>
+    <string name="not_saved_left">Een onvolledig bestand kon niet worden verwijderd: %1$s</string>
+
+    <!-- L'accueil : une publication que la mort de l'appli a coupée. -->
+    <string name="interrupted_title">Het opslaan is onderbroken</string>
+    <string name="interrupted_count">Opgeslagen bestanden: %1$d van %2$d.</string>
+    <string name="interrupted_incomplete">Mogelijk onvolledig: %1$s</string>
+
+    <!-- Les refus du moteur : rien n'a été écrit. -->
+    <string name="refusal_unreadable">Dit bestand kan niet worden gelezen: het is beschadigd of het is geen pdf.</string>
+    <string name="refusal_password_required">Dit document is beveiligd met een wachtwoord.</string>
+    <string name="refusal_wrong_password">Dit wachtwoord opent het document niet.</string>
+    <string name="refusal_certificate_encryption">Dit document is versleuteld voor de certificaten van de ontvangers. Geen enkel wachtwoord opent het.</string>
+    <string name="refusal_unknown_encryption">Dit document is versleuteld met een methode die PDF Tech niet aankan.</string>
+    <string name="refusal_right_denied">Dit document staat niet toe om %1$s. Alleen het wachtwoord van de eigenaar heft dit verbod op.</string>
+    <string name="refusal_certified">De auteur heeft dit document gecertificeerd. %1$s</string>
+    <string name="refusal_signature_locked">Een handtekening vergrendelt dit document. %1$s</string>
+    <string name="refusal_locked_field">Een handtekening vergrendelt het veld ‘%1$s’.</string>
+    <string name="refusal_repair_needs_both_passwords">Dit beveiligde document is beschadigd. Om het te herstellen zijn beide wachtwoorden nodig: dat om te openen en dat van de eigenaar.</string>
+    <string name="refusal_repair_cannot_keep_passwords">Dit beveiligde document is beschadigd, en bij herstel zouden de wachtwoorden niet hetzelfde blijven.</string>
+    <string name="refusal_not_the_owner_password">Het eerste wachtwoord is niet dat van de eigenaar.</string>
+    <string name="refusal_wrong_user_password">Het tweede wachtwoord is niet dat om te openen.</string>
+    <string name="refusal_plan_changed">Het document is tijdens de taak veranderd.</string>
+    <string name="refusal_needs_consent">Voor deze taak is toestemming nodig die niet is gegeven.</string>
+    <string name="refusal_not_enough_space">Er is te weinig ruimte op de telefoon: maak nog %1$s vrij.</string>
+    <string name="refusal_too_many_sessions">Er zijn al twee documenten geopend. Sluit er eerst een.</string>
+
+    <!-- Les plafonds. -->
+    <string name="too_large_file">Dit document is groter dan %1$s, de grootte die dit hulpmiddel aankan.</string>
+    <string name="too_large_encrypted_file">Dit beveiligde document is groter dan %1$s, de grootte die dit hulpmiddel voor een beveiligd document aankan.</string>
+    <string name="too_large_pages">Dit document heeft te veel pagina’s voor dit hulpmiddel (maximaal %1$d).</string>
+    <string name="too_large_complex">Dit document is te complex voor deze telefoon.</string>
+
+    <!-- Un droit refusé, dans refusal_right_denied. -->
+    <string name="right_print">het af te drukken</string>
+    <string name="right_modify">het te wijzigen</string>
+    <string name="right_extract">de inhoud te kopiëren</string>
+    <string name="right_annotate">het van aantekeningen te voorzien</string>
+    <string name="right_fill">de velden in te vullen</string>
+    <string name="right_assemble">de pagina’s te wijzigen</string>
+
+    <!-- Ce qu'une signature permet encore, dans refusal_certified et refusal_signature_locked. -->
+    <string name="allowed_none">Er zijn geen wijzigingen meer toegestaan.</string>
+    <string name="allowed_form_filling">Alleen de velden kunnen nog worden ingevuld.</string>
+    <string name="allowed_annotations">Het kan alleen nog worden ingevuld en van aantekeningen worden voorzien.</string>
+
+    <!-- Les échecs : rien n'a été enregistré. -->
+    <string name="failure_engine_stopped">De taak is voortijdig gestopt. Probeer het opnieuw; gebeurt het weer, dan ligt het aan dit document.</string>
+    <string name="failure_out_of_memory">Dit document heeft meer geheugen nodig dan deze telefoon geeft.</string>
+    <string name="failure_internal">Een onverwachte fout heeft de taak gestopt.</string>
+    <string name="failure_storage_full">De opslag is vol. Maak ruimte vrij en probeer het opnieuw.</string>
+    <string name="input_not_found">Het document staat niet meer waar het stond.</string>
+    <string name="input_access_lost">PDF Tech heeft geen toegang meer tot dit document. Kies het opnieuw.</string>
+    <string name="input_not_read">De app die dit document bewaart, kon het niet ter lezing aanbieden.</string>
+
+    <!-- Ce que le travail coûte, à accepter ; puis les avis. -->
+    <string name="consequence_signature_lost">Dit document is ondertekend maar beschadigd: bij herstel gaat de handtekening verloren. Je origineel verandert niet.</string>
+    <string name="consequence_usage_rights_lost">Adobe Reader ontgrendelt speciale functies voor dit document. De gewijzigde kopie verliest die.</string>
+    <string name="consequence_history_kept">De wijziging wordt aan het einde van het bestand toegevoegd: wat er eerder in stond, blijft leesbaar. Houd daar rekening mee voordat je het deelt.</string>
+    <string name="notice_signed_revision_kept">Dit document is ondertekend. De handtekening blijft geldig voor de ondertekende versie; lezers tonen dat het daarna is gewijzigd.</string>
+
+    <!-- Pourquoi la sortie n'est pas enregistrée. -->
+    <string name="publish_access_lost">PDF Tech mag daar niet schrijven.</string>
+    <string name="publish_destination_missing">De gekozen plek bestaat niet meer.</string>
+    <string name="publish_name_refused">Deze bestandsnaam wordt daar niet geaccepteerd.</string>
+    <string name="publish_already_there">Er bestaat al een bestand met deze naam. Het is niet aangeraakt: kies een andere naam.</string>
+    <string name="publish_other">Opslaan op die plek is mislukt.</string>
+
+    <!-- La saisie d'un mot de passe. -->
+    <string name="password_label">Wachtwoord</string>
+    <string name="password_owner_label">Wachtwoord van de eigenaar</string>
+    <string name="password_user_label">Wachtwoord om te openen</string>
+    <string name="password_show">Wachtwoord tonen</string>
+    <string name="password_hide">Wachtwoord verbergen</string>
 </resources>

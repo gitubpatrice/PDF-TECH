@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Banc de sabotage des gardes du moteur (docs/03-ARCHITECTURE.md §13, R-26 : chaque garde vue échouer).
+"""Banc de sabotage des gardes du moteur et de l'appli (docs/03-ARCHITECTURE.md §13, R-26 : chaque garde vue échouer).
 
 Chaque garde d'une suite est retirée à son tour, dans une copie du commit courant (`git archive HEAD`) : le test qui
 la couvre doit alors échouer. Sans sabotage, chacun de ces tests doit passer (témoins). Un sabotage « NON VU » veut
 dire qu'un test vert ne prouve pas ce qu'il dit ; « NON JOUÉ », que le sabotage ne compile plus contre le code (ou que
 l'émulateur n'a rien rendu) : c'est le banc qui est à corriger. Un test est instrumenté (joué sur l'émulateur) ou JVM
-(les tests unitaires de `:engine`), selon sa classe (TESTS).
+(les tests unitaires de son module), selon sa classe (TESTS, APP_TESTS).
 
 Suites :
   - `frontiere` : la frontière avec `:pdf` (§3 ; client, service, `FrontierTest`), dont les noms de PdfBox oubliés
@@ -88,6 +88,17 @@ Suites :
     même sous une session analysée, et à sa libération ; l'original changé sous la session, vu avant un rendu qui le lirait et autour de
     l'analyse, dit à l'appli qui ferme la sienne (`FileStampTest`) ; le tas épuisé par un rendu, dit au client qui
     arrête `:probe` sans accuser de session, et l'image qui ne passe pas la frontière (`RenderReplyTest`).
+  - `demarrage` : l'appli (`:app`), son démarrage et ses espaces de travail (D-063, B ; `AppStartupTest`,
+    `WorkFoldersTest`, `AppProcessTest`) : la barrière ouverte par l'appli installée, après l'orphelin arrêté et la
+    purge ; `:pdf` qui ne purge rien ; un espace par bail, effacé à sa fermeture, repris s'il a résisté.
+  - `outil` : la suite commune des outils et son écran (D-063, F ; `ToolRunTest`, `ScreenNavigationTest`,
+    `RotateEndToEndTest`) : rien d'exécuté sans avoir montré ce que cela coûte, un seul essai à la fois, une annulation
+    qui attend la fin du travail, une sortie jamais perdue ; Pivoter de l'accueil au fichier.
+  - `porte` : les entrées et la porte de publication de l'appli (D-063, C, D, E1 à E4 ; `FileNamesTest`,
+    `DocumentsTest`, `OutputPublisherTest`, `SharedFolderTargetTest`, `AppFolderTest`, `ChosenTargetTest`) : un nom reçu
+    sans danger, nos fichiers privés jamais ouverts pour une autre appli ; tout écrit avant d'être nommé, tout retiré sur
+    un échec ou une annulation, ce qui reste nommé ; rien de l'utilisateur écrasé ni effacé ; ce qu'une mort a coupé
+    retrouvé au démarrage. À jouer sur l'API 34 et l'API 26.
   - `texte` : les mots d'une page (D-062, D.1) : le découpage et les débuts de ligne (`WordBreakerTest`) ; ce que la
     lecture tient (caractères, opérandes, états graphiques), dans la page, un formulaire et un groupe de transparence,
     l'annulation entre deux glyphes et entre deux opérateurs, une page ou un formulaire illisibles dits incomplets, la
@@ -141,20 +152,51 @@ import tempfile
 from pathlib import Path
 from typing import NamedTuple
 
-PACKAGE = "com.pdftech.pdf_tech.engine"
-RUNNER = "com.pdftech.pdf_tech.engine.test/androidx.test.runner.AndroidJUnitRunner"
 SOURCES = "engine/src/main/java/com/pdftech/pdf_tech/engine"
 # Les outils de mesure de la partie E (D-061, E3) vivent avec les tests instrumentés : certains se sabotent aussi.
 TEST_SOURCES = "engine/src/androidTest/java/com/pdftech/pdf_tech/engine"
-APK = "engine/build/outputs/apk/androidTest/debug/engine-debug-androidTest.apk"
-JVM_RESULTS = "engine/build/test-results/testDebugUnitTest"
+APP_SOURCES = "app/src/main/java/com/pdftech/pdf_tech"
 NL = chr(10)
 INSTRUMENTED, JVM = "instrumenté", "JVM"
 # Un test des mesures (D-061, E3) : instrumenté, mais dans l'APK des mesures, non debuggable (`-Ppdftech.mesures=true`),
 # et sur demande (`-e mesures 1`) ; sans quoi il se saute, et un sabotage paraîtrait vu par un test qui n'a pas tourné.
 MEASURED = "mesuré"
 
-# Chaque classe de test que nomme un sabotage, sous PACKAGE, et où elle tourne.
+
+class Module(NamedTuple):
+    """Un module Gradle dont le banc joue les tests."""
+    name: str
+    package: str  # celui de ses classes de test
+    test_package: str  # l'identifiant de son APK de test
+    build: tuple[str, ...]  # les tâches qui font ses APK
+    apks: tuple[str, ...]  # sous son dossier outputs/apk, dans l'ordre où ils s'installent
+
+
+# La bibliothèque se teste dans son seul APK de test ; l'appli, dans l'appli installée, sous l'identifiant du chantier.
+ENGINE = Module("engine", "com.pdftech.pdf_tech.engine", "com.pdftech.pdf_tech.engine.test",
+                ("assembleDebugAndroidTest",), ("androidTest/debug/engine-debug-androidTest.apk",))
+APP = Module("app", "com.pdftech.pdf_tech", "com.pdftech.pdf_tech.next.test",
+             ("assembleDebug", "assembleDebugAndroidTest"),
+             ("debug/app-universal-debug.apk", "androidTest/debug/app-debug-androidTest.apk"))
+
+# Chaque classe de test de `:app` que nomme un sabotage, et où elle tourne.
+APP_TESTS = {
+    "PasswordNeedTest": ("ui.common.PasswordNeedTest", JVM),
+    "ToolRunTest": ("ui.common.ToolRunTest", JVM),
+    "ScreenNavigationTest": ("ui.navigation.ScreenNavigationTest", INSTRUMENTED),
+    "RotateEndToEndTest": ("ui.tools.rotate.RotateEndToEndTest", INSTRUMENTED),
+    "FileNamesTest": ("data.files.FileNamesTest", JVM),
+    "DocumentsTest": ("data.files.DocumentsTest", INSTRUMENTED),
+    "OutputPublisherTest": ("data.outputs.OutputPublisherTest", INSTRUMENTED),
+    "SharedFolderTargetTest": ("data.outputs.SharedFolderTargetTest", INSTRUMENTED),
+    "AppFolderTest": ("data.outputs.AppFolderTest", INSTRUMENTED),
+    "ChosenTargetTest": ("data.outputs.ChosenTargetTest", INSTRUMENTED),
+    "AppStartupTest": ("startup.AppStartupTest", INSTRUMENTED),
+    "WorkFoldersTest": ("data.work.WorkFoldersTest", INSTRUMENTED),
+    "AppProcessTest": ("core.AppProcessTest", JVM),
+}
+
+# Chaque classe de test de `:engine` que nomme un sabotage, et où elle tourne.
 TESTS = {
     "OverlayBuilderTest": ("overlay.OverlayBuilderTest", INSTRUMENTED),
     "SessionOverlayTest": ("service.SessionOverlayTest", INSTRUMENTED),
@@ -273,7 +315,7 @@ class Sabotage(NamedTuple):
     old: str  # texte d'origine, présent une seule fois
     new: str  # texte saboté
     test: str  # « Classe#méthode » qui doit échouer ; une méthode seule est de la classe de la suite
-    sources: str = SOURCES  # le code du moteur, ou celui de ses tests instrumentés (TEST_SOURCES)
+    sources: str = SOURCES  # le code du moteur, celui de ses tests instrumentés (TEST_SOURCES), ou l'appli (APP_SOURCES)
     max_api: int = 0  # un défaut d'Android que les versions suivantes corrigent : la plus haute API qui le montre
     min_api: int = 0  # un sabotage sans effet sous les versions anciennes : la plus basse API qui le montre
 
@@ -325,13 +367,37 @@ FRONTIER = [Sabotage(*entry) for entry in [
      "        if (stopped) action(null)",
      "EngineProcessTest#theFirstCauseOfAStopIsTheOneEveryUserHears"),
     ("seconde cause qui écrase la première", "client/EngineConnection.kt",
-     "        if (target == 0 || stopped || !this.cause.compareAndSet(null, cause)) return",
-     "        this.cause.set(cause)" + NL + "        if (target == 0 || stopped) return",
+     "            if (gone || !this.cause.compareAndSet(null, cause)) return",
+     "            this.cause.set(cause)" + NL + "            if (gone) return",
      "EngineProcessTest#theFirstCauseOfAStopIsTheOneEveryUserHears"),
+    # D-063, A2 et A3 : `:pdf` lié le temps d'une tâche, et délié sous le verrou.
     ("dernier usager parti sans délier", "client/EngineProcess.kt",
-     "        last?.close()" + NL,
+     "        if (users > 0) return" + NL,
+     "        if (users >= 0) return" + NL,
+     "theEngineIsBoundOnlyWhileAJobLasts"),
+    ("déliaison hors du verrou", "client/EngineProcess.kt",
+     "    @Synchronized" + NL + "    private fun release() {" + NL + "        users--" + NL
+     + "        if (users > 0) return" + NL + "        current?.close()" + NL + "        current = null" + NL + "    }",
+     "    private fun release() {" + NL + "        val last = synchronized(this) {" + NL + "            users--" + NL
+     + "            if (users > 0) null else current.also { current = null }" + NL + "        }" + NL
+     + "        last?.close()" + NL + "    }",
+     "EngineProcessTest#aUserWhoArrivesDuringTheUnbindingBindsOnlyAfterIt"),
+    ("mort de l'orphelin pas attendue", "client/Orphan.kt",
+     "        while (pidOf(context, name) == orphan) delay(POLL_MILLIS)" + NL,
      "",
-     "aBinderBornOfARebindingSharesTheOneToolLane"),
+     "EngineProcessTest#anOrphanIsDeadOnceItIsStopped"),
+    ("arrêt tardif d'un lien délié", "client/EngineConnection.kt",
+     "target == 0 || stopped || unbound",
+     "target == 0 || stopped",
+     "EngineProcessTest#aLateStopOfAnUnboundLinkSparesTheEngineAnotherLinkUses"),
+    ("tâche abandonnée qui lâche :pdf aussitôt", "client/EngineJobs.kt",
+     "{ link.cancel(id) }) { use.close() }",
+     "{ link.cancel(id) }).also { use.close() }",
+     "theEngineIsBoundOnlyWhileAJobLasts"),
+    ("tâche finie qui tient encore :pdf", "client/EngineJobs.kt",
+     "            } else {" + NL + "                use.close()" + NL + "            }",
+     "            }",
+     "theEngineIsBoundOnlyWhileAJobLasts"),
     ("issue trop grosse perdue", "service/RunningJob.kt",
      "        if (!sent { listener.finished(JobResult(end)) } && listener.asBinder().isBinderAlive) {" + NL
      + "            sent { listener.finished(JobResult(JobEnd.Failed(Failure.Internal))) }" + NL
@@ -429,10 +495,6 @@ FRONTIER = [Sabotage(*entry) for entry in [
      ".buffer(LAST_PROGRESS_AND_OUTCOME, BufferOverflow.DROP_OLDEST)",
      ".buffer(1, BufferOverflow.DROP_OLDEST)",
      "aSlowCollectorStillSeesTheLastProgressThenTheOutcome"),
-    ("tâche lancée après la fermeture", "client/EngineJobs.kt",
-     '        synchronized(this) { check(!closed) { "tâche lancée après la fermeture du client" } }' + NL,
-     "",
-     "aJobLaunchedAfterCloseIsAProgrammingError"),
     ("attrape-tout retiré", "service/Ends.kt",
      "    is Exception -> JobEnd.Failed(failureOf(thrown))" + NL,
      "",
@@ -480,7 +542,7 @@ FRONTIER = [Sabotage(*entry) for entry in [
      "            is Opening.Refused -> return Outcome.Refused(listOf(Refusal.Unreadable))",
      "DocumentStageTest#thePasswordCrossesWithTheRequest"),
     ("mot de passe de la demande perdu", "job/DocumentTask.kt",
-     "DocumentOpener.open(copy.channel, work.request.password,",
+     "DocumentOpener.open(copy.channel, work.request.passwords,",
      "DocumentOpener.open(copy.channel, null,",
      "DocumentStageTest#thePasswordCrossesWithTheRequest"),
     ("termes changés ignorés", "job/DocumentTask.kt",
@@ -620,11 +682,11 @@ FRONTIER = [Sabotage(*entry) for entry in [
      "scope.openInput(work.request.input).let { input ->",
      "InputsTest#theEngineClosesTheInputOnceItIsCopied"),
     ("fichier lu à la position du descripteur", "job/InputCopy.kt",
-     "reading { Os.pread(descriptor, buffer, 0, buffer.size, size) }",
+     "reading { Os.pread(descriptor, buffer, 0, buffer.size, digest.size) }",
      "reading { Os.read(descriptor, buffer, 0, buffer.size) }",
      "InputsTest#aDescriptorAlreadyReadIsCopiedFromItsStart"),
     ("taille du fichier ignorée", "job/InputCopy.kt",
-     '                if (!whole || size != status.st_size) throw InputReadException(IOException("taille changée pendant la copie"))'
+     '                if (!whole || digest.size != status.st_size) throw InputReadException(IOException("taille changée pendant la copie"))'
      + NL,
      "",
      "InputsTest#aFileWhoseSizeIsNotWhatItHoldsIsUnavailable"),
@@ -658,8 +720,8 @@ DOCUMENT = [Sabotage(*entry) for entry in [
      "                Refusal.WrongPassword",
      "anEncryptedFileAsksForItsPasswordThenSaysAWrongOneIsWrong"),
     ("mot de passe vide jamais essayé", "document/DocumentOpener.kt",
-     "FilterRecordingParser(source, password?.text.orEmpty(), streams, checkpoint)",
-     'FilterRecordingParser(source, password?.text ?: "-", streams, checkpoint)',
+     "FilterRecordingParser(source, passwords.opening?.text.orEmpty(), streams, checkpoint)",
+     'FilterRecordingParser(source, passwords.opening?.text ?: "-", streams, checkpoint)',
      "everySoundFileOpensWithTheFactsItsProducerReadBack"),
     ("mot de passe refusé par SASLprep pris pour un fichier illisible", "document/DocumentOpener.kt",
      "                if (refusedBySaslPrep) Refusal.WrongPassword else Refusal.Unreadable",
@@ -732,10 +794,8 @@ DOCUMENT = [Sabotage(*entry) for entry in [
      + "                refusalOf(",
      "noDamagedFileLetsAnExceptionOut"),
     ("faits illisibles laissés sortir", "document/DocumentOpener.kt",
-     "                DocumentFacts.read(document, password, bytes, checkpoint)" + NL
-     + "            } catch (expected: IOException) {" + NL,
-     "                DocumentFacts.read(document, password, bytes, checkpoint)" + NL
-     + "            } catch (expected: IllegalStateException) {" + NL,
+     "        } catch (expected: IOException) {" + NL + "            Opening.Refused(Refusal.Unreadable)" + NL,
+     "        } catch (expected: IllegalStateException) {" + NL + "            Opening.Refused(Refusal.Unreadable)" + NL,
      "aFileShortenedBeforeItsFactsAreReadIsRefusedAsUnreadable"),
     ("exception d'exécution d'un fichier mal formé laissée sortir", "document/DocumentOpener.kt",
      "    } catch (failure: RuntimeException) {" + NL + "        if (failure.meansOutOfMemory()) throw failure" + NL
@@ -1010,6 +1070,30 @@ DOCUMENT = [Sabotage(*entry) for entry in [
      "\"ArtBox\", \"BoxColorInfo\", \"AF\",\n    )",
      "\"ArtBox\", \"BoxColorInfo\", \"AF\", \"Type\",\n    )",
      "HiddenRevisionsTest#a key outside the neutral ones, or a page that changes type, hides the revision"),
+]]
+
+# Le mot de passe utilisateur donné à part (D-063, F5).
+DOCUMENT += [Sabotage(*entry) for entry in [
+    ("second mot de passe ignoré", "document/EncryptionFacts.kt",
+     "                passwords.user ?: UserPassword(",
+     "                UserPassword(",
+     "EncryptionFactsTest"),
+    ("second mot de passe jamais vérifié", "document/DocumentOpener.kt",
+     "when (val refusal = passwords.user?.let { EncryptionFacts.refusalOf(document, it) }) {",
+     "when (val refusal = passwords.user?.let { EncryptionFacts.refusalOf(document, it) }.takeIf { false }) {",
+     "DocumentStageTest#bothPasswordsRepairWhatTheOwnersAloneCannot"),
+    ("second mot de passe accepté après celui de l'utilisateur", "document/EncryptionFacts.kt",
+     "                !document.openedWithOwnerPassword -> Refusal.NotTheOwnerPassword" + NL,
+     "",
+     "EncryptionFactsTest"),
+    ("second mot de passe faux accepté", "document/EncryptionFacts.kt",
+     "                !UserPassword(document.document, encryption).opens(user.text) -> Refusal.WrongUserPassword" + NL,
+     "",
+     "EncryptionFactsTest"),
+    ("mot de passe tronqué par R2 à R4 pris pour certain", "document/EncryptionFacts.kt",
+     " && user.text.length < PADDED_BYTES",
+     "",
+     "EncryptionFactsTest"),
 ]]
 
 # La garde : l'oracle de P6 (106 cas, instrumenté) voit ce que les fichiers du corpus montrent, verdict entier ;
@@ -2429,15 +2513,15 @@ PROGRESSION = [Sabotage(*entry) for entry in [
      "        check(total >= 0 && done >= 0) { \"progression $done sur $total\" }",
      "ProgressGateTest#units outside their total are a programming error"),
     ("copie non comptée", "job/InputCopy.kt",
-     "                if (regular) meter.advance(size, status.st_size)" + NL,
+     "                if (regular) meter.advance(digest.size, status.st_size)" + NL,
      "",
      "InputCopyTest#aCopyAndItsRereadingCountTheirBytesUpToTheLast"),
     ("tube compté sur une taille qu'il ne dit pas", "job/InputCopy.kt",
-     "                if (regular) meter.advance(size, status.st_size)",
-     "                meter.advance(size, status.st_size)",
+     "                if (regular) meter.advance(digest.size, status.st_size)",
+     "                meter.advance(digest.size, status.st_size)",
      "InputCopyTest#anEndlessPipeIsReadNoFurtherThanItsCeiling"),
     ("relecture non comptée", "job/InputCopy.kt",
-     "                meter.advance(size, length)" + NL,
+     "                meter.advance(digest.size, length)" + NL,
      "",
      "InputCopyTest#aCopyAndItsRereadingCountTheirBytesUpToTheLast"),
     ("empreinte d'avant tue", "write/SavePlan.kt",
@@ -4561,7 +4645,386 @@ CALQUE = [Sabotage(*each) for each in [
      "BoundedOutputTest#small writes reach the file as one"),
 ]]
 
+# Le démarrage de l'appli et ses espaces de travail (D-063, B).
+DEMARRAGE = [Sabotage(*entry, sources=APP_SOURCES) for entry in [
+    ("démarrage jamais lancé", "PdfTechApplication.kt",
+     "        startup.begin(process)" + NL,
+     "",
+     "theAppItselfOpensItsGate"),
+    ("processus :pdf pris pour le principal", "PdfTechApplication.kt",
+     "        if (process == AppProcess.Worker) return" + NL + "        CustomInjection.inject(this)" + NL
+     + "        startup.begin(process)",
+     "        CustomInjection.inject(this)" + NL + "        startup.begin(AppProcess.Main)",
+     "theEngineProcessPurgesNothingWhenItStarts"),
+    ("orphelin laissé vivant", "startup/AppStartup.kt",
+     """                    step("arrêt d'un moteur orphelin") { Engine.stopOrphan(context) }""" + NL,
+     "",
+     "aNewLifeStopsTheOrphanAndPurgesItsWorkBeforeOpeningTheGate"),
+    ("espaces jamais purgés", "startup/AppStartup.kt",
+     """                    step("purge des espaces de travail") { work.purge() }""" + NL,
+     "",
+     "aNewLifeStopsTheOrphanAndPurgesItsWorkBeforeOpeningTheGate"),
+    ("barrière ouverte avant le ménage", "startup/AppStartup.kt",
+     "            try {" + NL + "                if (process == AppProcess.Main) {",
+     "            gate.open()" + NL + "            try {" + NL + "                if (process == AppProcess.Main) {",
+     "aNewLifeStopsTheOrphanAndPurgesItsWorkBeforeOpeningTheGate"),
+    ("publications interrompues jamais réglées", "startup/AppStartup.kt",
+     """            leftovers?.let { found -> step("suite des publications interrompues") { interrupted.settle(found) } }""" + NL,
+     "",
+     "aNewLifeSettlesTheInterruptedPublications"),
+    ("processus sans nom qui purge", "startup/AppStartup.kt",
+     "if (process == AppProcess.Main) {",
+     "if (process != AppProcess.Worker) {",
+     "anUnnamedProcessOpensTheGateAndErasesNothing"),
+    ("nom illisible pris pour un ouvrier", "core/AppProcess.kt",
+     "            null -> Unknown",
+     "            null -> Worker",
+     "AppProcessTest"),
+    ("bail qui n'attend pas la barrière", "data/work/WorkFolders.kt",
+     "        gate.await()" + NL,
+     "",
+     "WorkFoldersTest#aLeaseWaitsForTheStartupGate"),
+    ("espace rendu jamais effacé", "data/work/WorkFolders.kt",
+     "            if (directory.deleteRecursively()) return@launch" + NL,
+     "            if (directory.exists()) return@launch" + NL,
+     "WorkFoldersTest#eachLeaseIsAnEmptyFolderOfItsOwnThatItsClosingErases"),
+    ("effacement jamais repris", "data/work/WorkFolders.kt",
+     "            delay(busyMillis)" + NL + "            directory.deleteRecursively()" + NL,
+     "",
+     "WorkFoldersTest#aFolderThatCouldNotBeErasedIsErasedOnceTheJobMustHaveEnded"),
+    ("effacement repris trop tôt", "data/work/WorkFolders.kt",
+     "            delay(busyMillis)" + NL,
+     "",
+     "WorkFoldersTest#aFolderThatCouldNotBeErasedIsErasedOnceTheJobMustHaveEnded"),
+    ("purge qui laisse les dossiers pleins", "data/work/WorkFolders.kt",
+     "?.forEach { it.deleteRecursively() }",
+     "?.forEach { it.delete() }",
+     "WorkFoldersTest#thePurgeErasesEveryFolderADeathLeft"),
+]]
+
+# Les entrées et la porte de publication (D-063, C, D, E1 à E4).
+PORTE = [Sabotage(*entry) for entry in [(*entry[:5], APP_SOURCES, *entry[5:]) for entry in [
+    ("barre gardée dans un nom", "data/files/FileNames.kt",
+     "kept.append(REPLACEMENT)",
+     "kept.appendCodePoint(point)",
+     "FileNamesTest"),
+    ("sens d'écriture renversé gardé", "data/files/FileNames.kt",
+     "        Character.FORMAT -> JOINERS.any { it.code == point }",
+     "        Character.FORMAT -> true",
+     "FileNamesTest"),
+    ("liaison entre deux lettres perdue", "data/files/FileNames.kt",
+     "        Character.FORMAT -> JOINERS.any { it.code == point }",
+     "        Character.FORMAT -> false",
+     "FileNamesTest"),
+    ("demi-caractère gardé", "data/files/FileNames.kt",
+     "        Character.CONTROL, Character.SURROGATE,",
+     "        Character.CONTROL,",
+     "FileNamesTest"),
+    ("extension perdue à la coupe", "data/files/FileNames.kt",
+     "        return cut(stem, MAX_BYTES - extension.toByteArray().size) + extension",
+     "        return cut(stem + extension, MAX_BYTES)",
+     "FileNamesTest"),
+    ("caractère coupé en deux", "data/files/FileNames.kt",
+     "text.offsetByCodePoints(end, 1)",
+     "end + 1",
+     "FileNamesTest"),
+    ("phrase prise pour une extension", "data/files/FileNames.kt",
+     " && extension.drop(1).all(Char::isLetterOrDigit)",
+     "",
+     "FileNamesTest"),
+    ("aucun nom daté", "data/files/FileNames.kt",
+     " + dated(name, now)",
+     "",
+     "FileNamesTest"),
+    ("fichier privé ouvert par son chemin", "data/files/Documents.kt",
+     "uri.scheme != ContentResolver.SCHEME_CONTENT || ",
+     "",
+     "DocumentsTest#ourOwnFilesAreNeverOpenedForSomeoneElse"),
+    ("notre propre fournisseur ouvert", "data/files/Documents.kt",
+     "        return context.packageManager.resolveContentProvider(authority, 0)?.packageName != context.packageName",
+     "        return true",
+     "DocumentsTest#ourOwnFilesAreNeverOpenedForSomeoneElse"),
+    ("utilisateur devant l'autorité pas lu", "data/files/Documents.kt",
+     "uri.authority?.substringAfterLast('@')",
+     "uri.authority",
+     "DocumentsTest#ourOwnFilesAreNeverOpenedForSomeoneElse"),
+    ("permission retirée tue", "data/files/Documents.kt",
+     "        InputOpening.Unavailable(InputProblem.ACCESS_LOST)",
+     "        InputOpening.Unavailable(InputProblem.OPEN_FAILED)",
+     "DocumentsTest#aDocumentWhosePermissionIsGoneSaysSo"),
+    ("annulation perdue avant le fournisseur", "data/files/Documents.kt",
+     "        if (!DocumentsContract.isDocumentUri(context, uri)) return",
+     "        if (uri.scheme != null) return",
+     "DocumentsTest#anOpeningThatWaitsStopsWhenCancelled"),
+    ("sortie nommée avant que toutes soient écrites", "data/outputs/OutputPublisher.kt",
+     "                draft.write(fileOf(workspace, output)) { caller.ensureActive() }",
+     "                draft.write(fileOf(workspace, output)) { caller.ensureActive() }" + NL
+     + "                draft.finish()",
+     "OutputPublisherTest#everythingIsWrittenBeforeAnythingIsNamed"),
+    ("échec sans rien retirer", "data/outputs/OutputPublisher.kt",
+     "            val left = withdraw(drafts)",
+     "            val left = emptyList<String>()",
+     "OutputPublisherTest#aWriteThatFailsShowsNothingAndRemovesEverything"),
+    ("annulation prise pour un échec", "data/outputs/OutputPublisher.kt",
+     "            caller.ensureActive()" + NL + "            PublishResult.NotPublished",
+     "            PublishResult.NotPublished",
+     "OutputPublisherTest#aCancelledPublicationLeavesNothing"),
+    ("publication finie dite annulée", "data/outputs/OutputPublisher.kt",
+     "        return withContext(NonCancellable) {",
+     "        return run {",
+     "OutputPublisherTest#aCancellationThatComesTooLateSaysWhatIsPublished"),
+    ("destination qui ne s'ouvre pas tue l'appli", "data/outputs/OutputPublisher.kt",
+     "                loadOrFailure { targetOf(destination, outputs.size) }.fold(",
+     "                Result.success(targetOf(destination, outputs.size)).fold(",
+     "OutputPublisherTest#aDestinationThatDoesNotOpenIsAProblemNotACrash"),
+    ("reste tu", "data/outputs/OutputPublisher.kt",
+     ".getOrDefault(false) }.map(Draft::name)",
+     ".getOrDefault(true) }.map(Draft::name)",
+     "OutputPublisherTest#whatCannotBeRemovedIsNamed"),
+    ("annulation ignorée pendant l'écriture", "data/outputs/OutputPublisher.kt",
+     "draft.write(fileOf(workspace, output)) { caller.ensureActive() }",
+     "draft.write(fileOf(workspace, output)) { }",
+     "OutputPublisherTest#aCancelledPublicationLeavesNothing"),
+    ("publication sans attendre la barrière", "data/outputs/OutputPublisher.kt",
+     "        gate.await()" + NL,
+     "",
+     "OutputPublisherTest#aPublicationWaitsForTheStartupGate"),
+    ("nom pris écrasé", "data/outputs/SharedFolderTarget.kt",
+     ".firstOrNull(::reserve)",
+     ".firstOrNull()",
+     "SharedFolderTargetTest#aFileOfTheSameNameIsNeverOverwritten"),
+    ("fichier fini laissé par un retrait", "data/outputs/SharedFolderTarget.kt",
+     "listOfNotNull(part, placed).onEach",
+     "listOf(part).onEach",
+     "SharedFolderTargetTest#anOutputIsRemovedFinishedOrNot"),
+    ("fichier de l'utilisateur effacé au démarrage", "data/outputs/SharedFolderTarget.kt",
+     ".filter { it.isFile && it.length() == 0L }",
+     ".filter { it.isFile }",
+     "SharedFolderTargetTest#whatADeathLeftIsFoundAndRemovedButNothingThatHoldsAnything"),
+    ("nom réservé laissé vide au démarrage", "data/outputs/SharedFolderTarget.kt",
+     ".filter { it.isFile && it.length() == 0L }",
+     ".filter { it.length() < 0L }",
+     "SharedFolderTargetTest#whatADeathLeftIsFoundAndRemovedButNothingThatHoldsAnything"),
+    ("errno perdu", "data/outputs/SharedFolderTarget.kt",
+     "        if (taken.errno != OsConstants.EEXIST) throw IOException(taken)",
+     "        if (taken.errno != OsConstants.EEXIST) throw IOException()",
+     "SharedFolderTargetTest#aFolderThatCannotBeWrittenIsAnAccessLost"),
+    ("ligne montrée avant d'être finie", "data/outputs/MediaStoreTarget.kt",
+     "            put(MediaStore.MediaColumns.IS_PENDING, 1)" + NL,
+     "",
+     "AppFolderTest#aRowLeftPendingIsRemovedAtTheNextStart", 0, 29),
+    ("ligne jamais montrée", "data/outputs/MediaStoreTarget.kt",
+     "put(MediaStore.MediaColumns.IS_PENDING, 0)",
+     "put(MediaStore.MediaColumns.IS_PENDING, 1)",
+     "AppFolderTest#anOutputLandsInTheAppFolderUnderItsName", 0, 29),
+    ("trente-deux noms pris, échec", "data/outputs/MediaStoreTarget.kt",
+     "        action(FileNames.dated(name, now()))",
+     "        throw expected",
+     "AppFolderTest#onceEveryNumberIsTakenTheNameGetsTheDate", 0, 29),
+    ("nom daté oublié en montrant la ligne", "data/outputs/MediaStoreTarget.kt",
+     "                    if (free != name) put(MediaStore.MediaColumns.DISPLAY_NAME, free)" + NL,
+     "",
+     "AppFolderTest#onceEveryNumberIsTakenTheNameGetsTheDate", 0, 30),
+    # Vus sur le S9 : Android 10 garde le fichier d'une ligne supprimée, et une publication annulée le laissait.
+    ("fichier laissé par Android 10", "data/outputs/MediaStoreTarget.kt",
+     "Build.VERSION.SDK_INT == Build.VERSION_CODES.Q",
+     "Build.VERSION.SDK_INT < Build.VERSION_CODES.Q",
+     "AppFolderTest#anOutputIsRemovedFromTheDiskFinishedOrNot", 29, 29),
+    ("fichier coupé laissé au démarrage par Android 10", "data/outputs/InterruptedPublications.kt",
+     "MediaStoreTarget.remove(resolver, row)",
+     "resolver.delete(row, null, null)",
+     "AppFolderTest#aRowLeftPendingIsRemovedAtTheNextStart", 29, 29),
+    ("dossier refusé dit introuvable", "data/outputs/SharedFolderTarget.kt",
+     "        make(folder)" + NL,
+     "        folder.mkdirs()" + NL,
+     "SharedFolderTargetTest#aFolderThatCannotBeWrittenIsAnAccessLost"),
+    # Vu sous l'API 26 : le stockage reste fermé à qui n'a que l'écriture.
+    ("écriture demandée sans la lecture", "ui/common/SharedStorage.kt",
+     "arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE)",
+     "arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE)",
+     "AppFolderTest#anOutputLandsInTheAppFolderUnderItsName", 26),
+    ("nom publié supposé", "data/outputs/MediaStoreTarget.kt",
+     "PublishedFile(uri, displayName() ?: name)",
+     "PublishedFile(uri, name)",
+     "AppFolderTest#aNameAlreadyTakenGetsANumberAndTheFirstFileIsKept", 0, 29),
+    ("fichiers de travail pas relevés", "data/outputs/InterruptedPublications.kt",
+     "if (modern) emptyList() else SharedFolderTarget.workingFiles(PublishTargets.sharedFolder())",
+     "emptyList()",
+     "AppFolderTest#aWorkingFileLeftIsRemovedAtTheNextStart", 28),
+    ("reste nommé comme on l'a demandé", "data/outputs/ChosenTarget.kt",
+     "            name = displayName(resolver, uri) ?: name" + NL,
+     "",
+     "ChosenTargetTest#whatTheProviderKeepsIsNamed"),
+    ("document plein écrasé", "data/outputs/ChosenTarget.kt",
+     "            if (contentOf(resolver, chosen) != Content.Empty) throw AlreadyThereException()" + NL,
+     "",
+     "ChosenTargetTest#aDocumentThatHoldsSomethingIsRefusedAndKept"),
+    ("document créé sans être noté", "data/outputs/ChosenTarget.kt",
+     "            journal.created(uri, name)" + NL,
+     "",
+     "ChosenTargetTest#theNextStartRemovesWhatIsEmptyAndTellsTheRest"),
+    ("document fini dit coupé", "data/outputs/ChosenTarget.kt",
+     "            journal.written(uri)" + NL,
+     "",
+     "ChosenTargetTest#theNextStartRemovesWhatIsEmptyAndTellsTheRest"),
+    ("journal gardé une fois fini", "data/outputs/ChosenTarget.kt",
+     "        journal.close()" + NL,
+     "",
+     "ChosenTargetTest#anEmptyChosenDocumentReceivesTheOutput"),
+    ("permission gardée une fois fini", "data/outputs/ChosenTarget.kt",
+     "        lease.close()" + NL,
+     "",
+     "ChosenTargetTest#anEmptyChosenDocumentReceivesTheOutput"),
+    ("permission perdue à la mort", "data/outputs/ChosenTarget.kt",
+     "            val taken = !held && attempt { resolver.takePersistableUriPermission(uri, ACCESS) }",
+     "            val taken = !held && attempt { }",
+     "ChosenTargetTest#theNextStartRemovesWhatIsEmptyAndTellsTheRest"),
+    ("document coupé supprimé au démarrage", "data/outputs/InterruptedPublications.kt",
+     "            Content.Unknown -> false",
+     "            Content.Unknown -> ChosenTarget.remove(resolver, document)",
+     "ChosenTargetTest#theNextStartRemovesWhatIsEmptyAndTellsTheRest"),
+    ("document vide laissé au démarrage", "data/outputs/InterruptedPublications.kt",
+     "            Content.Empty -> ChosenTarget.remove(resolver, document)",
+     "            Content.Empty -> true",
+     "ChosenTargetTest#aPublicationThatLeftNothingUnfinishedIsForgotten"),
+    ("publication finie racontée", "data/outputs/InterruptedPublications.kt",
+     "(published == 0 || published == story?.expected)",
+     "published == 0",
+     "ChosenTargetTest#aPublicationThatLeftNothingUnfinishedIsForgotten"),
+    ("publication incomplète tue", "data/outputs/InterruptedPublications.kt",
+     "            found.update { it + left }" + NL,
+     "            left.hashCode()" + NL,
+     "ChosenTargetTest#theNextStartRemovesWhatIsEmptyAndTellsTheRest"),
+]]]
+
+# L'écran commun des outils (D-063, F1 à F8).
+OUTIL = [Sabotage(*entry) for entry in [(*entry, APP_SOURCES) for entry in [
+    ("avis tu", "ui/common/ToolRun.kt",
+     "plan.terms.consequences.isEmpty() && plan.terms.notices.isEmpty()",
+     "plan.terms.consequences.isEmpty()",
+     "ToolRunTest"),
+    ("conséquence tue", "ui/common/ToolRun.kt",
+     "plan.terms.consequences.isEmpty() && plan.terms.notices.isEmpty()",
+     "plan.terms.notices.isEmpty()",
+     "ToolRunTest"),
+    ("document changé traité sans rien dire", "ui/common/ToolRun.kt",
+     "if (nothingToSay && !changed) {",
+     "if (nothingToSay) {",
+     "ToolRunTest"),
+    ("document changé pris pour un refus", "ui/common/ToolRun.kt",
+     "if (Refusal.PlanChanged in outcome.reasons) {",
+     "if (outcome.reasons.isEmpty()) {",
+     "ToolRunTest"),
+    ("accord vide", "ui/common/ToolRun.kt",
+     "plan.accept(shown.terms.consequences)",
+     "plan.accept(emptySet())",
+     "ToolRunTest"),
+    ("accord donné après un refus", "ui/common/ToolRun.kt",
+     "is ToolState.Consent -> current.value = ToolState.Ready()",
+     "is ToolState.Consent -> Unit",
+     "ToolRunTest"),
+    ("deux essais à la fois", "ui/common/ToolRun.kt",
+     "        if (current.value !is ToolState.Ready) return" + NL,
+     "",
+     "ToolRunTest"),
+    ("libre avant que la tâche ait fini", "ui/common/ToolRun.kt",
+     "                current.value = ToolState.Cancelling",
+     "                current.value = ToolState.Ready()",
+     "ToolRunTest"),
+    ("annulation sans effet", "ui/common/ToolRun.kt",
+     "                working?.cancel()" + NL,
+     "",
+     "ToolRunTest"),
+    ("annulée, coincée", "ui/common/ToolRun.kt",
+     "                current.value = otherwise" + NL,
+     "",
+     "ToolRunTest"),
+    ("premier fichier oublié", "ui/common/ToolRun.kt",
+     "ToolState.Finished(name, earlier, result)",
+     "ToolState.Finished(name, null, result)",
+     "ToolRunTest"),
+    ("sortie rendue avant d'être enregistrée ailleurs", "ui/common/ToolRun.kt",
+     "        val name = outputs.first().name" + NL,
+     "        val name = outputs.first().name" + NL + "        attempt.lease.close()" + NL,
+     "ToolRunTest"),
+    ("espace de l'essai précédent gardé", "ui/common/ToolRun.kt",
+     "            close()" + NL + "            try {",
+     "            try {",
+     "ToolRunTest"),
+    ("stockage plein qui tue l'appli", "ui/common/ToolRun.kt",
+     "catch (expected: IOException)",
+     "catch (expected: java.io.FileNotFoundException)",
+     "ToolRunTest"),
+    ("progression tue", "ui/common/ToolRun.kt",
+     "if (event is JobEvent.Progress) current.value = ToolState.Running(event)",
+     "event.hashCode()",
+     "ToolRunTest"),
+    ("second appui obéi", "ui/navigation/ScreenNavigation.kt",
+     "controller.currentBackStackEntry?.id == entry.id",
+     "true",
+     "ScreenNavigationTest"),
+    ("quitter sans demander", "ui/common/ToolScaffold.kt",
+     "val leave: () -> Unit = { if (state is ToolState.Working) leaving = true else onBack() }",
+     "val leave: () -> Unit = { onBack() }",
+     "RotateEndToEndTest#leavingDuringTheWorkAsksFirst"),
+    ("rotation choisie perdue", "ui/tools/rotate/RotateViewModel.kt",
+     "RotatePages(input, workspace, rotation.value, passwords)",
+     "RotatePages(input, workspace, Rotation.HALF, passwords)",
+     "RotateEndToEndTest#aDocumentIsRotatedAndSavedInTheAppFolder"),
+    ("nom de l'entrée perdu", "ui/common/DocumentTool.kt",
+     "chosen.value?.info?.name",
+     "null",
+     "RotateEndToEndTest#aDocumentIsRotatedAndSavedInTheAppFolder"),
+]]]
+
+# Le mot de passe demandé, tapé, donné (D-063, F4).
+OUTIL += [Sabotage(*entry) for entry in [(*entry, APP_SOURCES) for entry in [
+    ("mot de passe demandé en vain", "ui/common/PasswordNeed.kt",
+     "    return if (null in needs) null else needs.filterNotNull().maxOrNull()",
+     "    return needs.filterNotNull().maxOrNull()",
+     "PasswordNeedTest"),
+    ("premier motif seul écouté", "ui/common/PasswordNeed.kt",
+     "needs.filterNotNull().maxOrNull()",
+     "needs.first()",
+     "PasswordNeedTest"),
+    ("second mot de passe plus demandé", "ui/common/PasswordNeed.kt",
+     "if (bothGiven) PasswordNeed.BOTH else PasswordNeed.OPENING",
+     "PasswordNeed.OPENING",
+     "PasswordNeedTest"),
+    ("saisie incomplète envoyée", "ui/common/PasswordEntry.kt",
+     "            user.isEmpty() -> null" + NL,
+     "",
+     "PasswordNeedTest"),
+    ("mots de passe donnés oubliés de l'écran", "ui/common/DocumentTool.kt",
+     "problem.passwordNeed(bothGiven = passwords.user != null)",
+     "problem.passwordNeed(bothGiven = false)",
+     "RotateEndToEndTest#aDamagedEncryptedDocumentTakesBothPasswords"),
+    ("mot de passe tapé jamais donné", "ui/common/ToolScaffold.kt",
+     "        asked?.passwords?.let(tool::unlock)" + NL,
+     "",
+     "RotateEndToEndTest#aPasswordIsAskedUntilTheOwnersIsGivenThenForgottenWithTheDocument"),
+    ("mot de passe gardé pour un autre document", "ui/common/DocumentTool.kt",
+     "        passwords = Passwords()" + NL,
+     "",
+     "RotateEndToEndTest#aPasswordIsAskedUntilTheOwnersIsGivenThenForgottenWithTheDocument"),
+    ("mot de passe montré", "ui/common/PasswordFields.kt",
+     "var visible by remember { mutableStateOf(false) }",
+     "var visible by remember { mutableStateOf(true) }",
+     "RotateEndToEndTest#aPasswordIsAskedUntilTheOwnersIsGivenThenForgottenWithTheDocument"),
+    ("fenêtre du mot de passe non protégée", "ui/common/SecureWindow.kt",
+     "window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)",
+     "Unit",
+     "RotateEndToEndTest#aPasswordIsAskedUntilTheOwnersIsGivenThenForgottenWithTheDocument"),
+    ("fenêtre protégée pour toujours", "ui/common/SecureWindow.kt",
+     "            window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)" + NL,
+     "",
+     "RotateEndToEndTest#aPasswordIsAskedUntilTheOwnersIsGivenThenForgottenWithTheDocument"),
+]]]
+
 SUITES = {
+    "outil": ("ToolRunTest", OUTIL),
+    "porte": ("OutputPublisherTest", PORTE),
+    "demarrage": ("AppStartupTest", DEMARRAGE),
     "calque": ("ShownAppearancesTest", CALQUE),
     "recherche": ("SessionSearchTest", RECHERCHE),
     "taches": ("SessionTextTest", TACHES),
@@ -4586,6 +5049,7 @@ SUITES = {
 
 
 class Test(NamedTuple):
+    module: Module
     cls: str  # nom complet de la classe
     method: str | None  # None : la classe entière
     where: str  # INSTRUMENTED ou JVM
@@ -4595,12 +5059,13 @@ class Test(NamedTuple):
         """« Classe#méthode », « Classe » (entière), ou « méthode » (de la classe de la suite)."""
         if "#" in test:
             name, method = test.split("#", 1)
-        elif test in TESTS:
+        elif test in TESTS or test in APP_TESTS:
             name, method = test, None
         else:
             name, method = suite_class, test
-        path, where = TESTS[name]
-        return Test(f"{PACKAGE}.{path}", method, where)
+        module, known = (APP, APP_TESTS) if name in APP_TESTS else (ENGINE, TESTS)
+        path, where = known[name]
+        return Test(module, f"{module.package}.{path}", method, where)
 
 
 def run(args: list[str], cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
@@ -4626,16 +5091,18 @@ class Bench:
         n'est pas un test qui échoue."""
         if test.where == JVM:
             return self.jvm(test)
-        if install and not self.install(measured=test.where == MEASURED):
+        if install and not self.install(test.module, measured=test.where == MEASURED):
             return None
         return self.instrumented(test)
 
-    def install(self, measured: bool = False) -> bool:
-        """Compile l'APK de test de la copie, celui des mesures si [measured], et l'installe. Faux sur un échec : l'APK
-        précédent serait jugé."""
-        build = [self.gradlew, "-q", ":engine:assembleDebugAndroidTest"] + (["-Ppdftech.mesures=true"] if measured else [])
-        for args, cwd in ((build, self.copy),
-                          ([self.adb, "-s", self.serial, "install", "-r", "-t", str(self.copy / APK)], None)):
+    def install(self, module: Module, measured: bool = False) -> bool:
+        """Compile les APK de [module] dans la copie, celui des mesures si [measured], et les installe. Faux sur un
+        échec : l'APK précédent serait jugé."""
+        build = [self.gradlew, "-q", *(f":{module.name}:{task}" for task in module.build)]
+        built = self.copy / module.name / "build/outputs/apk"
+        for args, cwd in ((build + (["-Ppdftech.mesures=true"] if measured else []), self.copy),
+                          *(([self.adb, "-s", self.serial, "install", "-r", "-t", str(built / apk)], None)
+                            for apk in module.apks)):
             result = run(args, cwd=cwd)
             if result.returncode != 0:
                 print(result.stdout[-2000:], result.stderr[-2000:])
@@ -4646,7 +5113,7 @@ class Bench:
         target = test.cls if test.method is None else f"{test.cls}#{test.method}"
         asked = ["-e", "mesures", "1"] if test.where == MEASURED else []
         output = run([self.adb, "-s", self.serial, "shell", "am", "instrument", "-w", "-r", *asked,
-                      "-e", "class", target, RUNNER]).stdout
+                      "-e", "class", target, f"{test.module.test_package}/androidx.test.runner.AndroidJUnitRunner"]).stdout
         if "FAILURES!!!" in output or re.search(r"^INSTRUMENTATION_STATUS_CODE: -2$", output, re.MULTILINE):
             return False
         # Une méthode nommée qui se saute (une hypothèse non tenue : un corpus absent de l'émulateur) n'a rien dit.
@@ -4659,15 +5126,15 @@ class Bench:
         return None
 
     def jvm(self, test: Test) -> bool | None:
-        compiled = run([self.gradlew, "-q", ":engine:compileDebugUnitTestKotlin"], cwd=self.copy)
+        compiled = run([self.gradlew, "-q", f":{test.module.name}:compileDebugUnitTestKotlin"], cwd=self.copy)
         if compiled.returncode != 0:
             print(compiled.stdout[-2000:], compiled.stderr[-2000:])
             return None
         target = test.cls if test.method is None else f"{test.cls}.{test.method}"
-        result = run([self.gradlew, "-q", ":engine:testDebugUnitTest", "--tests", target], cwd=self.copy)
+        result = run([self.gradlew, "-q", f":{test.module.name}:testDebugUnitTest", "--tests", target], cwd=self.copy)
         if result.returncode == 0:
             return True
-        report = self.copy / JVM_RESULTS / f"TEST-{test.cls}.xml"
+        report = self.copy / test.module.name / "build/test-results/testDebugUnitTest" / f"TEST-{test.cls}.xml"
         if report.exists() and re.search(r'failures="[1-9]', report.read_text(encoding="utf-8", errors="replace")):
             return False
         print(result.stdout[-2000:], result.stderr[-2000:])
@@ -4683,7 +5150,7 @@ def unplayable(sabotages: list[Sabotage], suite_class: str, copy: Path) -> list[
             problems.append(f"{sabotage.name} : texte d'origine absent ou répété dans {sabotage.file}")
         test = Test.of(sabotage.test, suite_class)
         source_set = "test" if test.where == JVM else "androidTest"
-        source = copy / "engine/src" / source_set / "java" / (test.cls.replace(".", "/") + ".kt")
+        source = copy / test.module.name / "src" / source_set / "java" / (test.cls.replace(".", "/") + ".kt")
         declared = rf"fun\s+`?{re.escape(test.method or '')}`?\s*\("
         if not source.exists() or (test.method and not re.search(declared, source.read_text(encoding="utf-8"))):
             problems.append(f"{sabotage.name} : test introuvable, {sabotage.test}")
@@ -4754,9 +5221,10 @@ def main() -> int:
         # Les témoins, sur la copie intacte : ceux de l'APK ordinaire, puis ceux de l'APK des mesures. Un test dont
         # aucun sabotage ne se montre sous cette API n'en est pas un : il s'y saute, comme le défaut qu'il garde.
         witnesses = sorted({sabotage.test for sabotage in sabotages if shown_on(sabotage, bench.api)})
-        for measured in (False, True):
-            tests = [test for test in witnesses if (Test.of(test, suite_class).where == MEASURED) == measured]
-            if tests and not bench.install(measured):
+        for module, measured in ((ENGINE, False), (ENGINE, True), (APP, False)):
+            tests = [test for test in witnesses if (Test.of(test, suite_class).module == module
+                                                    and (Test.of(test, suite_class).where == MEASURED) == measured)]
+            if tests and not bench.install(module, measured):
                 return 1
             for test in tests:
                 green = bench.judge(Test.of(test, suite_class), install=False) is True

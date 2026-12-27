@@ -73,20 +73,28 @@ FORBIDDEN = {
 def allowed_for(package: str) -> set[str]:
     """Every permission the reviewed APK carries — no more, no less.
 
-    Phase 2 (the skeleton): the one androidx.core generates for its own non-exported receivers (signature
-    level, named after the applicationId). INTERNET and every network permission never (D-008). Each
-    permission comes with the phase that needs it, documented in PRIVACY.md at the same time.
+    The one androidx.core generates for its own non-exported receivers (signature level, named after the
+    applicationId); shared storage up to Android 9 (docs D-063, E3; MAX_SDK). INTERNET and every
+    network permission never (D-008). Each permission comes with the phase that needs it, documented in
+    PRIVACY.md at the same time.
     """
     return {
         f"{package}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION",
-        # Phase 3 (the full explorer mode, docs D-018), as Read Files Tech 3.0: shared storage — read up to
-        # Android 12, write up to Android 10, all-files access from Android 11. Added with that phase, not
-        # before:
-        #   "android.permission.READ_EXTERNAL_STORAGE",   (android:maxSdkVersion="32")
-        #   "android.permission.WRITE_EXTERNAL_STORAGE",  (android:maxSdkVersion="29")
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        # The full explorer mode (docs D-018, phase 4), as Read Files Tech 3.0: shared storage — read up to
+        # Android 12, write up to Android 10 (MAX_SDK then becomes 32 and 29), all-files access from Android 11.
+        # Added with that phase, not before:
         #   "android.permission.MANAGE_EXTERNAL_STORAGE",
     }
 
+
+# The Android version up to which a permission is asked, exactly: without it, a phone where it is useless would
+# still show it.
+MAX_SDK = {
+    "android.permission.READ_EXTERNAL_STORAGE": "28",
+    "android.permission.WRITE_EXTERNAL_STORAGE": "28",
+}
 
 IN_CI = os.environ.get("GITHUB_ACTIONS") == "true"
 
@@ -97,10 +105,11 @@ def fail(lines: list[str]) -> None:
         print(f"{prefix}{line}")
 
 
-def parse(manifest_path: str) -> tuple[ET.Element, set[str]]:
-    """The manifest root and every permission it requests, parsed as XML rather than grepped."""
+def parse(manifest_path: str) -> tuple[ET.Element, dict[str, str | None]]:
+    """The manifest root and every permission it requests, each with its maxSdkVersion, parsed as XML rather than
+    grepped."""
     root = ET.parse(manifest_path).getroot()
-    names = set()
+    names: dict[str, str | None] = {}
     # Every spelling, matched by prefix: `<uses-permission-sdk-23>` grants the same capability on
     # API 23+, and the platform parser still accepts its pre-release alias `<uses-permission-sdk-m>`
     # (aapt2 rejects it, the merger keeps it — measured on App Manager Tech, 2026-10-08).
@@ -108,7 +117,7 @@ def parse(manifest_path: str) -> tuple[ET.Element, set[str]]:
         if element.tag.startswith("uses-permission"):
             name = element.get(f"{{{ANDROID_NS}}}name")
             if name:
-                names.add(name)
+                names[name] = element.get(f"{{{ANDROID_NS}}}maxSdkVersion")
     return root, names
 
 
@@ -130,7 +139,7 @@ def main(argv: list[str]) -> int:
         return 1
 
     try:
-        root, found = parse(manifest_path)
+        root, versions = parse(manifest_path)
     except ET.ParseError as error:
         fail([f"merged manifest unreadable ({manifest_path}): {error}"])
         return 1
@@ -150,6 +159,7 @@ def main(argv: list[str]) -> int:
         ])
         return 1
 
+    found = set(versions)
     if not found:
         # An empty result is a broken check, never a clean bill of health: androidx.core alone
         # declares one permission in every build of this app.
@@ -186,6 +196,10 @@ def main(argv: list[str]) -> int:
             "A permission must be a deliberate act: add it to allowed_for() in this script AND to "
             "PRIVACY.md / PRIVACY.fr.md, or drop what brought it.",
         )
+
+    for name in sorted(found & allowed):
+        if versions[name] != MAX_SDK.get(name):
+            problems.append(f"{name}: maxSdkVersion is {versions[name]!r}, expected {MAX_SDK.get(name)!r}.")
 
     missing = sorted(allowed - found)
     if missing:

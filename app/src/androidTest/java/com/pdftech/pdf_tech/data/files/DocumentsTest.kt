@@ -1,0 +1,105 @@
+package com.pdftech.pdf_tech.data.files
+
+import android.content.Context
+import android.net.Uri
+import android.os.CancellationSignal
+import android.os.OperationCanceledException
+import android.os.ParcelFileDescriptor
+import androidx.test.core.app.ApplicationProvider
+import com.google.common.truth.Truth.assertThat
+import com.pdftech.pdf_tech.engine.client.InputOpening
+import com.pdftech.pdf_tech.engine.contract.InputProblem
+import com.pdftech.pdf_tech.engine.contract.InputRef
+import com.pdftech.pdf_tech.testing.FickleDocuments
+import com.pdftech.pdf_tech.testing.FickleProvider.Mood
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertThrows
+import org.junit.Before
+import org.junit.Test
+import java.io.File
+import kotlin.concurrent.thread
+
+/** Les entrées (D-063, C1 et C2) : ce qu'un fournisseur en dit, ce qui s'ouvre, et ce qui ne s'ouvre jamais. */
+class DocumentsTest {
+    private val context: Context = ApplicationProvider.getApplicationContext()
+    private val fickle = FickleDocuments(context.contentResolver)
+    private val documents = Documents(context, Dispatchers.IO)
+
+    @Before
+    @After
+    fun clean() = fickle.clear()
+
+    @Test
+    fun aDocumentIsDescribedAndOpened() {
+        val uri = fickle.document("Contrat.pdf", "contenu".toByteArray())
+
+        assertThat(runBlocking { documents.describe(uri) }).isEqualTo(DocumentInfo("Contrat.pdf", size = 7))
+        val opened = open(uri) as InputOpening.Opened
+        assertThat(ParcelFileDescriptor.AutoCloseInputStream(opened.descriptor).use { it.readBytes() })
+            .isEqualTo("contenu".toByteArray())
+    }
+
+    @Test
+    fun aDocumentThatIsGoneSaysSo() {
+        val uri = fickle.document("Contrat.pdf")
+        fickle.clear()
+
+        assertThat(open(uri)).isEqualTo(InputOpening.Unavailable(InputProblem.NOT_FOUND))
+        assertThat(runBlocking { documents.describe(uri) }).isEqualTo(DocumentInfo(name = null, size = null))
+    }
+
+    /** Un fournisseur en ligne qui attend le réseau : l'annulation va jusqu'à lui, et l'ouverture cesse. */
+    @Test
+    fun anOpeningThatWaitsStopsWhenCancelled() {
+        val uri = fickle.document("Contrat.pdf")
+        fickle.mood(Mood.NeverAnswers)
+        val signal = CancellationSignal()
+        thread {
+            Thread.sleep(OPENING_MILLIS)
+            signal.cancel()
+        }
+
+        assertThrows(OperationCanceledException::class.java) { open(uri, signal) }
+    }
+
+    /** Sans la permission que donne le sélecteur, rien ne s'ouvre. */
+    @Test
+    fun aDocumentWhosePermissionIsGoneSaysSo() {
+        val authority = fickle.tree.authority
+
+        assertThat(open(Uri.parse("content://$authority/document/jamais-prete.pdf")))
+            .isEqualTo(InputOpening.Unavailable(InputProblem.ACCESS_LOST))
+    }
+
+    /** Une autre appli ne nous fait pas lire nos fichiers privés, ni par leur chemin, ni par notre propre fournisseur. */
+    @Test
+    fun ourOwnFilesAreNeverOpenedForSomeoneElse() {
+        val secret = File(context.filesDir, "secret").apply { writeText("privé") }
+        val provider = "${context.packageName}.fileprovider"
+
+        val hostile = listOf(
+            Uri.fromFile(secret),
+            Uri.parse("file://hote${secret.path}"),
+            Uri.parse("content://$provider/outputs/Contrat.pdf"),
+            Uri.parse("content://0@$provider/outputs/Contrat.pdf"),
+            Uri.parse("content:///sans-autorite"),
+        )
+
+        for (uri in hostile) {
+            assertThat(open(uri)).isEqualTo(InputOpening.Unavailable(InputProblem.OPEN_FAILED))
+        }
+        secret.delete()
+    }
+
+    private fun open(uri: Uri, signal: CancellationSignal = CancellationSignal()): InputOpening {
+        val input = InputRef(0)
+        return documents.opener(mapOf(input to uri)).open(input, signal)
+    }
+
+    private companion object {
+        /** Le temps que l'ouverture arrive chez le fournisseur : annulée avant, elle ne partirait même pas. */
+        const val OPENING_MILLIS = 500L
+    }
+}

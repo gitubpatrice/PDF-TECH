@@ -2,5 +2,117 @@
 <!-- Français : le texte source, qui fait foi (D-009). Vouvoiement, apostrophe typographique, comme les autres
      applis Files Tech. -->
 <resources>
-    <string name="under_construction">PDF Tech 2.0 est en construction. Pour vos documents, continuez d’utiliser PDF Tech 1.x.</string>
+    <!-- Actions. -->
+    <string name="action_back">Retour</string>
+    <string name="action_cancel">Annuler</string>
+    <string name="action_continue">Continuer</string>
+    <string name="action_retry">Réessayer</string>
+    <string name="action_open">Ouvrir</string>
+    <string name="action_share">Partager</string>
+    <string name="action_save_as">Enregistrer sous…</string>
+    <string name="action_back_to_settings">Revenir aux réglages</string>
+    <string name="action_understood">J’ai compris</string>
+
+    <!-- Pivoter. -->
+    <string name="tool_rotate_title">Pivoter</string>
+    <string name="tool_rotate_summary">Tourner toutes les pages</string>
+    <string name="tool_rotate_action">Pivoter les pages</string>
+    <string name="rotate_choice">Rotation</string>
+    <string name="rotate_right">90° à droite</string>
+    <string name="rotate_half">180°</string>
+    <string name="rotate_left">90° à gauche</string>
+    <string name="rotate_explained">Chaque page tourne à partir de la position où elle s’affiche aujourd’hui.</string>
+    <string name="rotate_output_suffix">pivoté</string>
+
+    <!-- L'écran commun des outils. -->
+    <string name="document_pick">Choisir un document</string>
+    <string name="document_change">Changer</string>
+    <string name="document_unnamed">Document sans nom</string>
+    <string name="state_checking">Vérification du document…</string>
+    <string name="state_running">Traitement en cours…</string>
+    <string name="state_publishing">Enregistrement…</string>
+    <string name="state_cancelling">Annulation…</string>
+    <string name="consent_title">Avant de continuer</string>
+    <string name="consent_changed">Le document a changé depuis sa vérification. Il vient d’être vérifié de nouveau.</string>
+    <string name="leave_title">Arrêter le travail ?</string>
+    <string name="leave_text">Rien ne sera enregistré. Votre document reste tel quel.</string>
+    <string name="leave_stop">Arrêter</string>
+    <string name="leave_stay">Rester</string>
+    <string name="saved_title">Document enregistré</string>
+    <string name="saved_in_app_folder">Dans le dossier Documents/PDF Tech du téléphone.</string>
+    <string name="open_no_app">Aucune application de ce téléphone n’ouvre les PDF.</string>
+    <string name="not_saved">Le document est prêt, mais il n’a pas pu être enregistré.</string>
+    <string name="not_saved_left">Un fichier incomplet n’a pas pu être retiré : %1$s</string>
+
+    <!-- L'accueil : une publication que la mort de l'appli a coupée. -->
+    <string name="interrupted_title">Un enregistrement a été interrompu</string>
+    <string name="interrupted_count">Fichiers enregistrés : %1$d sur %2$d.</string>
+    <string name="interrupted_incomplete">Peut être incomplet : %1$s</string>
+
+    <!-- Les refus du moteur : rien n'a été écrit. -->
+    <string name="refusal_unreadable">Ce fichier ne se lit pas : il est abîmé, ou ce n’est pas un PDF.</string>
+    <string name="refusal_password_required">Ce document est protégé par un mot de passe.</string>
+    <string name="refusal_wrong_password">Ce mot de passe n’ouvre pas le document.</string>
+    <string name="refusal_certificate_encryption">Ce document est chiffré pour les certificats de ses destinataires. Aucun mot de passe ne l’ouvre.</string>
+    <string name="refusal_unknown_encryption">Ce document est chiffré par un procédé que PDF Tech ne sait pas traiter.</string>
+    <string name="refusal_right_denied">Ce document ne permet pas de %1$s. Seul le mot de passe de son propriétaire lève cette interdiction.</string>
+    <string name="refusal_certified">L’auteur de ce document l’a certifié. %1$s</string>
+    <string name="refusal_signature_locked">Une signature verrouille ce document. %1$s</string>
+    <string name="refusal_locked_field">Une signature verrouille le champ « %1$s ».</string>
+    <string name="refusal_repair_needs_both_passwords">Ce document protégé est abîmé. Le réparer demande ses deux mots de passe, celui d’ouverture et celui du propriétaire.</string>
+    <string name="refusal_repair_cannot_keep_passwords">Ce document protégé est abîmé, et le réparer ne garderait pas ses mots de passe tels quels.</string>
+    <string name="refusal_not_the_owner_password">Le premier mot de passe n’est pas celui du propriétaire.</string>
+    <string name="refusal_wrong_user_password">Le second mot de passe n’est pas celui d’ouverture.</string>
+    <string name="refusal_plan_changed">Le document a changé pendant le travail.</string>
+    <string name="refusal_needs_consent">Ce travail demande un accord qui n’a pas été donné.</string>
+    <string name="refusal_not_enough_space">Il manque de la place sur le téléphone : libérez %1$s de plus.</string>
+    <string name="refusal_too_many_sessions">Deux documents sont déjà ouverts. Fermez-en un d’abord.</string>
+
+    <!-- Les plafonds. -->
+    <string name="too_large_file">Ce document dépasse %1$s, la taille que cet outil accepte.</string>
+    <string name="too_large_encrypted_file">Ce document protégé dépasse %1$s, la taille que cet outil accepte pour un document protégé.</string>
+    <string name="too_large_pages">Ce document a trop de pages pour cet outil (maximum : %1$d).</string>
+    <string name="too_large_complex">Ce document est trop complexe pour ce téléphone.</string>
+
+    <!-- Un droit refusé, dans refusal_right_denied. -->
+    <string name="right_print">l’imprimer</string>
+    <string name="right_modify">le modifier</string>
+    <string name="right_extract">copier son contenu</string>
+    <string name="right_annotate">l’annoter</string>
+    <string name="right_fill">remplir ses champs</string>
+    <string name="right_assemble">changer ses pages</string>
+
+    <!-- Ce qu'une signature permet encore, dans refusal_certified et refusal_signature_locked. -->
+    <string name="allowed_none">Plus aucune modification n’y est permise.</string>
+    <string name="allowed_form_filling">Seuls ses champs peuvent encore être remplis.</string>
+    <string name="allowed_annotations">Il ne peut plus qu’être rempli et annoté.</string>
+
+    <!-- Les échecs : rien n'a été enregistré. -->
+    <string name="failure_engine_stopped">Le travail s’est arrêté avant la fin. Réessayez ; si cela recommence, ce document le bloque.</string>
+    <string name="failure_out_of_memory">Ce document demande plus de mémoire que ce téléphone n’en donne.</string>
+    <string name="failure_internal">Une erreur inattendue a arrêté le travail.</string>
+    <string name="failure_storage_full">Le stockage est plein. Libérez de la place, puis réessayez.</string>
+    <string name="input_not_found">Le document n’est plus là où il était.</string>
+    <string name="input_access_lost">PDF Tech n’a plus accès à ce document. Choisissez-le de nouveau.</string>
+    <string name="input_not_read">L’application qui garde ce document n’a pas pu le donner à lire.</string>
+
+    <!-- Ce que le travail coûte, à accepter ; puis les avis. -->
+    <string name="consequence_signature_lost">Ce document est signé, mais abîmé : le réparer fera perdre sa signature. Votre original, lui, ne change pas.</string>
+    <string name="consequence_usage_rights_lost">Adobe Reader ouvre des fonctions particulières pour ce document. La copie modifiée les perdra.</string>
+    <string name="consequence_history_kept">La modification s’ajoutera à la fin du fichier : ce qu’il contenait avant y restera lisible. À savoir avant de le partager.</string>
+    <string name="notice_signed_revision_kept">Ce document est signé. Sa signature reste valable pour la version signée ; les lecteurs indiqueront qu’il a été modifié ensuite.</string>
+
+    <!-- Pourquoi la sortie n'est pas enregistrée. -->
+    <string name="publish_access_lost">PDF Tech n’a pas le droit d’écrire à cet endroit.</string>
+    <string name="publish_destination_missing">L’endroit choisi n’existe plus.</string>
+    <string name="publish_name_refused">Ce nom de fichier n’est pas accepté à cet endroit.</string>
+    <string name="publish_already_there">Un fichier existe déjà sous ce nom. Il n’a pas été touché : choisissez un autre nom.</string>
+    <string name="publish_other">L’enregistrement a échoué à cet endroit.</string>
+
+    <!-- La saisie d'un mot de passe. -->
+    <string name="password_label">Mot de passe</string>
+    <string name="password_owner_label">Mot de passe du propriétaire</string>
+    <string name="password_user_label">Mot de passe d’ouverture</string>
+    <string name="password_show">Afficher le mot de passe</string>
+    <string name="password_hide">Masquer le mot de passe</string>
 </resources>

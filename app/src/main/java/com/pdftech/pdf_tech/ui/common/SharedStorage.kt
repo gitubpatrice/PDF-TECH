@@ -1,0 +1,35 @@
+package com.pdftech.pdf_tech.ui.common
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.platform.LocalContext
+
+/**
+ * Ce que demande l'écriture dans Documents/ sous Android 8 et 9. Les deux ensemble : Android 8.0 n'accorde que ce qui est
+ * demandé, et n'ouvre pas le stockage à qui peut l'écrire sans pouvoir le lire.
+ */
+internal val SHARED_STORAGE_PERMISSIONS =
+    arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE)
+
+/**
+ * [action], précédée sous Android 8 et 9 de la demande d'écrire dans Documents/ (D-063, E3 bis). Elle part quelle que soit
+ * la réponse : refusée, l'enregistrement échouera, et l'écran proposera « Enregistrer sous… ».
+ */
+@Composable
+fun afterAskingSharedStorage(action: () -> Unit): () -> Unit {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) return action
+    val context = LocalContext.current
+    // La réponse peut arriver après une recomposition : c'est l'action d'alors qui part.
+    val latest by rememberUpdatedState(action)
+    val request = rememberLauncherForActivityResult(RequestMultiplePermissions()) { latest() }
+    return {
+        val granted = SHARED_STORAGE_PERMISSIONS.all { context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
+        if (granted) latest() else request.launch(SHARED_STORAGE_PERMISSIONS)
+    }
+}

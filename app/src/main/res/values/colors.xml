@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Le fond des écrans, clair et sombre (ui/theme/Color.kt, `background`). -->
+    <color name="window_background_light">#FFFDFCFF</color>
+    <color name="window_background_dark">#FF0D1117</color>
+</resources>

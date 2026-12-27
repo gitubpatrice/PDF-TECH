@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Ce que notre fournisseur peut servir (D-063, F6) : les sorties publiées sous Android 8 et 9, et rien d'autre. Depuis
+     Android 10, une sortie a l'URI de MediaStore, et ce fournisseur ne sert plus. Jamais un dossier privé de l'appli. -->
+<paths>
+    <external-path
+        name="outputs"
+        path="Documents/PDF Tech/" />
+</paths>
