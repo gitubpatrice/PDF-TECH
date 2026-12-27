@@ -12,10 +12,10 @@ import kotlinx.parcelize.Parcelize
  * Ouvre, pour le moteur, les entrées d'une tâche : seule l'appli sait où elles vivent (`data.files`). Appelé sur un fil
  * du Binder, une entrée à la fois, au moment où l'outil la lit.
  *
- * [cancellation] s'annule quand la tâche cesse, que sa collecte soit annulée ou qu'elle finisse : à passer à
- * `ContentResolver.openFileDescriptor`. Une ouverture qui attend un fournisseur en ligne (un fichier qui se
- * télécharge) cesse alors avec elle ; sans cela, elle tiendrait le fil du Binder, et `:pdf` ne finirait la tâche qu'à
- * son retour, ou serait arrêté au délai de grâce (D-061, E4, T2a).
+ * [cancellation] s'annule quand la tâche cesse, que sa collecte soit annulée ou qu'elle finisse : à passer au
+ * fournisseur. Une ouverture qui attend le réseau (un fichier qui se télécharge) cesse alors avec elle ; sans cela, elle
+ * tiendrait le fil du Binder, et `:pdf` ne finirait la tâche qu'à son retour, ou serait arrêté au délai de grâce
+ * (D-061, E4, T2a).
  *
  * Ne lève pas : ce qui ne s'ouvre pas se dit par [InputOpening.Unavailable], avec son motif. Une exception levée quand
  * même devient `Unavailable(OPEN_FAILED)` à la frontière ([InputSource]) : laissée passer, Binder la journaliserait
@@ -81,7 +81,7 @@ internal class InputSource(
     }
 
     // TooGenericExceptionCaught : un ouvreur qui lève malgré son contrat, l'un des attrape-tout de R-22 ; c'est aussi
-    // ce que fait `ContentResolver.openFileDescriptor` quand [cancellation] s'annule (`OperationCanceledException`).
+    // ce que fait un fournisseur quand [cancellation] s'annule (`OperationCanceledException`).
     // Sur ce fil du Binder, l'exception serait journalisée avec son message, où vit souvent le chemin du fichier (R-25).
     @Suppress("TooGenericExceptionCaught")
     private fun InputOpener.openOrUnavailable(input: InputRef): InputOpening = try {

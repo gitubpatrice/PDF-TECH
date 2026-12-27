@@ -39,8 +39,9 @@ internal class EngineProcess(context: Context, private val component: ComponentN
     fun newId(): Long = ids.incrementAndGet()
 
     /** Un usager de plus, jusqu'à la fermeture de ce qu'il reçoit ; le dernier parti délie `:pdf`. */
+    @Synchronized
     fun acquire(): AutoCloseable {
-        synchronized(this) { users++ }
+        users++
         val released = AtomicBoolean(false)
         return AutoCloseable { if (released.compareAndSet(false, true)) release() }
     }
@@ -56,11 +57,12 @@ internal class EngineProcess(context: Context, private val component: ComponentN
         return EngineConnection(app, component).also { current = it }
     }
 
+    /** Délié sous le verrou : un usager qui arrive pendant la déliaison l'attend, et ne lie le sien qu'après ([link]). */
+    @Synchronized
     private fun release() {
-        val last = synchronized(this) {
-            users--
-            if (users > 0) null else current.also { current = null }
-        }
-        last?.close()
+        users--
+        if (users > 0) return
+        current?.close()
+        current = null
     }
 }

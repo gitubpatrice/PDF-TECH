@@ -6,6 +6,7 @@ import com.google.common.truth.Truth.assertThat
 import com.pdftech.pdf_tech.engine.client.EngineConnection
 import com.pdftech.pdf_tech.engine.client.EngineJobs
 import com.pdftech.pdf_tech.engine.client.EngineProcess
+import com.pdftech.pdf_tech.engine.client.IEngineService
 import com.pdftech.pdf_tech.engine.client.IJobListener
 import com.pdftech.pdf_tech.engine.client.InputSource
 import com.pdftech.pdf_tech.engine.client.JobEnd
@@ -13,6 +14,7 @@ import com.pdftech.pdf_tech.engine.client.JobListener
 import com.pdftech.pdf_tech.engine.client.JobRequest
 import com.pdftech.pdf_tech.engine.client.JobResult
 import com.pdftech.pdf_tech.engine.client.JobStage
+import com.pdftech.pdf_tech.engine.contract.AcceptedPlan
 import com.pdftech.pdf_tech.engine.contract.Failure
 import com.pdftech.pdf_tech.engine.contract.JobEvent
 import com.pdftech.pdf_tech.engine.contract.Outcome
@@ -263,14 +265,14 @@ internal class FrontierTest : FrontierHarness() {
      */
     @Test
     fun aCancelledJobThatRunsOutOfMemoryGetsTheEngineStopped() {
-        engineJobs(NEVER_MILLIS, EngineProcess(context, ComponentName(context, PatientProbeService::class.java))).use { patient ->
-            outcome(Probe.DONE, on = patient)
-            val pid = checkNotNull(pidOf(PROBE))
+        val process = EngineProcess(context, ComponentName(context, PatientProbeService::class.java)).heldByTheTest()
+        val patient = engineJobs(NEVER_MILLIS, process)
+        outcome(Probe.DONE, on = patient)
+        val pid = checkNotNull(pidOf(PROBE))
 
-            leaveOnFirstProgress(Probe.OOM_WHEN_CANCELLED, on = patient)
+        leaveOnFirstProgress(Probe.OOM_WHEN_CANCELLED, on = patient)
 
-            assertThat(waitUntil(DEATH_MILLIS) { pidOf(PROBE) != pid }).isTrue()
-        }
+        assertThat(waitUntil(DEATH_MILLIS) { pidOf(PROBE) != pid }).isTrue()
     }
 
     @Test
@@ -373,11 +375,7 @@ internal class FrontierTest : FrontierHarness() {
             val engine = runBlocking { withTimeout(TIMEOUT_MILLIS) { checkNotNull(link.ready()) } }
             val pid = checkNotNull(pidOf(PROBE))
             val (first, second) = plans.zip(sources).mapIndexed { index, (plan, source) ->
-                val end = CompletableDeferred<JobEnd>()
-                val stage = JobStage.Run(plan.seen, plan.fingerprint, plan.consented)
-                val listener = JobListener(onProgress = { _, _ -> }, onFinished = { end.complete(it) })
-                engine.start(JobRequest(RAW_JOB_IDS + index, plan.request, stage), source, listener)
-                end
+                engine.startedRaw(RAW_JOB_IDS + index, plan, source)
             }
 
             runBlocking {
@@ -396,23 +394,46 @@ internal class FrontierTest : FrontierHarness() {
 
     /**
      * Délié pendant une tâche, le service est détruit, et la liaison suivante en crée un neuf, avec son binder, dans le
-     * même `:pdf`. Sa tâche attend la voie unique : deux voies, et la sonde la ferait échouer.
+     * même `:pdf`. Sa tâche attend la voie unique : deux voies, et la sonde la ferait échouer. Le client ne délie pas une
+     * tâche en cours (D-063, A2) : ici, le lien est celui du test.
      */
     @Test
     fun aBinderBornOfARebindingSharesTheOneToolLane() {
-        runBlocking {
-            withTimeout(TIMEOUT_MILLIS) {
-                val binders = bindersIn(jobs)
-                val slow = runningInBackground(Probe.SLOW, jobs)
-
-                jobs.close()
-                engineJobs(GRACE_MILLIS).use { next ->
-                    assertThat(bindersIn(next)).isEqualTo(binders + 1)
+        val free = unheldJobs()
+        val plan = accepted(request(Probe.SLOW), on = free)
+        val binders = bindersIn(free)
+        val inTheTool = CompletableDeferred<Unit>()
+        InputSource(plan.request.inputs, readsDocument).use { source ->
+            val slow = EngineConnection(context, service).use { link ->
+                runBlocking {
+                    withTimeout(TIMEOUT_MILLIS) {
+                        val engine = checkNotNull(link.ready())
+                        engine.startedRaw(RAW_JOB_IDS, plan, source, inTheTool).also { inTheTool.await() }
+                    }
                 }
-
-                assertThat((slow.await().last() as JobEvent.Finished).outcome).isInstanceOf(Outcome.Done::class.java)
             }
+
+            // Un binder pour le lien du test, un pour chaque étape de la tâche qui suit.
+            assertThat(bindersIn(free)).isEqualTo(binders + 1 + STAGES)
+            assertThat(runBlocking { withTimeout(TIMEOUT_MILLIS) { slow.await() } }).isInstanceOf(JobEnd.Done::class.java)
         }
+    }
+
+    /**
+     * `:pdf` n'est lié que pendant qu'une tâche dure (D-063, A2) : le plan puis l'exécution ont chacun leur lien, donc
+     * leur binder. Une tâche abandonnée garde le sien jusqu'à sa fin : le plan suivant, qui attend la voie derrière elle,
+     * le partage.
+     */
+    @Test
+    fun theEngineIsBoundOnlyWhileAJobLasts() {
+        val free = unheldJobs()
+        val binders = bindersIn(free)
+        assertThat(bindersIn(free)).isEqualTo(binders + STAGES)
+
+        leaveOnFirstProgress(Probe.LINGERS_WHEN_CANCELLED, on = free)
+
+        // Le plan et l'exécution de la tâche abandonnée, puis l'exécution de la suivante ; son plan partage le lien.
+        assertThat(bindersIn(free)).isEqualTo(binders + STAGES + STAGES + 1)
     }
 
     /** L'appli meurt pendant une tâche qui ne rend jamais la main : `:pdf`, orphelin, s'arrête seul après la grâce. */
@@ -438,15 +459,26 @@ internal class FrontierTest : FrontierHarness() {
         }
     }
 
-    /** Même quand un autre usager tient encore `:pdf` (la visionneuse) : le lien vit, le client fermé n'y lance rien. */
-    @Test
-    fun aJobLaunchedAfterCloseIsAProgrammingError() {
-        val process = EngineProcess(context, service)
-        process.acquire().use {
-            val closed = engineJobs(GRACE_MILLIS, process).apply { close() }
+    /** Un client que le test ne tient pas : entre deux tâches, rien ne lie `:probe`, comme en production. */
+    private fun unheldJobs() = engineJobs(GRACE_MILLIS, EngineProcess(context, service))
 
-            assertThrows(IllegalStateException::class.java) { outcome(Probe.DONE, on = closed) }
-        }
+    /**
+     * Exécute [plan] par le binder seul, sans client : sa fin, que rien d'autre ne suit. [inTheTool] se dit quand il
+     * tourne dans l'outil.
+     */
+    private fun IEngineService.startedRaw(
+        id: Long,
+        plan: AcceptedPlan<Outputs>,
+        source: InputSource,
+        inTheTool: CompletableDeferred<Unit> = CompletableDeferred(),
+    ): CompletableDeferred<JobEnd> {
+        val end = CompletableDeferred<JobEnd>()
+        val listener = JobListener(
+            onProgress = { done, total -> if (JobEvent.Progress(done, total).isInTheTool()) inTheTool.complete(Unit) },
+            onFinished = { end.complete(it) },
+        )
+        start(JobRequest(id, plan.request, JobStage.Run(plan.seen, plan.fingerprint, plan.consented)), source, listener)
+        return end
     }
 
     /** Fait le plan de la tâche, l'exécute en arrière-plan, et rend la main quand elle tourne dans l'outil. */
@@ -464,6 +496,9 @@ internal class FrontierTest : FrontierHarness() {
         /** Les numéros des tâches lancées par le binder seul ; [EngineJobs] tire les siens au hasard. */
         const val RAW_JOB_IDS = 1L
         const val SLOW_COLLECTOR_MILLIS = 1_000L
+
+        /** Le plan, puis l'exécution : les étapes d'une tâche menée au bout, un lien chacune. */
+        const val STAGES = 2
 
         /** Android relance un service lié mort après une seconde, la première fois. */
         const val RESTART_MILLIS = 3_000L

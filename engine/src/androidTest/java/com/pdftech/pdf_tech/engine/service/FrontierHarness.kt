@@ -24,12 +24,12 @@ import com.pdftech.pdf_tech.engine.client.InputSource
 import com.pdftech.pdf_tech.engine.client.JobRequest
 import com.pdftech.pdf_tech.engine.client.JobStage
 import com.pdftech.pdf_tech.engine.contract.AcceptedPlan
-import com.pdftech.pdf_tech.engine.contract.InputFingerprint
+import com.pdftech.pdf_tech.engine.contract.FileFingerprint
 import com.pdftech.pdf_tech.engine.contract.InputRef
 import com.pdftech.pdf_tech.engine.contract.JobEvent
 import com.pdftech.pdf_tech.engine.contract.Outcome
 import com.pdftech.pdf_tech.engine.contract.Outputs
-import com.pdftech.pdf_tech.engine.contract.Password
+import com.pdftech.pdf_tech.engine.contract.Passwords
 import com.pdftech.pdf_tech.engine.contract.Plan
 import com.pdftech.pdf_tech.engine.contract.PlanTerms
 import com.pdftech.pdf_tech.engine.contract.RotatePages
@@ -82,6 +82,7 @@ internal abstract class FrontierHarness(serviceClass: Class<out Service> = Probe
     protected val context: Context = InstrumentationRegistry.getInstrumentation().targetContext
     protected val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     protected val service = ComponentName(context, serviceClass)
+    private val held = CopyOnWriteArrayList<AutoCloseable>()
     protected val jobs = engineJobs(GRACE_MILLIS)
     private val workspaces = CopyOnWriteArrayList<WorkspaceRef>()
 
@@ -92,17 +93,23 @@ internal abstract class FrontierHarness(serviceClass: Class<out Service> = Probe
     /** L'appli supprime les espaces de travail de ses demandes (R-21). */
     @After
     fun tearDown() {
-        jobs.close()
+        held.forEach(AutoCloseable::close)
         scope.cancel()
         workspaces.forEach { directoryOf(it).deleteRecursively() }
     }
 
     /**
-     * Un client de [process], par défaut un processus à lui du service de la classe, qui laisse [graceMillis] à une
-     * tâche annulée.
+     * Un client de [process], par défaut un processus à lui du service de la classe, tenu jusqu'à la fin du test
+     * ([heldByTheTest]), qui laisse [graceMillis] à une tâche annulée.
      */
-    protected fun engineJobs(graceMillis: Long, process: EngineProcess = EngineProcess(context, service)) =
+    protected fun engineJobs(graceMillis: Long, process: EngineProcess = EngineProcess(context, service).heldByTheTest()) =
         EngineJobs(process, Dispatchers.IO, scope, graceMillis)
+
+    /**
+     * Ce processus, dont le test est un usager jusqu'à sa fin. Entre deux tâches, le client ne tient plus rien (D-063,
+     * A2), et Android peut alors reprendre `:probe` : un test qui en compare le pid d'une tâche à l'autre le tient.
+     */
+    protected fun EngineProcess.heldByTheTest(): EngineProcess = also { held += it.acquire() }
 
     /** Un espace de travail neuf pour [probe], que [tearDown] supprime. */
     protected fun workspaceOf(probe: Probe): WorkspaceRef = probe.workspaceIn(context).also(::removedAtTheEnd)
@@ -131,8 +138,8 @@ internal abstract class FrontierHarness(serviceClass: Class<out Service> = Probe
         workspaces += workspace
     }
 
-    protected fun request(probe: Probe, input: InputRef = InputRef(0), password: Password? = null): RotatePages =
-        probe.request(workspaceOf(probe), input, password)
+    protected fun request(probe: Probe, input: InputRef = InputRef(0), passwords: Passwords = Passwords()): RotatePages =
+        probe.request(workspaceOf(probe), input, passwords)
 
     protected fun outcome(probe: Probe, inputs: InputOpener = readsDocument, on: EngineJobs = jobs): Outcome<Outputs> =
         outcome(request(probe), inputs, on)
@@ -265,7 +272,7 @@ internal abstract class FrontierHarness(serviceClass: Class<out Service> = Probe
     }
 
     protected fun fingerprintOf(bytes: ByteArray) =
-        InputFingerprint(bytes.size.toLong(), MessageDigest.getInstance("SHA-256").digest(bytes).toHexString())
+        FileFingerprint(bytes.size.toLong(), MessageDigest.getInstance("SHA-256").digest(bytes).toHexString())
 
     protected fun directoryOf(workspace: WorkspaceRef) = workspace.directoryIn(context)
 
@@ -438,7 +445,7 @@ internal class Played(
     val terms: PlanTerms? get() = (plan as? Outcome.Done)?.value?.terms
 
     /** L'empreinte de l'entrée jugée, si le plan tient. */
-    val fingerprint: InputFingerprint? get() = (plan as? Outcome.Done)?.value?.fingerprint
+    val fingerprint: FileFingerprint? get() = (plan as? Outcome.Done)?.value?.fingerprint
 }
 
 /** Ces octets commencent par [prefix] : un ajout incrémental commence par son entrée, octet pour octet. */

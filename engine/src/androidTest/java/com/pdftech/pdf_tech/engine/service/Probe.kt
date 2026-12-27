@@ -19,7 +19,7 @@ import com.pdftech.pdf_tech.engine.client.InputOpening
 import com.pdftech.pdf_tech.engine.contract.InputRef
 import com.pdftech.pdf_tech.engine.contract.JobEvent
 import com.pdftech.pdf_tech.engine.contract.Outcome
-import com.pdftech.pdf_tech.engine.contract.Password
+import com.pdftech.pdf_tech.engine.contract.Passwords
 import com.pdftech.pdf_tech.engine.contract.RotatePages
 import com.pdftech.pdf_tech.engine.contract.Rotation
 import com.pdftech.pdf_tech.engine.contract.ToolRequest
@@ -129,6 +129,19 @@ internal enum class Probe {
         override fun act(scope: ModifyScope, workspace: File) {
             sayInTheTool(scope)
             Thread.sleep(LONG_MILLIS)
+        }
+    },
+
+    /** Annulée, elle dure encore un peu, moins que la grâce, puis s'arrête : un appel long qui rend la main. */
+    LINGERS_WHEN_CANCELLED {
+        override fun act(scope: ModifyScope, workspace: File) {
+            sayInTheTool(scope)
+            try {
+                waitForCancel(scope)
+            } catch (cancelled: JobCancelledException) {
+                Thread.sleep(LINGER_MILLIS)
+                throw cancelled
+            }
         }
     },
 
@@ -372,8 +385,8 @@ internal enum class Probe {
     }
 
     /** Pivoter, sur [workspace], que [workspaceIn] a préparé pour cette sonde. */
-    fun request(workspace: WorkspaceRef, input: InputRef = InputRef(0), password: Password? = null): RotatePages =
-        RotatePages(input, workspace, Rotation.QUARTER, password)
+    fun request(workspace: WorkspaceRef, input: InputRef = InputRef(0), passwords: Passwords = Passwords()): RotatePages =
+        RotatePages(input, workspace, Rotation.QUARTER, passwords)
 }
 
 /**
@@ -445,6 +458,9 @@ private const val REVISION_BYTES = 64L * 1024
 private const val UNCOUNTED_BYTES = 4 * 1024 * 1024
 private const val LEFTOVER_BYTES = 4_096
 private const val LONG_MILLIS = 60_000L
+
+/** Moins que la grâce des tests, assez pour qu'une tâche se lance derrière. */
+private const val LINGER_MILLIS = 700L
 private const val HUGE_FIELDS = 8_000
 private const val LONGEST_NAME = 128
 

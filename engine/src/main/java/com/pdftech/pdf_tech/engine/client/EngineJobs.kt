@@ -30,18 +30,15 @@ import kotlinx.coroutines.flow.last
  * Une tâche annulée qui ne rend pas la main dans [graceMillis] fait arrêter `:pdf` : c'est la seule issue face à un
  * appel natif bloqué (chien de garde, R-10). Il vit dans [scope], la portée de l'appli : il survit à l'écran quitté.
  *
- * Elle est un usager de [process] jusqu'à [close], après quoi aucune tâche ne se lance plus : le lien avec `:pdf` tient
- * jusque-là ; quand le délier faute de travail se décidera avec le squelette de l'appli (§18, étape 3).
+ * Chaque tâche est un usager de [process] tant qu'elle dure, abandon compris : sans tâche ni session, rien ne tient plus
+ * `:pdf`, qu'Android garde en cache ou reprend (D-063, A2).
  */
 internal class EngineJobs(
     private val process: EngineProcess,
     private val io: CoroutineDispatcher,
     private val scope: CoroutineScope,
     private val graceMillis: Long = Frontier.GRACE_MILLIS,
-) : AutoCloseable {
-    private val use = process.acquire()
-    private var closed = false
-
+) {
     /**
      * Le plan de [request] : ce qui la refuse, ou ses termes, que l'écran montre avant d'exécuter. Aucune sortie. Une
      * coroutine annulée annule la tâche.
@@ -70,8 +67,9 @@ internal class EngineJobs(
         inputs: InputOpener,
         outcome: (JobEnd) -> Outcome<T>,
     ): Flow<JobEvent<T>> = channelFlow {
+        val use = process.acquire()
+        val link = process.link()
         val id = process.newId()
-        val link = connection()
         val end = CompletableDeferred<JobEnd>()
         val listener = JobListener(
             onProgress = { done, total -> trySend(JobEvent.Progress(done, total)) },
@@ -91,20 +89,13 @@ internal class EngineJobs(
         } finally {
             engineStopped.dispose()
             source.close()
-            if (started && !end.isCompleted) scope.abandon(link, end, graceMillis, { link.cancel(id) })
+            if (started && !end.isCompleted) {
+                scope.abandon(link, end, graceMillis, { link.cancel(id) }) { use.close() }
+            } else {
+                use.close()
+            }
         }
     }.buffer(LAST_PROGRESS_AND_OUTCOME, BufferOverflow.DROP_OLDEST).flowOn(io)
-
-    override fun close() {
-        synchronized(this) { closed = true }
-        use.close()
-    }
-
-    /** Le lien de `:pdf` ([EngineProcess.link]). Lancer une tâche après [close] est une erreur de programmation. */
-    private fun connection(): EngineConnection {
-        synchronized(this) { check(!closed) { "tâche lancée après la fermeture du client" } }
-        return process.link()
-    }
 
     private companion object {
         /** La dernière progression et l'issue : le tampon perd les plus vieilles progressions, jamais ces deux-là. */

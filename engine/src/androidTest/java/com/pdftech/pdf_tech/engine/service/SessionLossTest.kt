@@ -362,8 +362,8 @@ internal class SessionLossTest : SessionHarness() {
     }
 
     /**
-     * Une session est un usager de `:probe` (D-062, A ; B.3) : une tâche lancée puis finie par le même client du
-     * processus, qui se retire en partant, ne délie pas `:probe`. Il reste lié, hors du cache où le système l'arrête
+     * Une session est un usager de `:probe` (D-062, A ; B.3) : une tâche lancée puis finie sur le même processus, qui se
+     * retire en partant, ne délie pas `:probe`. Il reste lié, hors du cache où le système l'arrête
      * quand il veut, et la session y rend toujours.
      */
     @Test
@@ -371,9 +371,7 @@ internal class SessionLossTest : SessionHarness() {
         val session = open()
         val probePid = checkNotNull(pidOf(PROBE))
 
-        engineJobs(GRACE_MILLIS, process).use { jobs ->
-            assertThat(outcome(Probe.DONE, on = jobs)).isInstanceOf(Outcome.Done::class.java)
-        }
+        assertThat(outcome(Probe.DONE, on = engineJobs(GRACE_MILLIS, process))).isInstanceOf(Outcome.Done::class.java)
         Thread.sleep(MARGIN_MILLIS)
 
         val probe = checkNotNull(processOf(PROBE))

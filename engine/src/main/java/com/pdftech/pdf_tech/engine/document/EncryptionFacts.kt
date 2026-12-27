@@ -1,6 +1,8 @@
 package com.pdftech.pdf_tech.engine.document
 
 import com.pdftech.pdf_tech.engine.contract.Password
+import com.pdftech.pdf_tech.engine.contract.Passwords
+import com.pdftech.pdf_tech.engine.contract.Refusal
 import com.tom_roush.pdfbox.cos.COSDocument
 import com.tom_roush.pdfbox.cos.COSName
 import com.tom_roush.pdfbox.cos.COSString
@@ -19,7 +21,7 @@ import java.text.Normalizer
  * passe, pour que chacun ouvre la sortie comme il ouvrait l'entrée. Ouvert par le propriétaire, le mot de passe
  * utilisateur se retrouve en R2 à R4, où `/O` contient ses 32 premiers octets chiffrés, s'il en fait au plus 30 ; en R5
  * et R6, `/O` et `/U` ne sont que des empreintes, il n'est connu que s'il est vide ou égal à celui du propriétaire
- * ([UserPassword]). Sinon,
+ * ([UserPassword]) ; la demande peut aussi le donner ([refusalOf]). Sinon,
  * seul l'ajout incrémental garde le document tel qu'il est protégé. Repris du prototype (`save/EncryptionFacts.kt`).
  *
  * Connaître les deux ne suffit pas toujours (D-057) : le rechiffrement en AES-256 doit les garder tels quels, ce que
@@ -65,18 +67,35 @@ internal class EncryptionFacts(
 
     companion object {
         /**
-         * Les faits du chiffrement de [document], ouvert avec [password] (le mot de passe vide s'il n'y en a pas) ;
-         * nul s'il n'est pas chiffré. Seul le filtre standard arrive ici : l'ouverture refuse les autres.
+         * Pourquoi [user], donné à part pour mot de passe utilisateur de [document], ouvert, ne sert pas ; nul s'il sert,
+         * ou si le document n'est pas chiffré (D-063, F5). Seule l'empreinte de l'utilisateur le prouve
+         * ([UserPassword.opens]), jamais une ouverture, que le propriétaire réussit aussi : son mot de passe, tapé deux
+         * fois, deviendrait celui de l'utilisateur, et les destinataires n'ouvriraient plus la sortie. Il se compare tel
+         * quel, sans SASLprep : un refus de trop, jamais un mot de passe faux.
          */
-        fun read(document: PDDocument, password: Password?): EncryptionFacts? {
+        fun refusalOf(document: PDDocument, user: Password): Refusal? {
+            val encryption = document.encryption ?: return null
+            return when {
+                !document.openedWithOwnerPassword -> Refusal.NotTheOwnerPassword
+                !UserPassword(document.document, encryption).opens(user.text) -> Refusal.WrongUserPassword
+                else -> null
+            }
+        }
+
+        /**
+         * Les faits du chiffrement de [document], ouvert avec [passwords] (le mot de passe vide s'il n'y en a pas), dont
+         * celui de l'utilisateur, donné, est vérifié ([refusalOf]) ; nul s'il n'est pas chiffré. Seul le filtre standard
+         * arrive ici : l'ouverture refuse les autres.
+         */
+        fun read(document: PDDocument, passwords: Passwords): EncryptionFacts? {
             val encryption = document.encryption ?: return null
             check(encryption.filter == StandardSecurityHandler.FILTER) { "chiffrement non standard ouvert" }
             val openedAsOwner = document.openedWithOwnerPassword
             val userRights = Rights.of(encryption.permissions, encryption.revision)
             // Ouvert par le propriétaire, le mot de passe qui l'a ouvert est le sien.
-            val owner = Password(password?.text.orEmpty())
+            val owner = Password(passwords.opening?.text.orEmpty())
             val user = if (openedAsOwner) {
-                UserPassword(document.document, encryption).recover(owner.text)?.let(::Password)
+                passwords.user ?: UserPassword(document.document, encryption).recover(owner.text)?.let(::Password)
             } else {
                 null
             }
@@ -123,14 +142,17 @@ internal class Reencryption private constructor(val owner: Password, val user: P
 
         /**
          * De quoi rechiffrer le document de révision [revision], de mots de passe [owner] et [user], s'ils se gardent
-         * tels quels ; nul sinon. Deux épreuves :
+         * tels quels ; nul sinon. Trois épreuves :
          * - en R2 à R4, un mot de passe est fait d'octets, que PdfBox lit en ISO 8859-1 et la norme en PDFDocEncoding
          *   (ISO 32000-1 §7.6.3.3, algorithme 2, étape a) ; en R6, de texte Unicode, que SASLprep prépare. Il ne passe
          *   de l'un à l'autre que s'il garde son sens ([movesToR6]) ;
+         * - R2 à R4 ne lisent que [PADDED_BYTES] octets d'un mot de passe : au-delà, celui de l'utilisateur, donné à part,
+         *   peut n'être que le début du vrai, ou finir autrement ; la sortie, qui les lit tous, refuserait le vrai ;
          * - PdfBox doit garder chacun pour ce qu'il est ([keptByPdfBox]).
          */
         fun of(owner: Password, user: Password, userRights: Rights, revision: Int): Reencryption? {
-            if (revision <= LAST_RC4_REVISION && !(movesToR6(owner) && movesToR6(user))) return null
+            val moves = movesToR6(owner) && movesToR6(user) && user.text.length < PADDED_BYTES
+            if (revision <= LAST_RC4_REVISION && !moves) return null
             return Reencryption(owner, user, userRights).takeIf { it.keptByPdfBox() }
         }
 
@@ -279,8 +301,9 @@ internal class UserPassword(document: COSDocument, private val encryption: PDEnc
     }
 }
 
-/** La dernière révision du chiffrement RC4 et AES-128, où les mots de passe sont des octets complétés à 32. */
+/** La dernière révision du chiffrement RC4 et AES-128, où les mots de passe sont des octets complétés à [PADDED_BYTES]. */
 private const val LAST_RC4_REVISION = 4
+private const val PADDED_BYTES = 32
 
 /**
  * La longueur de clé, en octets, que prend PdfBox pour ouvrir [encryption] (bytecode de PdfBox-Android 2.0.27.0,

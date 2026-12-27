@@ -15,7 +15,7 @@ import com.pdftech.pdf_tech.engine.client.JobListener
 import com.pdftech.pdf_tech.engine.client.JobRequest
 import com.pdftech.pdf_tech.engine.client.JobStage
 import com.pdftech.pdf_tech.engine.contract.Failure
-import com.pdftech.pdf_tech.engine.contract.InputFingerprint
+import com.pdftech.pdf_tech.engine.contract.FileFingerprint
 import com.pdftech.pdf_tech.engine.contract.InputProblem
 import com.pdftech.pdf_tech.engine.contract.InputRef
 import com.pdftech.pdf_tech.engine.contract.Outcome
@@ -27,7 +27,6 @@ import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
-import org.junit.After
 import org.junit.Test
 import java.io.File
 import java.util.concurrent.CountDownLatch
@@ -54,9 +53,6 @@ import java.util.concurrent.atomic.AtomicLong
 internal class PivoterFamiliesTest : FrontierHarness(EngineService::class.java) {
     private val production = engineJobs(Frontier.GRACE_MILLIS)
     private val ids = AtomicLong(RAW_IDS)
-
-    @After
-    fun closeProduction() = production.close()
 
     @Test
     fun throughAPipeEachVersionedFamilyEndsAsThroughAFile() = throughAPipe(CorpusPart.VERSIONED)
@@ -148,7 +144,7 @@ internal class PivoterFamiliesTest : FrontierHarness(EngineService::class.java) 
         fiche: CancelFiche,
         input: File,
         reference: Through,
-        fingerprint: InputFingerprint,
+        fingerprint: FileFingerprint,
         timeout: Long,
     ) {
         val workspace = newWorkspace()
@@ -312,7 +308,7 @@ internal class PivoterFamiliesTest : FrontierHarness(EngineService::class.java) 
         val problems = mutableListOf<String>()
         private var sizes = emptyList<Int?>()
 
-        fun judge(byFile: Through, byPipe: Through, fingerprint: InputFingerprint) {
+        fun judge(byFile: Through, byPipe: Through, fingerprint: FileFingerprint) {
             sizes = listOf(byFile.output?.size, byPipe.output?.size)
             if (!case.admits(byFile.played.outcome, byFile.played.terms, byFile.mode)) {
                 problems += "par le fichier : ${byFile.played.outcome}, mode ${byFile.mode} ; attendue : ${case.expected}"
@@ -350,7 +346,7 @@ internal class PivoterFamiliesTest : FrontierHarness(EngineService::class.java) 
          * admission, la tâche ne fait rien : `:pdf` a reçu l'annulation avant qu'elle ait son entrée ([rawJob]). Un
          * point d'annulation muet la laisserait copier celle-ci, puis écrire et renommer toute sa sortie.
          */
-        fun judge(job: RawJob, output: ByteArray?, reference: Through, fingerprint: InputFingerprint) {
+        fun judge(job: RawJob, output: ByteArray?, reference: Through, fingerprint: FileFingerprint) {
             end = job.end
             cancelledOn = job.cancelledOn
             latencyMillis = job.latencyMillis
@@ -369,7 +365,7 @@ internal class PivoterFamiliesTest : FrontierHarness(EngineService::class.java) 
          * l'autre arrive moins d'une seconde après l'annulation : une tâche qui l'ignore et finit plus tard n'est pas
          * « finie avant ».
          */
-        private fun judgeEnd(result: JobEnd, latency: Long?, reference: Through, fingerprint: InputFingerprint) {
+        private fun judgeEnd(result: JobEnd, latency: Long?, reference: Through, fingerprint: FileFingerprint) {
             val finished = when (stage) {
                 Stage.CHECK -> JobEnd.Planned(checkNotNull(reference.played.terms), fingerprint)
                 Stage.RUN -> (reference.played.outcome as? Outcome.Done)?.let { JobEnd.Done(it.value) }

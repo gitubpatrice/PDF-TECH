@@ -89,6 +89,14 @@ public sealed interface Refusal : Parcelable {
     @Parcelize
     public data object RepairCannotKeepPasswords : Refusal
 
+    /** La demande porte les deux mots de passe, mais le premier ouvre le document en utilisateur, pas en propriétaire. */
+    @Parcelize
+    public data object NotTheOwnerPassword : Refusal
+
+    /** Le second mot de passe de la demande n'est pas celui de l'utilisateur ; le premier est bien celui du propriétaire. */
+    @Parcelize
+    public data object WrongUserPassword : Refusal
+
     /**
      * Le document a changé depuis le plan accepté, et ses termes avec lui ; aucune sortie. L'écran repasse par `check`,
      * qui rend les termes nouveaux (R-12).

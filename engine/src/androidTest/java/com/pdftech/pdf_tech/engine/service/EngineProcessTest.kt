@@ -1,5 +1,9 @@
 package com.pdftech.pdf_tech.engine.service
 
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.Intent
+import android.content.ServiceConnection
 import android.os.Process
 import android.os.SystemClock
 import android.util.Log
@@ -8,6 +12,7 @@ import com.pdftech.pdf_tech.engine.client.EngineConnection
 import com.pdftech.pdf_tech.engine.client.EngineProcess
 import com.pdftech.pdf_tech.engine.client.IEngineService
 import com.pdftech.pdf_tech.engine.client.StopCause
+import com.pdftech.pdf_tech.engine.client.stopOrphan
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -16,6 +21,7 @@ import org.junit.Test
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 
 /**
  * Le processus `:pdf` côté appli et ses usagers (D-062, A) : la cause d'un arrêt, dite à chacun ; le lien suivant,
@@ -94,6 +100,74 @@ internal class EngineProcessTest : FrontierHarness() {
         }
     }
 
+    /**
+     * Le dernier usager parti, un usager qui arrive pendant la déliaison l'attend, et ne lie le sien qu'après (D-063,
+     * A3). L'ordre inverse est celui qu'aucun Android ne sert à coup sûr ([EngineProcess]).
+     */
+    @Test
+    fun aUserWhoArrivesDuringTheUnbindingBindsOnlyAfterIt() {
+        val events = CopyOnWriteArrayList<String>()
+        val unbinding = CountDownLatch(1)
+        val slowToUnbind = object : ContextWrapper(context) {
+            override fun getApplicationContext(): Context = this
+
+            override fun bindService(service: Intent, connection: ServiceConnection, flags: Int): Boolean {
+                events += "lié"
+                return super.bindService(service, connection, flags)
+            }
+
+            override fun unbindService(connection: ServiceConnection) {
+                unbinding.countDown()
+                Thread.sleep(UNBINDING_MILLIS)
+                super.unbindService(connection)
+                events += "délié"
+            }
+        }
+        val process = EngineProcess(slowToUnbind, service)
+        val last = process.acquire()
+        engineOf(process.link())
+
+        val leaving = thread { last.close() }
+        assertThat(unbinding.await(DEATH_MILLIS, TimeUnit.MILLISECONDS)).isTrue()
+        process.acquire().use { engineOf(process.link()) }
+        leaving.join()
+
+        assertThat(events).containsExactly("lié", "délié", "lié", "délié").inOrder()
+    }
+
+    /**
+     * Un lien délié n'arrête plus `:pdf` : le système l'a gardé, et un autre lien s'en sert (D-063, A3). Un second
+     * [EngineProcess] tient ici la place de ce lien suivant, pour que `:probe` soit à coup sûr le même processus.
+     */
+    @Test
+    fun aLateStopOfAnUnboundLinkSparesTheEngineAnotherLinkUses() {
+        val late = readyLink()
+        val next = EngineProcess(context, service)
+        next.acquire().use {
+            val link = next.link()
+            val pid = engineOf(link).pid()
+            val died = CountDownLatch(1)
+            link.whenStopped { died.countDown() }
+            assertThat(engineOf(late).pid()).isEqualTo(pid)
+
+            use.close()
+            late.stop(StopCause.Watchdog)
+
+            assertThat(died.await(SPARED_MILLIS, TimeUnit.MILLISECONDS)).isFalse()
+            assertThat(engineOf(link).pid()).isEqualTo(pid)
+        }
+    }
+
+    /** Un `:pdf` d'une vie précédente est mort, pour Android aussi, quand la main revient (D-063, B4). */
+    @Test
+    fun anOrphanIsDeadOnceItIsStopped() {
+        val orphan = engineOf(process.link()).pid()
+
+        assertThat(runBlocking { stopOrphan(context, service) }).isTrue()
+
+        assertThat(pidOf(PROBE)).isNotEqualTo(orphan)
+    }
+
     private fun readyLink(): EngineConnection = process.link().also { engineOf(it) }
 
     private fun engineOf(link: EngineConnection): IEngineService =
@@ -103,5 +177,11 @@ internal class EngineProcessTest : FrontierHarness() {
         const val TAG = "EngineProcessTest"
         const val USERS = 2
         const val DEATHS = 3
+
+        /** Assez pour qu'un usager qui n'attendrait pas la déliaison se lie avant sa fin. */
+        const val UNBINDING_MILLIS = 500L
+
+        /** Assez pour que l'avis d'une mort arrive : il suit l'arrêt de quelques dizaines de millisecondes. */
+        const val SPARED_MILLIS = 1_000L
     }
 }

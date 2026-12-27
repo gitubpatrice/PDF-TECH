@@ -270,14 +270,14 @@ internal abstract class SessionHarness(
         val component = ComponentName(context, probe)
         val link = EngineConnection(context, component)
         try {
-            engineJobs(NEVER_MILLIS, EngineProcess(context, component)).use { jobs ->
-                val engine = runBlocking { withTimeout(TIMEOUT_MILLIS) { checkNotNull(link.ready()) } }
-                val probePid = checkNotNull(pidOf(PROBE))
-                try {
-                    use(engine, jobs)
-                } finally {
-                    stopped(probePid)
-                }
+            // [link] tient `:probe` : le client des tâches n'a pas à le tenir.
+            val jobs = engineJobs(NEVER_MILLIS, EngineProcess(context, component))
+            val engine = runBlocking { withTimeout(TIMEOUT_MILLIS) { checkNotNull(link.ready()) } }
+            val probePid = checkNotNull(pidOf(PROBE))
+            try {
+                use(engine, jobs)
+            } finally {
+                stopped(probePid)
             }
         } finally {
             link.close()

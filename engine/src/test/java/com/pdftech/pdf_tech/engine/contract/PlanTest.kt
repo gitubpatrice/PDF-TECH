@@ -9,7 +9,7 @@ class PlanTest {
     private val plan = Plan(
         RotatePages(InputRef(0), WorkspaceRef("w"), Rotation.QUARTER),
         PlanTerms(),
-        InputFingerprint(size = 3, sha256 = "a".repeat(64)),
+        FileFingerprint(size = 3, sha256 = "a".repeat(64)),
     )
 
     @Test
@@ -40,10 +40,10 @@ class PlanTest {
 
     @Test
     fun `a fingerprint is a size and a lowercase SHA-256`() {
-        assertThrows<IllegalArgumentException> { InputFingerprint(-1, "a".repeat(64)) }
-        assertThrows<IllegalArgumentException> { InputFingerprint(0, "A".repeat(64)) }
-        assertThrows<IllegalArgumentException> { InputFingerprint(0, "a".repeat(63)) }
-        assertThrows<IllegalArgumentException> { InputFingerprint(0, "g".repeat(64)) }
+        assertThrows<IllegalArgumentException> { FileFingerprint(-1, "a".repeat(64)) }
+        assertThrows<IllegalArgumentException> { FileFingerprint(0, "A".repeat(64)) }
+        assertThrows<IllegalArgumentException> { FileFingerprint(0, "a".repeat(63)) }
+        assertThrows<IllegalArgumentException> { FileFingerprint(0, "g".repeat(64)) }
     }
 
     @Test

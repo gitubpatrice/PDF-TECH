@@ -3,7 +3,7 @@ package com.pdftech.pdf_tech.engine.job
 import com.pdftech.pdf_tech.engine.contract.Consequence
 import com.pdftech.pdf_tech.engine.contract.DocumentRequest
 import com.pdftech.pdf_tech.engine.contract.Failure
-import com.pdftech.pdf_tech.engine.contract.InputFingerprint
+import com.pdftech.pdf_tech.engine.contract.FileFingerprint
 import com.pdftech.pdf_tech.engine.contract.InputProblem
 import com.pdftech.pdf_tech.engine.contract.Outcome
 import com.pdftech.pdf_tech.engine.contract.OutputFile
@@ -77,7 +77,7 @@ internal class DocumentWork(
 )
 
 /** Le plan d'une étape `check` : ses termes, et l'empreinte de l'entrée jugée (D-057). */
-internal data class JudgedPlan(val terms: PlanTerms, val fingerprint: InputFingerprint)
+internal data class JudgedPlan(val terms: PlanTerms, val fingerprint: FileFingerprint)
 
 /**
  * Une étape d'une tâche sur un document (docs/03-ARCHITECTURE.md §5 et §6, R-12, D-056, D-057).
@@ -128,7 +128,7 @@ internal class DocumentTask(private val work: DocumentWork, private val scope: J
      * conséquences toutes dans [consented] (D-052). L'accord peut dépasser les termes : ce qu'il porte de plus, la
      * porte le lit.
      */
-    fun run(seen: PlanTerms, fingerprint: InputFingerprint, consented: Set<Consequence>): Outcome<Outputs> {
+    fun run(seen: PlanTerms, fingerprint: FileFingerprint, consented: Set<Consequence>): Outcome<Outputs> {
         val progress = StepProgress.ofRun(scope::progress)
         return readingInput {
             // Une sortie restée d'un essai précédent du même plan ne fait pas échouer celui-ci.
@@ -202,7 +202,7 @@ internal class DocumentTask(private val work: DocumentWork, private val scope: J
 
     /**
      * Juge [copy] : les plafonds d'avant PdfBox (D-060, décisions 3 et 4), rejugés sur une copie gardée depuis `check`
-     * comme sur une neuve ; puis son ouverture avec le mot de passe de la demande (R-14), au plus le plafond de sa
+     * comme sur une neuve ; puis son ouverture avec les mots de passe de la demande (R-14), au plus le plafond de sa
      * mémoire de travail ; et, s'il n'est pas refusé, [then]. Une mémoire de travail qui dépasse son plafond, à
      * l'ouverture ou après, en est le seul refus : la sortie d'un `run`, jamais nommée, est effacée.
      */
@@ -235,7 +235,7 @@ internal class DocumentTask(private val work: DocumentWork, private val scope: J
         then: (OpenedDocument, Verdict.Allowed) -> Outcome<T>,
     ): Outcome<T> {
         val memory = scope.workspace.memory(working)
-        val document = when (val opening = DocumentOpener.open(copy.channel, work.request.password, memory, scope::checkpoint)) {
+        val document = when (val opening = DocumentOpener.open(copy.channel, work.request.passwords, memory, scope::checkpoint)) {
             is Opening.Refused -> return Outcome.Refused(listOf(opening.reason))
             is Opening.Opened -> opening.document
         }

@@ -21,8 +21,14 @@ public data class WorkspaceRef(val name: String) : Parcelable {
     /** Le dossier de cet espace dans l'appli [context], que l'appli crée avant la demande et efface après (R-21). */
     public fun directoryIn(context: Context): File = File(rootIn(context), name)
 
+    /** Le fichier de la sortie [output], que l'outil a écrite dans cet espace de l'appli [context] ; la porte le publie. */
+    public fun outputIn(context: Context, output: OutputFile): File = File(File(directoryIn(context), OUT), output.name)
+
     public companion object {
         private val NAME = Regex("[A-Za-z0-9_-]{1,64}")
+
+        /** Le dossier des sorties, dans l'espace : le moteur les y écrit, la porte de l'appli les y lit (D-053, D-057). */
+        internal const val OUT = "out"
 
         /**
          * Le dossier des espaces de travail de l'appli [context], que partagent ses processus (§6) : dans

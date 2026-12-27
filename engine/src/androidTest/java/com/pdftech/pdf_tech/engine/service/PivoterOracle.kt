@@ -5,6 +5,7 @@ import com.pdftech.pdf_tech.engine.contract.InputRef
 import com.pdftech.pdf_tech.engine.contract.Outcome
 import com.pdftech.pdf_tech.engine.contract.Outputs
 import com.pdftech.pdf_tech.engine.contract.Password
+import com.pdftech.pdf_tech.engine.contract.Passwords
 import com.pdftech.pdf_tech.engine.contract.PlanTerms
 import com.pdftech.pdf_tech.engine.contract.Refusal
 import com.pdftech.pdf_tech.engine.contract.RotatePages
@@ -133,7 +134,7 @@ internal class OracleCase(
         if (encryption == NO_ENCRYPTION) withoutIds(first) == withoutIds(second) else first.size == second.size
 
     /** La demande du cas : tourner les pages de l'entrée, avec son mot de passe, dans [workspace]. */
-    fun request(workspace: WorkspaceRef) = RotatePages(InputRef(0), workspace, rotation, password?.let(::Password))
+    fun request(workspace: WorkspaceRef) = RotatePages(InputRef(0), workspace, rotation, Passwords(password?.let(::Password)))
 
     /** Le cas va jusqu'à l'écriture : son issue attendue est faite, en complet ou incrémental. */
     val writes: Boolean get() = expected.getString("mode") != PivoterOracle.REFUSED

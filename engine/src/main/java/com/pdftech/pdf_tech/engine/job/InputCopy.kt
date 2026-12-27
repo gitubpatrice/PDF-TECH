@@ -5,7 +5,8 @@ import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
 import android.system.StructPollfd
-import com.pdftech.pdf_tech.engine.contract.InputFingerprint
+import com.pdftech.pdf_tech.engine.contract.FileFingerprint
+import com.pdftech.pdf_tech.engine.contract.FingerprintDigest
 import com.pdftech.pdf_tech.engine.contract.Refusal
 import com.pdftech.pdf_tech.engine.document.Admission
 import com.pdftech.pdf_tech.engine.document.ByteSource
@@ -23,7 +24,6 @@ import java.io.RandomAccessFile
 import java.nio.channels.FileChannel
 import java.nio.file.Files
 import java.nio.file.LinkOption
-import java.security.MessageDigest
 
 /**
  * La copie de l'entrée d'une étape, et son empreinte : [channel] est LE descripteur de la copie pour toute l'étape
@@ -34,7 +34,7 @@ import java.security.MessageDigest
  * venir (un plafond d'avant PdfBox, une annulation pendant leur lecture, D-061). Fermée deux fois, elle ne l'est
  * qu'une.
  */
-internal class CopiedInput(val fingerprint: InputFingerprint, val channel: FileChannel) : Closeable {
+internal class CopiedInput(val fingerprint: FileFingerprint, val channel: FileChannel) : Closeable {
     override fun close() = channel.close()
 }
 
@@ -140,7 +140,7 @@ internal object InputCopy {
      * l'espace, ou une mort de `:pdf` a interrompu la copie), ne se lit pas, ou en a une autre (un `check` plus récent
      * l'a remplacée). L'appelant recopie alors l'entrée. [meter] reçoit les octets relus sur la taille de la copie.
      */
-    fun reopen(workspace: Workspace, expected: InputFingerprint, meter: Meter, checkpoint: () -> Unit): CopiedInput? {
+    fun reopen(workspace: Workspace, expected: FileFingerprint, meter: Meter, checkpoint: () -> Unit): CopiedInput? {
         val file = openRegular(File(workspace.inputDirectory(), NAME)) ?: return null
         var reopened: CopiedInput? = null
         try {
@@ -185,24 +185,22 @@ internal object InputCopy {
     }
 
     /** L'empreinte de [file], lu depuis son début ; nul s'il ne se lit pas. */
-    private fun fingerprintOf(file: RandomAccessFile, meter: Meter, checkpoint: () -> Unit): InputFingerprint? {
-        val digest = MessageDigest.getInstance(SHA_256)
+    private fun fingerprintOf(file: RandomAccessFile, meter: Meter, checkpoint: () -> Unit): FileFingerprint? {
+        val digest = FingerprintDigest()
         val buffer = ByteArray(CHUNK_BYTES)
-        var size = 0L
         try {
             val length = file.length()
             while (true) {
                 checkpoint()
                 val read = file.read(buffer)
                 if (read < 0) break
-                digest.update(buffer, 0, read)
-                size += read
-                meter.advance(size, length)
+                digest.update(buffer, read)
+                meter.advance(digest.size, length)
             }
         } catch (expected: IOException) {
             return null
         }
-        return InputFingerprint(size, digest.digest().toHexString())
+        return digest.finish()
     }
 
     /** Une copie de [source] dans [target], et son empreinte. */
@@ -215,9 +213,8 @@ internal object InputCopy {
         private val descriptor: FileDescriptor = source.fileDescriptor
         private val status = reading { Os.fstat(descriptor) }
         private val regular = OsConstants.S_ISREG(status.st_mode)
-        private val digest = MessageDigest.getInstance(SHA_256)
+        private val digest = FingerprintDigest()
         private val buffer = ByteArray(CHUNK_BYTES)
-        private var size = 0L
 
         /** L'attente de [readWhenReady] : des octets à lire, ou la fin du tube. */
         private val readable = arrayOf(
@@ -269,15 +266,15 @@ internal object InputCopy {
         }
 
         /** L'empreinte de la copie ; nul si un tube dépasse [limit] : sa copie s'arrête là. */
-        private fun copy(limit: Limit): InputFingerprint? {
+        private fun copy(limit: Limit): FileFingerprint? {
             if (regular) {
-                val whole = copyAll(status.st_size) { reading { Os.pread(descriptor, buffer, 0, buffer.size, size) } }
-                if (!whole || size != status.st_size) throw InputReadException(IOException("taille changée pendant la copie"))
+                val whole = copyAll(status.st_size) { reading { Os.pread(descriptor, buffer, 0, buffer.size, digest.size) } }
+                if (!whole || digest.size != status.st_size) throw InputReadException(IOException("taille changée pendant la copie"))
             } else {
                 if (!copyAll(limit.ceiling, ::readWhenReady)) return null
                 reading { source.checkError() }
             }
-            return InputFingerprint(size, digest.digest().toHexString())
+            return digest.finish()
         }
 
         /**
@@ -289,11 +286,10 @@ internal object InputCopy {
                 checkpoint()
                 val count = read()
                 if (count == 0) return true
-                size += count
-                if (size > limit) return false
-                digest.update(buffer, 0, count)
+                if (digest.size + count > limit) return false
+                digest.update(buffer, count)
                 target.write(buffer, 0, count)
-                if (regular) meter.advance(size, status.st_size)
+                if (regular) meter.advance(digest.size, status.st_size)
             }
         }
 
@@ -333,7 +329,6 @@ internal object InputCopy {
         }
     }
 
-    private const val SHA_256 = "SHA-256"
     private const val CHUNK_BYTES = 64 * 1024
 
     /** L'attente d'un tube entre deux `checkpoint` : court devant le délai de grâce de l'annulation (R-10). */

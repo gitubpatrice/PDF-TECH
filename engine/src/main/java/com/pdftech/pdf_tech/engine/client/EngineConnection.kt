@@ -119,12 +119,16 @@ internal class EngineConnection(context: Context, component: ComponentName) : Au
      * Arrête `:pdf` pour [cause] (§3 ; D-062, A2) : la première cause l'emporte, et c'est elle que chaque usager
      * reçoit avec la mort ([whenStopped]) ; une seconde ne fait rien. La mort arrive ensuite par [death], comme toute
      * autre ; le lien suivant n'attend pas qu'elle arrive ([EngineProcess]). Rien à faire si ce lien n'a plus de
-     * `:pdf` : son pid pourrait être celui d'un autre.
+     * `:pdf` : mort, son pid pourrait être celui d'un autre ; délié, `:pdf` vit encore, en cache, et c'est celui du
+     * lien suivant qu'on tuerait (D-063, A3). Sous le verrou de la déliaison, pour qu'elle ne passe pas entre les deux.
      */
     fun stop(cause: StopCause) {
-        val target = pid
-        if (target == 0 || stopped || !this.cause.compareAndSet(null, cause)) return
-        Process.killProcess(target)
+        synchronized(unbinding) {
+            val target = pid
+            val gone = target == 0 || stopped || unbound
+            if (gone || !this.cause.compareAndSet(null, cause)) return
+            Process.killProcess(target)
+        }
     }
 
     /**

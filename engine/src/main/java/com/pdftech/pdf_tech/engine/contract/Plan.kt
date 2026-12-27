@@ -55,7 +55,7 @@ public data class PlanTerms(
 public class Plan<out V : ToolValue> internal constructor(
     public val request: ToolRequest<V>,
     public val terms: PlanTerms,
-    internal val fingerprint: InputFingerprint,
+    public val fingerprint: FileFingerprint,
 ) {
     /**
      * Le plan, avec les conséquences que l'utilisateur a acceptées, après les avoir vues : seul l'écran commun des
@@ -76,7 +76,7 @@ public class Plan<out V : ToolValue> internal constructor(
 public class AcceptedPlan<out V : ToolValue> internal constructor(
     public val request: ToolRequest<V>,
     public val seen: PlanTerms,
-    internal val fingerprint: InputFingerprint,
+    public val fingerprint: FileFingerprint,
     public val consented: Set<Consequence>,
 ) {
     private val used = AtomicBoolean(false)

@@ -1,6 +1,7 @@
 package com.pdftech.pdf_tech.engine.document
 
 import com.pdftech.pdf_tech.engine.contract.Password
+import com.pdftech.pdf_tech.engine.contract.Passwords
 import com.pdftech.pdf_tech.engine.contract.Refusal
 import com.tom_roush.pdfbox.cos.COSDictionary
 import com.tom_roush.pdfbox.cos.COSDocument
@@ -142,12 +143,18 @@ internal object DocumentOpener {
     /** Les refus du seul mot de passe : le dictionnaire de chiffrement a été lu. */
     private val PASSWORD_REFUSALS = setOf(Refusal.PasswordRequired, Refusal.WrongPassword)
 
+    /** [open], pour qui ne réécrit pas le document : un seul mot de passe. */
+    fun open(channel: FileChannel, password: Password?, memory: PdfMemory, checkpoint: () -> Unit): Opening =
+        open(channel, Passwords(password), memory, checkpoint)
+
     /**
      * Ouvre le PDF de [channel], qui appartient dès lors à l'ouverture : il est fermé ici sur tout chemin, sauf celui
      * du document ouvert, qui le fermera. [checkpoint] est appelé à chaque page lue, pour que l'ouverture d'un gros
      * fichier s'annule (§3), et une fois encore à la fin : il doit lever tant que la tâche est annulée
      * ([com.pdftech.pdf_tech.engine.job.JobScope.checkpoint]), car PdfBox ou le filet de [orIfMalformed] ont pu
      * avaler sa première exception. Ce qu'il lève sort d'ici, tout étant fermé.
+     *
+     * Les [passwords] donnés servent tous, ou le document est refusé ([EncryptionFacts.refusalOf]).
      *
      * @throws InputReadException le descripteur ne s'est pas lu, quoi que PdfBox en ait fait.
      * @throws DiskFullException la mémoire de travail a manqué de place sur le disque : jamais un refus ni un document
@@ -156,7 +163,7 @@ internal object DocumentOpener {
      *   décision 4).
      * @throws IOException le descripteur ne donne pas sa taille, ou le dossier de [memory] ne s'emploie pas.
      */
-    fun open(channel: FileChannel, password: Password?, memory: PdfMemory, checkpoint: () -> Unit): Opening {
+    fun open(channel: FileChannel, passwords: Passwords, memory: PdfMemory, checkpoint: () -> Unit): Opening {
         val reads = ChannelReads()
         var scratch: WatchedScratch? = null
         var document: PDDocument? = null
@@ -164,13 +171,12 @@ internal object DocumentOpener {
         try {
             val source = ChannelRandomAccess(channel, reads, checkpoint)
             val streams = WatchedScratch(memory, checkpoint).also { scratch = it }
-            val parser = FilterRecordingParser(source, password?.text.orEmpty(), streams, checkpoint)
-            val result = when (val refusal = parse(parser, password)) {
+            val parser = FilterRecordingParser(source, passwords.opening?.text.orEmpty(), streams, checkpoint)
+            val result = when (val refusal = parse(parser, passwords.opening)) {
                 null -> {
                     val parsed = parser.pdDocument.also { document = it }
-                    when (val facts = factsOf(parsed, password, ChannelBytes(channel, reads, checkpoint), checkpoint)) {
-                        null -> Opening.Refused(Refusal.Unreadable)
-                        else -> Opening.Opened(OpenedDocument(parsed, facts, source, reads, channel, streams))
+                    judged(parsed, passwords, ChannelBytes(channel, reads, checkpoint), checkpoint) { facts ->
+                        OpenedDocument(parsed, facts, source, reads, channel, streams)
                     }
                 }
                 else -> Opening.Refused(refusal)
@@ -287,22 +293,26 @@ internal object DocumentOpener {
         }
 
     /**
-     * Les faits de [document], dont les octets sont [bytes] ; nul si une partie ne s'en lit pas. PdfBox décode encore
-     * des flux à la demande, et en déborde : [open] ne rend ce refus qu'après la place vérifiée.
+     * [document], analysé, dont les octets sont [bytes] : ce qu'en fait [opened] avec ses faits ; refusé si le mot de passe
+     * utilisateur de [passwords] n'est pas le sien, ou si une partie ne s'en lit pas. PdfBox décode encore des flux à la
+     * demande, et en déborde : [open] ne rend ce refus qu'après la place vérifiée.
      */
-    private fun factsOf(
+    private fun judged(
         document: PDDocument,
-        password: Password?,
+        passwords: Passwords,
         bytes: ByteSource,
         checkpoint: () -> Unit,
-    ): DocumentFacts? =
-        orIfMalformed(null) {
-            try {
-                DocumentFacts.read(document, password, bytes, checkpoint)
-            } catch (expected: IOException) {
-                null
+        opened: (DocumentFacts) -> OpenedDocument,
+    ): Opening = orIfMalformed(Opening.Refused(Refusal.Unreadable)) {
+        try {
+            when (val refusal = passwords.user?.let { EncryptionFacts.refusalOf(document, it) }) {
+                null -> Opening.Opened(opened(DocumentFacts.read(document, passwords, bytes, checkpoint)))
+                else -> Opening.Refused(refusal)
             }
+        } catch (expected: IOException) {
+            Opening.Refused(Refusal.Unreadable)
         }
+    }
 
     /**
      * [read], ou [malformed] si PdfBox s'est arrêté sur un fichier mal formé sans le dire par une `IOException`.

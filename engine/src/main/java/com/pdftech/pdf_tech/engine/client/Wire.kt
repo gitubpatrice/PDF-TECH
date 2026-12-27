@@ -5,7 +5,7 @@ import android.os.Parcelable
 import android.os.Process
 import com.pdftech.pdf_tech.engine.contract.Consequence
 import com.pdftech.pdf_tech.engine.contract.Failure
-import com.pdftech.pdf_tech.engine.contract.InputFingerprint
+import com.pdftech.pdf_tech.engine.contract.FileFingerprint
 import com.pdftech.pdf_tech.engine.contract.Outcome
 import com.pdftech.pdf_tech.engine.contract.Plan
 import com.pdftech.pdf_tech.engine.contract.PlanTerms
@@ -34,7 +34,7 @@ internal sealed interface JobStage : Parcelable {
     data object Check : JobStage
 
     @Parcelize
-    data class Run(val seen: PlanTerms, val fingerprint: InputFingerprint, val consented: Set<Consequence>) : JobStage
+    data class Run(val seen: PlanTerms, val fingerprint: FileFingerprint, val consented: Set<Consequence>) : JobStage
 }
 
 /**
@@ -48,7 +48,7 @@ internal class JobResult(val end: JobEnd, val spoilsRenderer: Boolean = false) :
 internal sealed interface JobEnd : Parcelable {
     /** Le plan d'une étape `Check` : rien ne refuse la demande, voici ses termes et l'empreinte de l'entrée jugée. */
     @Parcelize
-    data class Planned(val terms: PlanTerms, val fingerprint: InputFingerprint) : JobEnd
+    data class Planned(val terms: PlanTerms, val fingerprint: FileFingerprint) : JobEnd
 
     /** La valeur d'une étape `Run`. */
     @Parcelize
