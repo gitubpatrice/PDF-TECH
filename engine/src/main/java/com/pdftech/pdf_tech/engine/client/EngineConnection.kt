@@ -15,34 +15,45 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
 /**
- * Le lien du processus principal avec le service de `:pdf` (§3). Repris de `PdfConnection` de Read Files Tech
- * (3f474a8, `data/viewer/pdf/PdfConnection.kt`, D-016) : lié à sa création ; délié à sa fermeture ou à la mort de
- * `:pdf`, et jamais relié — le système relancerait le service, et l'appli y rouvrirait le même fichier : un plantage
- * en boucle. La tâche suivante crée un lien neuf.
+ * Le lien du processus principal avec le service de `:pdf` (§3). Repris de `PdfConnection` de Read Files Tech (3f474a8,
+ * `data/viewer/pdf/PdfConnection.kt`, D-016) : lié à la première demande ([ready]), une fois qu'Android a vu mourir
+ * [previous], le `:pdf` arrêté avant lui ; délié à sa fermeture ou à la mort de `:pdf`, et jamais relié — le système
+ * relancerait le service, et l'appli y rouvrirait le même fichier : un plantage en boucle. La tâche suivante crée un
+ * lien neuf.
  *
  * Neuf : le pid de `:pdf`, pour que le client puisse l'arrêter (chien de garde, manque de mémoire), et ses usagers,
  * prévenus de sa mort avec sa cause. Un lien est une vie de `:pdf` ; [EngineProcess] les enchaîne.
  */
-internal class EngineConnection(context: Context, component: ComponentName) : AutoCloseable {
+internal class EngineConnection(
+    context: Context,
+    private val component: ComponentName,
+    private val previous: Int = NO_PROCESS,
+) : AutoCloseable {
     private val app = context.applicationContext
     private val connected = CompletableDeferred<IEngineService?>()
     private val lost = AtomicBoolean(false)
     private val cause = AtomicReference<StopCause?>(null)
     private val stopListeners = CopyOnWriteArrayList<(StopCause?) -> Unit>()
-    private val unbinding = Any()
+    private val binding = Any()
     private var unbound = false
+
+    @Volatile
+    private var bound = false
 
     @Volatile
     private var service: IEngineService? = null
 
     @Volatile
-    private var pid = 0
+    private var pid = NO_PROCESS
 
     /** `:pdf` s'est arrêté sous ce lien, ou n'a pas démarré : il ne sert plus. */
     val stopped: Boolean get() = lost.get()
 
     /** Ni arrêté, ni en passe de l'être ([stop]) : une tâche peut y partir. */
     val usable: Boolean get() = !stopped && cause.get() == null
+
+    /** Le `:pdf` arrêté sous ce lien, ou en passe de l'être ; [NO_PROCESS] s'il sert encore, ou n'a jamais servi. */
+    val ended: Int get() = if (usable) NO_PROCESS else pid
 
     private val death = IBinder.DeathRecipient { lost() }
 
@@ -65,17 +76,16 @@ internal class EngineConnection(context: Context, component: ComponentName) : Au
         override fun onNullBinding(name: ComponentName?) = lost()
     }
 
-    init {
-        if (!app.bindService(Intent().setComponent(component), connection, Context.BIND_AUTO_CREATE)) lost()
-    }
-
     /**
      * Le service, démarré s'il ne l'était pas ; null si `:pdf` s'est arrêté ou n'a pas démarré à temps. Bloquant au
      * premier appel : il demande son pid à `:pdf`.
      */
     suspend fun ready(): IEngineService? {
-        val engine = withTimeoutOrNull(Frontier.START_MILLIS) { connected.await() }
-        val reached = engine != null && !stopped && (pid != 0 || learnPid(engine))
+        val engine = withTimeoutOrNull(Frontier.START_MILLIS) {
+            if (!bound) bind()
+            connected.await()
+        }
+        val reached = engine != null && !stopped && (pid != NO_PROCESS || learnPid(engine))
         if (!reached) lost()
         return engine.takeIf { reached }
     }
@@ -123,9 +133,9 @@ internal class EngineConnection(context: Context, component: ComponentName) : Au
      * lien suivant qu'on tuerait (D-063, A3). Sous le verrou de la déliaison, pour qu'elle ne passe pas entre les deux.
      */
     fun stop(cause: StopCause) {
-        synchronized(unbinding) {
+        synchronized(binding) {
             val target = pid
-            val gone = target == 0 || stopped || unbound
+            val gone = target == NO_PROCESS || stopped || unbound
             if (gone || !this.cause.compareAndSet(null, cause)) return
             Process.killProcess(target)
         }
@@ -137,15 +147,27 @@ internal class EngineConnection(context: Context, component: ComponentName) : Au
      * neuf.
      */
     override fun close() {
-        synchronized(unbinding) {
+        synchronized(binding) {
             if (unbound) return
             unbound = true
+            if (!bound) return
             try {
                 app.unbindService(connection)
             } catch (expected: IllegalArgumentException) {
                 // bindService a échoué : rien à délier.
             }
         }
+    }
+
+    /** Lie le service, une seule fois ; un lien fermé avant ne sert plus. */
+    private suspend fun bind() {
+        if (previous != NO_PROCESS) awaitDeath(app, previous)
+        val refused = synchronized(binding) {
+            if (bound) return
+            bound = true
+            unbound || !app.bindService(Intent().setComponent(component), connection, Context.BIND_AUTO_CREATE)
+        }
+        if (refused) lost()
     }
 
     /** Demande son pid à `:pdf` ; faux s'il est mort entre-temps. */

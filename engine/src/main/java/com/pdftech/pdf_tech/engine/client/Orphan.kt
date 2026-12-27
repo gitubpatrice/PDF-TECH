@@ -1,15 +1,8 @@
 package com.pdftech.pdf_tech.engine.client
 
-import android.app.ActivityManager
 import android.content.ComponentName
 import android.content.Context
 import android.os.Process
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.withTimeoutOrNull
-
-/** Le temps qu'Android met à retirer de ses comptes un processus tué : quelques dizaines de millisecondes d'ordinaire. */
-private const val DEATH_MILLIS = 2_000L
-private const val POLL_MILLIS = 10L
 
 /**
  * Arrête le processus de [service] s'il vit encore d'une vie précédente de l'appli, et attend qu'Android l'ait vu mort :
@@ -21,14 +14,8 @@ internal suspend fun stopOrphan(context: Context, service: ComponentName): Boole
     val name = context.packageManager.getServiceInfo(service, 0).processName
     val orphan = pidOf(context, name) ?: return true
     Process.killProcess(orphan)
-    return withTimeoutOrNull(DEATH_MILLIS) {
-        while (pidOf(context, name) == orphan) delay(POLL_MILLIS)
-        true
-    } ?: false
+    return awaitDeath(context, orphan)
 }
 
-/** Les processus que rend [ActivityManager] sont ceux de l'appli seulement, depuis Android 5.1. */
-private fun pidOf(context: Context, processName: String): Int? = context.getSystemService(ActivityManager::class.java)
-    .runningAppProcesses
-    ?.firstOrNull { it.processName == processName }
-    ?.pid
+private fun pidOf(context: Context, processName: String): Int? =
+    processesOf(context).firstOrNull { it.processName == processName }?.pid

@@ -11,6 +11,7 @@ import com.pdftech.pdf_tech.engine.contract.SessionState
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * L'écouteur d'une session, côté appli (D-062, B2) : comment son ouverture a fini ([opening]), l'état de la session
@@ -23,6 +24,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
  */
 internal class SessionListener(private val link: EngineConnection) : ISessionListener.Stub() {
     val opening = CompletableDeferred<SessionOpening>()
+
+    /** Vrai dès qu'une fin de l'ouverture est prise, un peu avant que [opening] la dise. */
+    private val answered = AtomicBoolean(false)
 
     /**
      * L'état de la session, tenu ici dès l'ouverture, que la `ClientSession` prend pour le sien : l'issue de l'analyse,
@@ -50,17 +54,20 @@ internal class SessionListener(private val link: EngineConnection) : ISessionLis
 
     override fun opened(session: ISession, pages: Int, firstPage: PageSize, hidesRevisions: Boolean) {
         val opened = SessionOpening.Opened(session, pages, firstPage, hidesRevisions)
-        if (!opening.complete(opened)) opened.discard()
+        if (answered.compareAndSet(false, true)) opening.complete(opened) else opened.discard()
     }
 
     override fun notOpened(result: JobResult) {
-        // L'issue d'abord : l'arrêt qui suit finirait l'ouverture en `EngineStopped` ([engineStopped], sur un autre fil),
-        // et l'appli rejouerait un fichier refusé.
-        opening.complete(SessionOpening.NotOpened(result.end))
+        // Prise d'abord : l'arrêt qui suit finirait l'ouverture en `EngineStopped` ([engineStopped], sur un autre fil), et
+        // l'appli rejouerait un fichier refusé.
+        val isFirst = answered.compareAndSet(false, true)
         // À la réception, comme pour une tâche : le client arrête un `:pdf` épuisé, ou dont PdfRenderer est perdu, même
         // pour une ouverture qu'il a abandonnée (§3, B6).
         if (result.end.exhaustsEngine) link.stop(StopCause.Exhausted)
         if (result.spoilsRenderer) link.stop(StopCause.RendererSpoiled)
+        // Dite ensuite : l'appli délie `:pdf` dès qu'elle l'apprend, et un lien délié ne l'arrête plus. Android garderait en
+        // cache un processus perdu, où chaque ouverture suivante échouerait (vu sous Android 8 ; D-063, A3).
+        if (isFirst) opening.complete(SessionOpening.NotOpened(result.end))
     }
 
     override fun analysed() = analysisEnded(SessionState.Analysed)
@@ -95,7 +102,7 @@ internal class SessionListener(private val link: EngineConnection) : ISessionLis
      * PdfRenderer ouvrait le document (B.3), que l'appli ne doit pas rouvrir en boucle.
      */
     fun engineStopped(blamed: () -> Boolean) {
-        if (opening.isCompleted) return
+        if (!answered.compareAndSet(false, true)) return
         val end = if (blamed()) JobEnd.Refused(listOf(Refusal.Unreadable)) else JobEnd.Failed(Failure.EngineStopped)
         opening.complete(SessionOpening.NotOpened(end))
     }
