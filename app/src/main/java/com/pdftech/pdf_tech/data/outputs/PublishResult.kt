@@ -3,7 +3,9 @@ package com.pdftech.pdf_tech.data.outputs
 import android.net.Uri
 import android.system.ErrnoException
 import android.system.OsConstants
+import com.pdftech.pdf_tech.data.files.DocumentRef
 import com.pdftech.pdf_tech.engine.contract.OutputFile
+import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
 
@@ -27,8 +29,18 @@ sealed interface Destination {
     data class ChosenFolder(override val uri: Uri) : Chosen
 }
 
-/** Une sortie publiée : où elle est, et le nom qu'elle porte vraiment, relu après coup. */
-data class PublishedFile(val uri: Uri, val name: String)
+/** Un fichier privé, à publier sous [name]. */
+data class PrivateFile(val file: File, val name: String, val mimeType: String)
+
+/**
+ * Une sortie publiée : où elle est, et le nom qu'elle porte vraiment, relu après coup. [ref] : où la retrouver un autre
+ * jour ; l'URI de notre propre fournisseur, elle, ne sert qu'à la montrer à une autre appli.
+ */
+data class PublishedFile(
+    val uri: Uri,
+    val name: String,
+    val ref: DocumentRef = DocumentRef.Provider(uri.toString()),
+)
 
 /** L'issue d'une publication (docs/03-ARCHITECTURE.md §6), à part de celle du moteur, qui s'arrête à l'espace de travail. */
 sealed interface PublishResult {

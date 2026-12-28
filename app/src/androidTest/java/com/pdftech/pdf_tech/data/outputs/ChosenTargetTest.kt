@@ -38,6 +38,7 @@ class ChosenTargetTest {
         gate = StartupGate().apply { open() },
         io = Dispatchers.IO,
         targetOf = PublishTargets(context, claims, suspended = {})::open,
+        reread = { error("rien ne s'efface") },
         fileOf = { _, _ -> source },
     )
 

@@ -30,13 +30,15 @@ import com.pdftech.pdf_tech.data.outputs.SuspendedReplacement
 import com.pdftech.pdf_tech.ui.common.ToolCatalog
 import com.pdftech.pdf_tech.ui.theme.Spacing
 
-/** Les outils du catalogue, sous ce qui attend une réponse ou une lecture : remplacements et publications coupés. */
+/** Les outils du catalogue, sous ce qui attend une réponse ou une lecture : remplacements et publications coupés,
+ * documents de la 1.x. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HomeScreen(onOpenTool: (ToolCatalog) -> Unit, model: HomeViewModel = hiltViewModel()) {
+fun HomeScreen(onOpenTool: (ToolCatalog) -> Unit, onOpenLegacy: () -> Unit, model: HomeViewModel = hiltViewModel()) {
     val interrupted by model.publications.collectAsStateWithLifecycle()
     val suspended by model.suspended.collectAsStateWithLifecycle()
     val answers by model.answers.collectAsStateWithLifecycle()
+    val legacy by model.legacyOffer.collectAsStateWithLifecycle()
     Scaffold(topBar = { TopAppBar(title = { Text(stringResource(R.string.app_name)) }) }) { insets ->
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(insets),
@@ -49,7 +51,10 @@ fun HomeScreen(onOpenTool: (ToolCatalog) -> Unit, model: HomeViewModel = hiltVie
                 RescueCard(replacement, answers[id], actions)
             }
             items(interrupted, key = InterruptedPublication::id) { InterruptedCard(it, onRead = { model.dismiss(it.id) }) }
+            // Déjà proposés, ils passent après les outils.
+            legacy?.takeIf { !it.isPostponed }?.let { item { LegacyOfferCard(it, onOpenLegacy, model::postponeLegacy) } }
             items(ToolCatalog.entries, key = ToolCatalog::name) { ToolCard(it, onOpen = { onOpenTool(it) }) }
+            legacy?.takeIf { it.isPostponed }?.let { item { LegacyOfferCard(it, onOpenLegacy, model::postponeLegacy) } }
         }
     }
 }

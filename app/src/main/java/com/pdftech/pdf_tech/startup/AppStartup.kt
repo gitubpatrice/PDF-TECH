@@ -1,11 +1,9 @@
 package com.pdftech.pdf_tech.startup
 
 import android.content.Context
-import android.util.Log
 import com.pdftech.pdf_tech.core.AppProcess
 import com.pdftech.pdf_tech.core.AppScope
 import com.pdftech.pdf_tech.core.StartupGate
-import com.pdftech.pdf_tech.core.loadOrFailure
 import com.pdftech.pdf_tech.data.outputs.InterruptedPublications
 import com.pdftech.pdf_tech.data.outputs.InterruptedReplacements
 import com.pdftech.pdf_tech.data.work.WorkFolders
@@ -44,32 +42,22 @@ class AppStartup @Inject constructor(
             val sequels = mutableListOf<suspend () -> Unit>()
             try {
                 if (process == AppProcess.Main) {
-                    step("arrêt d'un moteur orphelin") { Engine.stopOrphan(context) }
-                    val published = step("relevé des publications interrompues") { publications.survey() }
-                    val replaced = step("relevé des remplacements interrompus") { replacements.survey() }
+                    startupStep("arrêt d'un moteur orphelin") { Engine.stopOrphan(context) }
+                    val published = startupStep("relevé des publications interrompues") { publications.survey() }
+                    val replaced = startupStep("relevé des remplacements interrompus") { replacements.survey() }
                     // Un relevé manqué ferait passer pour oubliée la permission d'un document à reprendre.
                     if (published != null && replaced != null) {
-                        step("permissions oubliées") { publications.giveBackForgottenPermissions() }
+                        startupStep("permissions oubliées") { publications.giveBackForgottenPermissions() }
                     }
                     published?.let { sequels += { publications.settle(it) } }
                     replaced?.let { sequels += { replacements.settle(it) } }
-                    step("purge des espaces de travail") { work.purge() }
+                    startupStep("purge des espaces de travail") { work.purge() }
                 }
             } finally {
                 gate.open()
             }
             // Chacune à part : un fournisseur muet retiendrait sinon la carte d'un document à remettre.
-            sequels.forEach { sequel -> launch { step("suite de ce qui a été interrompu", sequel) } }
+            sequels.forEach { sequel -> launch { startupStep("suite de ce qui a été interrompu", sequel) } }
         }
-    }
-
-    /** Ce que rend l'étape [name], nul si elle échoue : ni les suivantes ni l'appli n'en dépendent. */
-    private suspend fun <T : Any> step(name: String, block: suspend () -> T): T? = loadOrFailure(block)
-        // La classe seulement : un message porterait un nom de fichier (R-25).
-        .onFailure { Log.w(TAG, "$name : ${it.javaClass.name}") }
-        .getOrNull()
-
-    private companion object {
-        const val TAG = "AppStartup"
     }
 }

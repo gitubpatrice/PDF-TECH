@@ -5,6 +5,7 @@
     <!-- Actions. -->
     <string name="action_back">Retour</string>
     <string name="action_cancel">Annuler</string>
+    <string name="action_delete">Supprimer</string>
     <string name="action_continue">Continuer</string>
     <string name="action_retry">Réessayer</string>
     <string name="action_open">Ouvrir</string>
@@ -64,10 +65,45 @@
     <string name="rescue_delete">Supprimer le contenu d’avant</string>
     <string name="rescue_delete_title">Supprimer le contenu d’avant ?</string>
     <string name="rescue_delete_text">C’est peut-être le seul exemplaire qui reste du document d’origine.</string>
-    <string name="rescue_delete_confirm">Supprimer</string>
     <string name="rescue_not_restored">Le document n’a pas pu être remis. Son contenu d’avant est toujours gardé.</string>
     <string name="rescue_not_saved">Le contenu d’avant n’a pas pu être enregistré. PDF Tech le garde toujours.</string>
     <string name="rescue_handed_over">Le contenu d’avant a été remis à l’application choisie. Vérifiez qu’il s’y ouvre avant de le supprimer ici.</string>
+
+    <!-- Les documents que la 1.x gardait dans l'espace privé de l'appli. -->
+    <string name="legacy_title">Documents de la version précédente</string>
+    <string name="legacy_see">Voir</string>
+    <string name="legacy_later">Plus tard</string>
+    <string name="legacy_explained">La version précédente gardait ses résultats dans l’espace privé de l’application : aucune autre ne les voit, et désinstaller PDF Tech les effacerait. Déplacez-les dans Documents/PDF Tech pour les retrouver parmi vos fichiers.</string>
+    <string name="legacy_none">Il ne reste aucun document de la version précédente.</string>
+    <string name="legacy_move_all">Tout déplacer</string>
+    <string name="legacy_move">Déplacer</string>
+    <string name="legacy_progress">%1$d sur %2$d</string>
+    <string name="legacy_decrypted">Ce document s’ouvre sans mot de passe, alors que l’original en avait un. « Tout déplacer » le laisse ici.</string>
+    <string name="legacy_decrypted_title">Déplacer ce document sans mot de passe ?</string>
+    <string name="legacy_decrypted_text">Toute application qui a accès à vos fichiers pourra le lire.</string>
+    <string name="legacy_delete_title">Supprimer « %1$s » ?</string>
+    <string name="legacy_delete_text">C’est peut-être le seul exemplaire de ce document.</string>
+    <string name="legacy_not_deleted">Ce document n’a pas pu être supprimé en entier.</string>
+    <plurals name="legacy_count">
+        <item quantity="one">%1$d document (%2$s)</item>
+        <item quantity="many">%1$d documents (%2$s)</item>
+        <item quantity="other">%1$d documents (%2$s)</item>
+    </plurals>
+    <plurals name="legacy_moved">
+        <item quantity="one">%1$d document déplacé dans Documents/PDF Tech.</item>
+        <item quantity="many">%1$d documents déplacés dans Documents/PDF Tech.</item>
+        <item quantity="other">%1$d documents déplacés dans Documents/PDF Tech.</item>
+    </plurals>
+    <plurals name="legacy_copied">
+        <item quantity="one">%1$d document est enregistré dans Documents/PDF Tech, mais reste aussi ici.</item>
+        <item quantity="many">%1$d documents sont enregistrés dans Documents/PDF Tech, mais restent aussi ici.</item>
+        <item quantity="other">%1$d documents sont enregistrés dans Documents/PDF Tech, mais restent aussi ici.</item>
+    </plurals>
+    <plurals name="legacy_refused">
+        <item quantity="one">%1$d document n’a pas pu être déplacé.</item>
+        <item quantity="many">%1$d documents n’ont pas pu être déplacés.</item>
+        <item quantity="other">%1$d documents n’ont pas pu être déplacés.</item>
+    </plurals>
 
     <!-- Les refus du moteur : rien n'a été écrit. -->
     <string name="refusal_unreadable">Ce fichier ne se lit pas : il est abîmé, ou ce n’est pas un PDF.</string>

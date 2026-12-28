@@ -302,6 +302,8 @@ dependencies {
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.navigation.compose)
     implementation(libs.androidx.splashscreen)
+    implementation(libs.androidx.datastore.preferences)
+    implementation(libs.tink.android)
 
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
@@ -324,11 +326,13 @@ dependencies {
     testRuntimeOnly(libs.junit.platform.launcher)
     testImplementation(libs.coroutines.test)
     testImplementation(libs.truth)
+    testImplementation(libs.org.json)
     // Pour les classes fautives du test d'architecture (D-064) : `:app` lui-même ne voit pas PdfBox (R-01).
     testCompileOnly(libs.pdfbox.android)
 
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.core)
+    androidTestImplementation(libs.androidx.security.crypto)
     androidTestImplementation(platform(libs.compose.bom))
     androidTestImplementation(libs.compose.ui.test.junit4)
     androidTestImplementation(libs.coroutines.test)

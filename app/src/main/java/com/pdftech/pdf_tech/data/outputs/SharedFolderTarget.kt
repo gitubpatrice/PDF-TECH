@@ -5,6 +5,7 @@ import android.os.CancellationSignal
 import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
+import com.pdftech.pdf_tech.data.files.DocumentRef
 import com.pdftech.pdf_tech.data.files.FileNames
 import java.io.File
 import java.io.FileOutputStream
@@ -54,9 +55,9 @@ internal class SharedFolderTarget(
             } catch (failed: ErrnoException) {
                 throw IOException(failed)
             }
-            syncFolder()
+            folder.syncFolder()
             published(target)
-            return PublishedFile(uriOf(target), target.name)
+            return PublishedFile(uriOf(target), target.name, DocumentRef.Local(target.path))
         }
 
         override fun remove(): Boolean = listOfNotNull(part, placed).onEach(File::delete).none(File::exists)
@@ -80,20 +81,6 @@ internal class SharedFolderTarget(
     } catch (taken: ErrnoException) {
         if (taken.errno != OsConstants.EEXIST) throw IOException(taken)
         false
-    }
-
-    /** Le nom tient alors à une coupure de courant ; un stockage partagé qui ne le permet pas s'en passe. */
-    private fun syncFolder() {
-        try {
-            val directory = Os.open(folder.path, OsConstants.O_RDONLY, 0)
-            try {
-                Os.fsync(directory)
-            } finally {
-                Os.close(directory)
-            }
-        } catch (expected: ErrnoException) {
-            // Au mieux.
-        }
     }
 
     companion object {

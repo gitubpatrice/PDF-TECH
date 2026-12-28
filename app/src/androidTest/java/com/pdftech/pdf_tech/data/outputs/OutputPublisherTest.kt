@@ -4,6 +4,7 @@ import android.net.Uri
 import android.os.CancellationSignal
 import com.google.common.truth.Truth.assertThat
 import com.pdftech.pdf_tech.core.StartupGate
+import com.pdftech.pdf_tech.engine.contract.FileFingerprint
 import com.pdftech.pdf_tech.engine.contract.OutputFile
 import com.pdftech.pdf_tech.engine.contract.OutputKind
 import com.pdftech.pdf_tech.engine.contract.WorkspaceRef
@@ -29,6 +30,10 @@ class OutputPublisherTest {
 
     /** Celui qu'a reçu la dernière destination ouverte. */
     private lateinit var signal: CancellationSignal
+
+    /** Ce que donne la relecture d'une sortie publiée ; rien, si personne ne doit la relire. */
+    private var rereading: FileFingerprint? = null
+    private val reread = { _: Uri -> checkNotNull(rereading) }
 
     /** Ce qui arrive au moment d'un geste : « écrire 2 », « finir 1 »… */
     private var incidents = mapOf<String, () -> Unit>()
@@ -77,6 +82,24 @@ class OutputPublisherTest {
         assertThat(gestures).containsAtLeast("retirer 1", "retirer 2", "retirer 3").inOrder()
     }
 
+    /** Ce fichier va s'effacer : la porte ne dit « publié » qu'une fois relu le même ; sinon elle retire tout. */
+    @Test
+    fun aLastCopyIsReadBackBeforeItIsLetGo() = runTest {
+        val original = File.createTempFile("original", ".pdf").apply { writeText("entier") }
+        val other = File.createTempFile("autre", ".pdf").apply { writeText("coupé") }
+        val files = listOf(PrivateFile(original, "a.pdf", "application/pdf"))
+
+        rereading = original.fingerprint()
+        val faithful = publisher().publishForGood(files, Destination.AppFolder())
+        rereading = other.fingerprint()
+        val altered = publisher().publishForGood(files, Destination.AppFolder())
+
+        assertThat(faithful).isInstanceOf(PublishResult.Published::class.java)
+        assertThat(altered).isEqualTo(PublishResult.NotPublished(PublishProblem.Other, left = emptyList()))
+        assertThat(gestures.takeLast(3)).containsExactly("finir a.pdf", "retirer a.pdf", "fermer").inOrder()
+        listOf(original, other).forEach(File::delete)
+    }
+
     /** Annulée au milieu d'une écriture, la porte s'arrête au morceau suivant, ne laisse rien, et n'en fait pas un échec. */
     @Test
     fun aCancelledPublicationLeavesNothing() = runTest {
@@ -101,7 +124,7 @@ class OutputPublisherTest {
         val opening = OutputPublisher(gate, StandardTestDispatcher(testScheduler), { _, _, _ ->
             publishing.cancel()
             throw IOException("coupé")
-        }) { _, output -> File(output.name) }
+        }, reread) { _, output -> File(output.name) }
 
         publishing = launch { result = opening.publish(WORKSPACE, outputs(1), Destination.AppFolder()) }
         publishing.join()
@@ -150,9 +173,13 @@ class OutputPublisherTest {
     /** Une destination qui ne s'ouvre pas (un journal qui ne s'écrit pas, disque plein) est un échec comme un autre. */
     @Test
     fun aDestinationThatDoesNotOpenIsAProblemNotACrash() = runTest {
-        val broken = OutputPublisher(gate, StandardTestDispatcher(testScheduler), { _, _, _ -> throw IOException("panne") }) { _, output ->
-            File(output.name)
-        }
+        val broken = OutputPublisher(
+            gate = gate,
+            io = StandardTestDispatcher(testScheduler),
+            targetOf = { _, _, _ -> throw IOException("panne") },
+            reread = reread,
+            fileOf = { _, output -> File(output.name) },
+        )
 
         val result = broken.publish(WORKSPACE, outputs(1), Destination.AppFolder())
 
@@ -170,7 +197,7 @@ class OutputPublisherTest {
     }
 
     private fun TestScope.publisher(gate: StartupGate = this@OutputPublisherTest.gate) =
-        OutputPublisher(gate, StandardTestDispatcher(testScheduler), ::openNoting) { _, output -> File(output.name) }
+        OutputPublisher(gate, StandardTestDispatcher(testScheduler), ::openNoting, reread) { _, output -> File(output.name) }
 
     @Suppress("UNUSED_PARAMETER")
     private fun openNoting(destination: Destination, count: Int, cancellation: CancellationSignal): PublishTarget {
