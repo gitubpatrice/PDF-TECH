@@ -24,7 +24,7 @@ import com.pdftech.pdf_tech.ui.theme.Spacing
 /** Les documents de la 1.x qui attendent (D-065, E1) : proposés une fois, puis seulement rappelés. */
 @Composable
 internal fun LegacyOfferCard(offer: LegacyOffer, onSee: () -> Unit, onLater: () -> Unit) = Card(Modifier.fillMaxWidth()) {
-    Column(Modifier.padding(Spacing.gap), verticalArrangement = Arrangement.spacedBy(Spacing.gap)) {
+    Column(Modifier.fillMaxWidth().padding(Spacing.gap), verticalArrangement = Arrangement.spacedBy(Spacing.gap)) {
         Text(stringResource(R.string.legacy_title), style = MaterialTheme.typography.titleMedium)
         Text(countOf(offer))
         if (!offer.isPostponed) Text(stringResource(R.string.legacy_explained))

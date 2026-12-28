@@ -73,7 +73,7 @@
     <string name="legacy_title">Documenten van de vorige versie</string>
     <string name="legacy_see">Bekijken</string>
     <string name="legacy_later">Later</string>
-    <string name="legacy_explained">De vorige versie bewaarde haar resultaten in de privéopslag van de app: geen enkele andere app ziet ze, en als u PDF Tech verwijdert, zijn ze weg. Verplaats ze naar Documents/PDF Tech om ze bij uw bestanden terug te vinden.</string>
+    <string name="legacy_explained">De vorige versie bewaarde deze documenten in de privéopslag van de app: geen enkele andere app ziet ze, en als u PDF Tech verwijdert, zijn ze weg. Verplaats ze naar Documents/PDF Tech om ze bij uw bestanden terug te vinden.</string>
     <string name="legacy_none">Er is geen document van de vorige versie meer over.</string>
     <string name="legacy_move_all">Alles verplaatsen</string>
     <string name="legacy_move">Verplaatsen</string>

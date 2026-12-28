@@ -72,7 +72,7 @@
     <string name="legacy_title">Documentos de la versión anterior</string>
     <string name="legacy_see">Ver</string>
     <string name="legacy_later">Más tarde</string>
-    <string name="legacy_explained">La versión anterior guardaba sus resultados en el espacio privado de la aplicación: ninguna otra los ve, y desinstalar PDF Tech los borraría. Muévalos a Documents/PDF Tech para encontrarlos entre sus archivos.</string>
+    <string name="legacy_explained">La versión anterior guardaba estos documentos en el espacio privado de la aplicación: ninguna otra los ve, y desinstalar PDF Tech los borraría. Muévalos a Documents/PDF Tech para encontrarlos entre sus archivos.</string>
     <string name="legacy_none">No queda ningún documento de la versión anterior.</string>
     <string name="legacy_move_all">Mover todo</string>
     <string name="legacy_move">Mover</string>

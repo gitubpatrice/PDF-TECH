@@ -72,7 +72,7 @@ private fun ToolCard(tool: ToolCatalog, onOpen: () -> Unit) = Card(onClick = onO
 /** Ce qui est enregistré, et ce qui est peut-être tronqué : l'utilisateur seul peut en juger, et décider. */
 @Composable
 private fun InterruptedCard(publication: InterruptedPublication, onRead: () -> Unit) = Card(Modifier.fillMaxWidth()) {
-    Column(Modifier.padding(Spacing.gap), verticalArrangement = Arrangement.spacedBy(Spacing.gap)) {
+    Column(Modifier.fillMaxWidth().padding(Spacing.gap), verticalArrangement = Arrangement.spacedBy(Spacing.gap)) {
         Text(stringResource(R.string.interrupted_title), style = MaterialTheme.typography.titleMedium)
         Text(stringResource(R.string.interrupted_count, publication.published, publication.expected))
         if (publication.incomplete.isNotEmpty()) {

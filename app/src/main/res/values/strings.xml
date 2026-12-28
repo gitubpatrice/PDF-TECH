@@ -76,7 +76,7 @@
     <string name="legacy_title">Documents from the previous version</string>
     <string name="legacy_see">View</string>
     <string name="legacy_later">Later</string>
-    <string name="legacy_explained">The previous version kept its results in the app’s private storage: no other app can see them, and uninstalling PDF Tech would erase them. Move them to Documents/PDF Tech to find them among your files.</string>
+    <string name="legacy_explained">The previous version kept these documents in the app’s private storage: no other app can see them, and uninstalling PDF Tech would erase them. Move them to Documents/PDF Tech to find them among your files.</string>
     <string name="legacy_none">No document from the previous version is left.</string>
     <string name="legacy_move_all">Move all</string>
     <string name="legacy_move">Move</string>

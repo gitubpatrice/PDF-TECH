@@ -36,7 +36,7 @@ internal fun LegacyDocumentCard(document: LegacyDocument, enabled: Boolean, acti
     var question by rememberSaveable { mutableStateOf(Question.None) }
     val move = afterAskingSharedStorage { actions.move(document) }
     Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(Spacing.gap)) {
+        Column(Modifier.fillMaxWidth().padding(Spacing.gap)) {
             Text(document.name, style = MaterialTheme.typography.titleMedium)
             Text(detailOf(document), style = MaterialTheme.typography.bodySmall)
             if (document.isDecrypted) Text(stringResource(R.string.legacy_decrypted), Modifier.padding(top = Spacing.gap))
