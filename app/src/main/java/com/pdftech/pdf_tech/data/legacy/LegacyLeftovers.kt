@@ -45,8 +45,8 @@ class LegacyLeftovers @Inject constructor(
     private fun preferencesFile(name: String) = File(context.dataDir, "shared_prefs/$name.xml")
 
     private companion object {
-        /** Les copies faites pour partager, les pages et le texte de l'OCR : `ocr_session_<date>/`, `texte_extrait.txt`… */
-        val EXPOSED = listOf("share_plus", "ocr_session_", "texte_extrait")
+        /** Les copies faites pour partager, les pages de l'OCR (`ocr_p1.png` jusqu'à la 1.7.2, puis un dossier) et son texte. */
+        val EXPOSED = listOf("share_plus", "ocr_p", "ocr_session_", "texte_extrait")
 
         /** La clé de repli que le plugin de la 1.x créait à chaque ouverture, sans jamais s'en servir. */
         const val PLUGIN_KEY = "FlutterSecureKeyStorage"

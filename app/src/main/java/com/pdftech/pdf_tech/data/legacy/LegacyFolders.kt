@@ -81,8 +81,11 @@ internal class LegacyFolders(private val outputs: () -> List<File>, private val 
         /** Les images exportées d'un PDF, ou extraites : `<nom>_images_<date>`, `images_extraites_<date>`. */
         val IMAGES = Regex("(.*_images|images_extraites)_\\d+")
 
-        /** Ce que « Déchiffrer » rendait jusqu'à la 1.12.1, à côté des autres sorties, et ce qu'un autre outil en a tiré. */
-        val DECRYPTED_FILE = Regex("dechiffre_\\d+.*")
+        /**
+         * Ce que « Déchiffrer » rendait à côté des autres sorties, `<nom>_déchiffré_<date>` jusqu'à la 1.7.2, `dechiffre_<date>`
+         * jusqu'à la 1.12.1, et ce qu'un autre outil en a tiré : il en garde le nom.
+         */
+        val DECRYPTED_FILE = Regex("(.*_déchiffré|dechiffre)_\\d+.*")
 
         /**
          * Le second : jusqu'à la 1.13.1, « Créer » et « Annoter » s'y rabattaient. Demandés à chaque fois : le stockage

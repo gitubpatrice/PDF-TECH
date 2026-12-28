@@ -17,24 +17,30 @@ import com.pdftech.pdf_tech.data.legacy.LegacyFolders
 import com.pdftech.pdf_tech.data.legacy.LegacyLeftovers
 import com.pdftech.pdf_tech.data.legacy.LegacyTakeover
 import com.pdftech.pdf_tech.data.outputs.OutputPublisher
+import com.pdftech.pdf_tech.data.recents.RecentDocument
 import com.pdftech.pdf_tech.data.recents.RecentDocuments
 import com.pdftech.pdf_tech.data.recents.RecentsEntry
 import com.pdftech.pdf_tech.data.settings.SettingsStore
+import com.pdftech.pdf_tech.data.settings.ThemeChoice
 import com.pdftech.pdf_tech.testing.FlutterSandbox
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
 import java.io.File
 import java.security.KeyStoreException
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -155,6 +161,55 @@ class LegacyStartupTest {
         assertThat(left()).doesNotContain("app_flutter/fusion.pdf.tmp")
     }
 
+    /** Supprimé pendant que la reprise attendait encore : elle l'écrit dans les récents, il en repart. */
+    @Test
+    fun aDocumentGoneBeforeASlowTakeoverLeavesNoRecent() = runBlocking<Unit> {
+        layOut()
+        val answer = CountDownLatch(1)
+        val startup = startupWith(patience = 100.milliseconds) {
+            answer.await()
+            FlutterValues(mapOf("secure_recent_files" to recentsOf("fusion.pdf", "gardé.pdf")), isWhole = true)
+        }
+        startup.begin(AppProcess.Main)
+        withTimeout(STARTUP_MILLIS) {
+            val shown = documents.documents.filterNotNull().first()
+            assertThat(documents.delete(shown.single { it.name == "fusion.pdf" })).isTrue()
+            answer.countDown()
+            startup.work?.join()
+        }
+
+        assertThat(RecentsEntry().of(data.data.first()).map(RecentDocument::name)).containsExactly("gardé.pdf")
+    }
+
+    /** L'écran s'ouvrirait clair, puis passerait au sombre. */
+    @Test
+    fun theScreenWaitsForTheThemeTakenOver() = runBlocking<Unit> {
+        val settings = SettingsStore(data, scope)
+        val startup = startupWith(patience = STARTUP_MILLIS.milliseconds) {
+            Thread.sleep(SLOW_MILLIS)
+            FlutterValues(mapOf("theme_mode" to "dark"), isWhole = true)
+        }
+        startup.begin(AppProcess.Main)
+
+        ThemeReady(startup, settings, patience = STARTUP_MILLIS.milliseconds).await()
+
+        assertThat(settings.settings.value?.theme).isEqualTo(ThemeChoice.Dark)
+    }
+
+    @Test
+    fun theScreenWaitsForItsSettingsToBeRead() = runBlocking<Unit> {
+        val reader = Executors.newSingleThreadExecutor()
+        reader.execute { Thread.sleep(SLOW_MILLIS) }
+        val settings = SettingsStore(data, CoroutineScope(scope.coroutineContext + reader.asCoroutineDispatcher()))
+        val startup = startupWith(patience = STARTUP_MILLIS.milliseconds) { null }
+        startup.begin(AppProcess.Main)
+
+        ThemeReady(startup, settings, patience = STARTUP_MILLIS.milliseconds).await()
+
+        assertThat(settings.settings.value).isNotNull()
+        reader.shutdown()
+    }
+
     @Test
     fun theScreenDoesNotWaitForATakeoverThatHangs() = runBlocking<Unit> {
         val answer = CountDownLatch(1)
@@ -193,6 +248,7 @@ class LegacyStartupTest {
             "cache/file_picker/1/annoté.pdf",
             "cache/share_plus/partagé.pdf",
             "cache/ocr_session_1/page.png",
+            "cache/ocr_p1.png",
             "cache/texte_extrait_1.txt",
             "cache/texte_extrait.txt",
         ).forEach { path -> file(path).apply { parentFile!!.mkdirs() }.writeText(path) }
@@ -231,6 +287,19 @@ class LegacyStartupTest {
         return LegacyStartup(takeover, documents, LegacyLeftovers(context, Dispatchers.IO), scope, patience)
     }
 
+    /** Les récents de la 1.x, tels qu'elle les gardait, pour ces documents de son dossier. */
+    private fun recentsOf(vararg names: String): String {
+        val entries = names.map { name ->
+            JSONObject()
+                .put("path", file("app_flutter/$name").path)
+                .put("name", name)
+                .put("lastOpened", "2026-12-04T12:00:00")
+                .put("sizeBytes", 1)
+                .toString()
+        }
+        return JSONArray(entries).toString()
+    }
+
     private fun shown() = checkNotNull(documents.documents.value).map(LegacyDocument::name)
 
     /** Les fichiers de la 1.x encore là, et ce que l'appli en a mis à l'abri. */
@@ -250,6 +319,7 @@ class LegacyStartupTest {
     private companion object {
         const val STARTUP_MILLIS = 15_000L
         const val POLL_MILLIS = 20L
+        const val SLOW_MILLIS = 700L
 
         /** Les deux secondes de [ThemeReady], et de quoi laisser un téléphone lent les compter. */
         const val SCREEN_MILLIS = 6_000L
@@ -260,6 +330,7 @@ class LegacyStartupTest {
             "cache/incoming",
             "cache/share_plus",
             "cache/ocr_session_1",
+            "cache/ocr_p1.png",
             "cache/texte_extrait_1.txt",
             "cache/texte_extrait.txt",
             "files/legacy",

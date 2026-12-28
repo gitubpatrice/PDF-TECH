@@ -88,6 +88,9 @@ class LegacyFoldersTest {
     fun `a decrypted document is told from the others`() {
         file("app_flutter/dechiffre_1764856931123.pdf")
         file("app_flutter/dechiffre_moi.pdf")
+        file("app_flutter/relevé déchiffré.pdf")
+        file("app_flutter/relevé_déchiffré_1764856931123.pdf")
+        file("app_flutter/relevé_déchiffré_1764856931123_ocr_1764856931200.txt")
         file("app_flutter/dechiffre_1764856931123_compresse.pdf")
         file("app_flutter/dechiffre_1764856931123_images_1764856931200/page_1.png")
 
@@ -96,6 +99,8 @@ class LegacyFoldersTest {
                 "dechiffre_1764856931123.pdf",
                 "dechiffre_1764856931123_compresse.pdf",
                 "dechiffre_1764856931123_images_1764856931200",
+                "relevé_déchiffré_1764856931123.pdf",
+                "relevé_déchiffré_1764856931123_ocr_1764856931200.txt",
             )
     }
 

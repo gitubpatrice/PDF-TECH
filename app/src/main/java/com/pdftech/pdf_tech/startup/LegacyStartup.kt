@@ -59,14 +59,12 @@ class LegacyStartup internal constructor(
             val attempt = async { startupStep("reprise de la 1.x") { takeover.run() } }
             val isInTime = withTimeoutOrNull(patience) { attempt.join() } != null
             attempted.complete(Unit)
-            showDocuments()
+            startupStep("documents de la 1.x") { documents.refresh() }
             val isDone = attempt.await()
-            if (!isInTime) showDocuments()
+            if (!isInTime) startupStep("documents de la 1.x, après la reprise") { documents.catchUp() }
             if (isDone == true) startupStep("restes de la 1.x") { leftovers.eraseUseless() }
         }
     }
-
-    private suspend fun showDocuments() = startupStep("documents de la 1.x") { documents.refresh() }
 
     private companion object {
         /** Un Keystore muet ne rend jamais la main : passé ce délai, les documents se montrent sans attendre la reprise. */

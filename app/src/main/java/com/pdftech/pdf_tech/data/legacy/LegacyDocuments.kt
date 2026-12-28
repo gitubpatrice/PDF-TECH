@@ -28,8 +28,11 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.concurrent.ConcurrentLinkedQueue
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -68,6 +71,10 @@ class LegacyDocuments internal constructor(
     ) : this(LegacyFolders(context), publisher, recents, data, io, scope)
 
     private val found = MutableStateFlow<List<LegacyDocument>?>(null)
+    private val searching = Mutex()
+
+    /** Ce que les récents ont eu à suivre depuis le lancement, pour [catchUp]. */
+    private val followed = ConcurrentLinkedQueue<suspend () -> Boolean>()
 
     /** Nul tant qu'ils ne sont pas cherchés : après la reprise, qui y met encore des copies à l'abri, si elle répond. */
     val documents: StateFlow<List<LegacyDocument>?> = found.asStateFlow()
@@ -86,8 +93,24 @@ class LegacyDocuments internal constructor(
         loadOrFailure { data.edit { it[POSTPONED] = true } }
     }
 
-    suspend fun refresh() {
+    /** Une recherche à la fois : commencée avant un effacement, elle ne remplace pas ce qu'une autre a vu après lui. */
+    suspend fun refresh() = searching.withLock {
         found.value = withContext(io) { folders.documents() }
+    }
+
+    /**
+     * La reprise vient seulement de finir : elle a pu écrire, là où ils n'étaient déjà plus, les récents de documents déplacés
+     * ou supprimés entre-temps. Ils suivent maintenant.
+     */
+    suspend fun catchUp() {
+        followed.forEach { it() }
+        refresh()
+    }
+
+    private suspend fun follow(change: suspend () -> Boolean): Boolean {
+        // Noté d'abord : la reprise peut écrire pendant ce changement.
+        followed += change
+        return change()
     }
 
     /**
@@ -108,14 +131,14 @@ class LegacyDocuments internal constructor(
     /** Supprime [document]. Faux s'il en reste quelque chose. */
     suspend fun delete(document: LegacyDocument): Boolean = withContext(NonCancellable) {
         val isErased = withContext(io) { folders.erase(document) }
-        if (isErased) recents.forget(refOf(document))
+        if (isErased) follow { recents.forget(refOf(document)) }
         refresh()
         isErased
     }
 
     /** [document] est maintenant [published] : les récents l'y suivent, puis l'original s'efface. */
     private suspend fun leave(document: LegacyDocument, published: DocumentRef): LegacyMove {
-        val isLeft = recents.move(refOf(document), published) && withContext(io) { folders.erase(document) }
+        val isLeft = follow { recents.move(refOf(document), published) } && withContext(io) { folders.erase(document) }
         refresh()
         return if (isLeft) LegacyMove.Moved else LegacyMove.Copied
     }
