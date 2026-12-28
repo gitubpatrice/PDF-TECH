@@ -96,7 +96,10 @@ class LegacyCopiesTest {
         val vanished = File(cache, "file_picker/9/disparu.pdf").path
         val document = File(root, "app_flutter/fusion.pdf").path
         // Une remontée ne fait pas sortir du dossier des copies.
-        val outside = File(cache, "file_picker/../secret").apply { parentFile!!.mkdirs() }.apply { writeText("reste") }
+        val outside = File(cache, "file_picker/../secret")
+        // Écrit par son vrai chemin : Linux ne remonte pas d'un dossier absent, Windows si.
+        File(cache, "file_picker").mkdirs()
+        File(cache, "secret").writeText("reste")
 
         assertThat(copies.locate(vanished)).isEqualTo(vanished)
         assertThat(copies.locate(document)).isEqualTo(document)
