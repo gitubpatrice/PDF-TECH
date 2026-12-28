@@ -5529,8 +5529,19 @@ REGLAGES = [Sabotage(*entry) for entry in [(*entry[:5], APP_SOURCES, *entry[5:])
      "sealed.size < IV_BYTES + TAG_BITS / Byte.SIZE_BITS", "sealed.isEmpty()",
      "RecentDocumentsTest#aContentThatIsNotOursReadsAsNothing"),
     ("panne du Keystore prise pour une clé perdue", "data/recents/RecentsCipher.kt",
-     "keyStore().getKey(ALIAS, null) as SecretKey?", "runCatching { keyStore().getKey(ALIAS, null) as SecretKey? }.getOrNull()",
+     """        find(ALIAS)?.let { return it }
+        if (find(WITNESS) == null) newKey(WITNESS)
+""", """        runCatching { find(ALIAS)?.let { return it } }.onFailure { return null }
+        if (find(WITNESS) == null) newKey(WITNESS)
+""",
      "RecentDocumentsTest#aSilentKeystoreErasesNothing"),
+    ("panne dite « pas de clé » prise pour une clé perdue", "data/recents/RecentsCipher.kt",
+     """        if (find(WITNESS) == null) throw KeyStoreException("ni la clé, ni le témoin")
+""", "",
+     "RecentDocumentsTest#aKeystoreThatDeniesItsKeyErasesNothing"),
+    ("clé non recherchée après une panne qui finit", "data/recents/RecentsCipher.kt",
+     "        return find(ALIAS)" + NL + "    }", "        return null" + NL + "    }",
+     "RecentDocumentsTest#aKeystoreThatRecoversInTimeIsReadFrom"),
     ("clé perdue prise pour une panne", "data/recents/RecentsCipher.kt",
      "        if (key == null || sealed", "        checkNotNull(key)" + NL + "        if (sealed",
      "RecentDocumentsTest#aLostKeyStartsAgainFromNothing"),

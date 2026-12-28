@@ -105,6 +105,28 @@ class RecentDocumentsTest {
         assertThat(shown()).containsExactlyElementsIn(recents).inOrder()
     }
 
+    /** Jusqu'à Android 11, une panne se dit « pas de clé », comme une clé perdue. */
+    @Test
+    fun aKeystoreThatDeniesItsKeyErasesNothing() = runBlocking<Unit> {
+        write(recents)
+        val denying = shelf(RecentsCipher(::emptyKeyStore))
+
+        assertThat(shown(denying)).isEmpty()
+        assertThat(denying.forget(recents[0].ref)).isFalse()
+
+        assertThat(shown()).containsExactlyElementsIn(recents).inOrder()
+    }
+
+    /** La panne finit pendant qu'on cherche à savoir : la clé est là, elle n'est pas perdue. */
+    @Test
+    fun aKeystoreThatRecoversInTimeIsReadFrom() = runBlocking<Unit> {
+        write(recents)
+        var asked = 0
+        val recovering = shelf(RecentsCipher { if (asked++ == 0) emptyKeyStore() else androidKeyStore() })
+
+        assertThat(shown(recovering)).containsExactlyElementsIn(recents).inOrder()
+    }
+
     private fun shelf(cipher: RecentsCipher = RecentsCipher()) =
         RecentDocuments(data, RecentsEntry(cipher), Dispatchers.IO, store.scope)
 
@@ -114,5 +136,9 @@ class RecentDocumentsTest {
         data.edit { RecentsEntry().put(it, documents) }
     }
 
-    private fun forgetKey() = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.deleteEntry(RecentsCipher.ALIAS)
+    private fun forgetKey() = androidKeyStore().deleteEntry(RecentsCipher.ALIAS)
+
+    private fun androidKeyStore() = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+
+    private fun emptyKeyStore() = KeyStore.getInstance(KeyStore.getDefaultType()).apply { load(null) }
 }
