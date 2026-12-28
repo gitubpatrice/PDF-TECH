@@ -12,6 +12,8 @@ import com.pdftech.pdf_tech.engine.contract.OutputKind
 import com.pdftech.pdf_tech.engine.contract.WorkspaceRef
 import com.pdftech.pdf_tech.testing.FickleDocuments
 import com.pdftech.pdf_tech.testing.FickleProvider.Mood
+import com.pdftech.pdf_tech.testing.giveBackAllAccess
+import com.pdftech.pdf_tech.testing.newClaims
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -29,7 +31,7 @@ class ReplacementTest {
     private val resolver = context.contentResolver
     private val documents = FickleDocuments(resolver)
     private val local = ChosenDocuments(context, setOf(documents.authority))
-    private val claims = DocumentClaims()
+    private val claims = newClaims(context)
     private val recovery = PublishTargets.recoveryFolder(context)
     private val source = File(context.cacheDir, "source.pdf")
     private val thisLife = InterruptedReplacements(context, Dispatchers.IO, claims, local)
@@ -47,7 +49,7 @@ class ReplacementTest {
         documents.clear()
         recovery.deleteRecursively()
         source.delete()
-        DocumentLease.giveBackForgotten(resolver, DocumentClaims())
+        giveBackAllAccess(context)
     }
 
     @Test
@@ -139,7 +141,7 @@ class ReplacementTest {
         assertThat(publish(document)).isEqualTo(refused)
         assertThat(thisLife.suspended.value).hasSize(1)
 
-        val nextClaims = DocumentClaims()
+        val nextClaims = newClaims(context)
         val next = InterruptedReplacements(context, Dispatchers.IO, nextClaims, local)
         next.survey()
         assertThat(publish(document, PublishTargets(context, nextClaims, next::ask, local))).isEqualTo(refused)
@@ -263,7 +265,7 @@ class ReplacementTest {
     private fun die(touched: Boolean, holding: ByteArray) {
         val document = documents.document(NAME, ORIGINAL)
         // Jamais fermée : c'est ce que laisse une mort.
-        PublishTargets(context, DocumentClaims(), suspended = {}, local)
+        PublishTargets(context, newClaims(context), suspended = {}, local)
             .open(Destination.ChosenDocument(document), count = 1, CancellationSignal())
             .create("demandé.pdf", PDF)
             .write(source)
@@ -279,7 +281,7 @@ class ReplacementTest {
     }
 
     private suspend fun nextStart() =
-        InterruptedReplacements(context, Dispatchers.IO, DocumentClaims(), local).also { it.settle(it.survey()) }
+        InterruptedReplacements(context, Dispatchers.IO, newClaims(context), local).also { it.settle(it.survey()) }
 
     private fun publish(document: Uri, targets: PublishTargets = this.targets): PublishResult = runBlocking {
         val gate = StartupGate().apply { open() }

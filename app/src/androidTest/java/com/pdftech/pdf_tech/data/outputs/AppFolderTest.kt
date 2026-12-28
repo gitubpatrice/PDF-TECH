@@ -10,6 +10,7 @@ import androidx.test.filters.SdkSuppress
 import com.google.common.truth.Truth.assertThat
 import com.pdftech.pdf_tech.testing.PublicFiles
 import com.pdftech.pdf_tech.testing.allowSharedStorage
+import com.pdftech.pdf_tech.testing.newClaims
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -113,7 +114,7 @@ class AppFolderTest {
     fun aRowLeftPendingIsRemovedAtTheNextStart() = runBlocking {
         val kept = publish("Fini.pdf", PDF)
         draft("Coupé.pdf", PDF)
-        val interrupted = InterruptedPublications(context, Dispatchers.IO, DocumentClaims())
+        val interrupted = InterruptedPublications(context, Dispatchers.IO, newClaims(context))
 
         val leftovers = interrupted.survey()
         assertThat(leftovers.pendingRows).hasSize(1)
@@ -130,7 +131,7 @@ class AppFolderTest {
     fun aWorkingFileLeftIsRemovedAtTheNextStart() = runBlocking {
         val kept = publish("Fini.pdf", PDF)
         draft("Coupé.pdf", PDF)
-        val interrupted = InterruptedPublications(context, Dispatchers.IO, DocumentClaims())
+        val interrupted = InterruptedPublications(context, Dispatchers.IO, newClaims(context))
 
         interrupted.settle(interrupted.survey())
 
@@ -139,7 +140,7 @@ class AppFolderTest {
     }
 
     private fun draft(name: String, mimeType: String): Draft {
-        val target = PublishTargets(context, DocumentClaims(), suspended = {}) { NOW }
+        val target = PublishTargets(context, newClaims(context), suspended = {}) { NOW }
             .open(Destination.AppFolder(folder), 1, CancellationSignal())
         return target.create(name, mimeType).also {
             drafts += it

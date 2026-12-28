@@ -57,16 +57,16 @@ class InterruptedPublications @Inject constructor(
         val modern = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
         val journals = PublicationJournal.filesIn(folder)
         // Tenus jusqu'à ce qu'ils soient réglés : une publication d'ici pourrait sinon y écrire, et la suite l'effacer.
-        journals.forEach { journal -> PublicationJournal.read(journal)?.chosen?.let(claims::take) }
+        journals.mapNotNull { PublicationJournal.read(it)?.chosen }.forEach { document ->
+            claims.take(document)
+            claims.access.hold(document)
+        }
         Leftovers(
             pendingRows = if (modern) MediaStoreTarget.pendingRows(resolver, context.packageName) else emptyList(),
             workingFiles = if (modern) emptyList() else SharedFolderTarget.workingFiles(PublishTargets.sharedFolder()),
             journals = journals,
         )
     }
-
-    /** Rend les permissions qu'aucune reprise ne demande : après tous les relevés, et avant que rien d'autre ne commence. */
-    suspend fun giveBackForgottenPermissions() = withContext(io) { DocumentLease.giveBackForgotten(resolver, claims) }
 
     /** Chacun à part : un fournisseur qui refuse, ou qui n'est plus là, n'empêche pas les autres. */
     suspend fun settle(leftovers: Leftovers) = withContext(io) {
@@ -118,7 +118,8 @@ class InterruptedPublications @Inject constructor(
     }.getOrDefault(false)
 
     private fun forget(journal: File) {
-        PublicationJournal.read(journal)?.let { DocumentLease.giveBack(resolver, claims, it.chosen) }
+        val document = PublicationJournal.read(journal)?.chosen
         journal.delete()
+        document?.let(claims.access::letGo)
     }
 }

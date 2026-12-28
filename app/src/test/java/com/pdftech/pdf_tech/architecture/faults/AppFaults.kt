@@ -60,3 +60,11 @@ internal class R18 {
         DocumentsContract.removeDocument(resolver, uri, uri),
     )
 }
+
+/** Une permission durable prise ou rendue ailleurs que dans sa classe (R-27). */
+internal class R27 {
+    fun faults(resolver: ContentResolver, uri: Uri) = listOf(
+        resolver.takePersistableUriPermission(uri, 1),
+        resolver.releasePersistableUriPermission(uri, 1),
+    )
+}

@@ -57,7 +57,10 @@ class InterruptedReplacements internal constructor(
 
     suspend fun survey(): ReplacementLeftovers = withContext(io) {
         val replacements = Replacement.allIn(folder)
-        replacements.forEach { it.story()?.document?.let(claims::take) }
+        replacements.mapNotNull { it.story()?.document }.forEach { document ->
+            claims.take(document)
+            claims.access.hold(document)
+        }
         ReplacementLeftovers(replacements, Replacement.strayCopiesIn(folder))
     }
 
@@ -114,7 +117,7 @@ class InterruptedReplacements internal constructor(
         replacement.forget()
         document?.let {
             claims.release(it)
-            DocumentLease.giveBack(context.contentResolver, claims, it)
+            claims.access.letGo(it)
         }
         found.update { all -> all.filterNot { it.id == replacement.id } }
     }

@@ -17,8 +17,9 @@ import java.nio.file.Files;
  * documents tant qu'aucune permission ne lui en a été donnée. En Java pour la même raison que lui.
  */
 public final class FickleControls extends ContentProvider {
-    private static final int GRANTED = Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-        | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION | Intent.FLAG_GRANT_PREFIX_URI_PERMISSION;
+    private static final int READ = Intent.FLAG_GRANT_READ_URI_PERMISSION;
+    private static final int READ_AND_WRITE = READ | Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
+    private static final int LASTING = Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION | Intent.FLAG_GRANT_PREFIX_URI_PERMISSION;
 
     @Override
     public boolean onCreate() {
@@ -53,7 +54,12 @@ public final class FickleControls extends ContentProvider {
                 if (file.exists()) answer.putByteArray("bytes", Files.readAllBytes(file.toPath()));
                 break;
             case "grant":
-                getContext().grantUriPermission(getCallingPackage(), Uri.parse(arg), GRANTED);
+                getContext().grantUriPermission(getCallingPackage(), Uri.parse(arg), READ_AND_WRITE | LASTING);
+                break;
+            case "grantRead":
+                // Ce qu'un test a offert avant reste offert, même rendu : la lecture seule ne le serait pas.
+                getContext().revokeUriPermission(Uri.parse(arg), READ_AND_WRITE);
+                getContext().grantUriPermission(getCallingPackage(), Uri.parse(arg), READ | LASTING);
                 break;
             default:
                 throw new IllegalArgumentException("commande inconnue : " + method);

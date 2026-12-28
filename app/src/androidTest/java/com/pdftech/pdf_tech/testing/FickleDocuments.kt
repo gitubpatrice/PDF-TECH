@@ -25,10 +25,12 @@ class FickleDocuments(private val resolver: ContentResolver) {
     /** Donne à l'appli la permission sur le dossier. */
     fun grantTree(): Uri = tree.also { call("grant", it.toString()) }
 
-    /** Le document [name], qui contient [bytes], et la permission que donnerait le sélecteur. */
-    fun document(name: String, bytes: ByteArray = ByteArray(0)): Uri {
+    /** Le document [name], qui contient [bytes], et la permission que donnerait le sélecteur, ou de lire seulement. */
+    fun document(name: String, bytes: ByteArray = ByteArray(0), canWrite: Boolean = true): Uri {
         call("put", name, Bundle().apply { putByteArray("bytes", bytes) })
-        return DocumentsContract.buildDocumentUri(authority, name).also { call("grant", it.toString()) }
+        val document = DocumentsContract.buildDocumentUri(authority, name)
+        call(if (canWrite) "grant" else "grantRead", document.toString())
+        return document
     }
 
     /** Le contenu du document [name] ; nul s'il n'existe pas. */

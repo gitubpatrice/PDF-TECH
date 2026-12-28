@@ -7,20 +7,28 @@ import android.content.Intent
 import android.content.ServiceConnection
 import android.os.IBinder
 import android.os.Process
+import androidx.datastore.preferences.core.edit
 import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
 import com.pdftech.pdf_tech.PdfTechApplication
 import com.pdftech.pdf_tech.core.AppProcess
 import com.pdftech.pdf_tech.core.StartupGate
+import com.pdftech.pdf_tech.data.files.DocumentAccess
+import com.pdftech.pdf_tech.data.files.DocumentRef
 import com.pdftech.pdf_tech.data.outputs.DocumentClaims
-import com.pdftech.pdf_tech.data.outputs.DocumentLease
 import com.pdftech.pdf_tech.data.outputs.InterruptedPublications
 import com.pdftech.pdf_tech.data.outputs.InterruptedReplacements
 import com.pdftech.pdf_tech.data.outputs.PublishTargets
+import com.pdftech.pdf_tech.data.recents.RecentDocument
+import com.pdftech.pdf_tech.data.recents.RecentDocuments
+import com.pdftech.pdf_tech.data.recents.RecentsCipher
+import com.pdftech.pdf_tech.data.recents.RecentsEntry
 import com.pdftech.pdf_tech.data.work.WorkFolders
 import com.pdftech.pdf_tech.engine.contract.WorkspaceRef
 import com.pdftech.pdf_tech.testing.FickleDocuments
 import com.pdftech.pdf_tech.testing.FickleProvider.Mood
+import com.pdftech.pdf_tech.testing.TestStore
+import com.pdftech.pdf_tech.testing.giveBackAllAccess
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -30,6 +38,7 @@ import org.junit.After
 import org.junit.Before
 import org.junit.Test
 import java.io.File
+import java.time.Instant
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
@@ -42,6 +51,7 @@ class AppStartupTest {
     private val root = WorkspaceRef.rootIn(context)
     private val connections = mutableListOf<ServiceConnection>()
     private val documents = FickleDocuments(context.contentResolver)
+    private val store = TestStore(context)
 
     @Before
     fun prepare() = documents.clear()
@@ -49,7 +59,8 @@ class AppStartupTest {
     @After
     fun clean() {
         documents.clear()
-        DocumentLease.giveBackForgotten(context.contentResolver, DocumentClaims())
+        store.close()
+        giveBackAllAccess(context)
         PublishTargets.recoveryFolder(context).deleteRecursively()
         connections.forEach(context::unbindService)
         root.listFiles()?.forEach { it.deleteRecursively() }
@@ -124,15 +135,43 @@ class AppStartupTest {
         val resolver = context.contentResolver
         val forgotten = documents.document("oublié.pdf")
         val named = documents.document("nommé.pdf", "à moitié".toByteArray())
-        listOf(forgotten, named).forEach { DocumentLease.take(resolver, DocumentClaims(), it) }
+        DocumentAccess(context).run { listOf(forgotten, named).forEach(::hold) }
         val journal = File(PublishTargets.recoveryFolder(context).apply { mkdirs() }, "publication-nommée")
         journal.writeText("{\"chosen\":\"$named\",\"expected\":2}\n{\"created\":\"$named\",\"name\":\"nommé.pdf\"}\n")
+
+        startupWith(StartupGate()).begin(AppProcess.Main)
+
+        withTimeout(OPENING_MILLIS) {
+            while (resolver.persistedUriPermissions.any { it.uri == forgotten }) delay(POLL_MILLIS)
+        }
+        assertThat(resolver.persistedUriPermissions.map { it.uri }).containsExactly(named)
+    }
+
+    /** Un Keystore qui ne rend jamais la main empêche de lire les récents, pas l'appli de s'ouvrir. */
+    @Test
+    fun aKeystoreThatHangsDoesNotCloseTheGate() = runBlocking<Unit> {
+        val held = documents.document("d'un récent.pdf")
+        DocumentAccess(context).hold(held)
+        val recent = RecentDocument(DocumentRef.Provider(held.toString()), "a.pdf", 1, Instant.EPOCH)
+        store.data.edit { RecentsEntry().put(it, listOf(recent)) }
+        val asked = CountDownLatch(1)
+        val answer = CountDownLatch(1)
+        val silent = RecentsCipher {
+            asked.countDown()
+            answer.await()
+            error("trop tard")
+        }
         val gate = StartupGate()
 
-        startupWith(gate).begin(AppProcess.Main)
-        withTimeout(OPENING_MILLIS) { gate.await() }
+        try {
+            startupWith(gate, silent).begin(AppProcess.Main)
+            withTimeout(OPENING_MILLIS) { gate.await() }
 
-        assertThat(resolver.persistedUriPermissions.map { it.uri }).containsExactly(named)
+            assertThat(asked.await(OPENING_MILLIS, TimeUnit.MILLISECONDS)).isTrue()
+            assertThat(context.contentResolver.persistedUriPermissions.map { it.uri }).containsExactly(held)
+        } finally {
+            answer.countDown()
+        }
     }
 
     /** Un processus au nom illisible sert, mais n'efface rien : il pourrait ne pas être le principal. */
@@ -160,12 +199,15 @@ class AppStartupTest {
         assertThat(lent.isDirectory).isTrue()
     }
 
-    private fun startupWith(gate: StartupGate): AppStartup {
+    private fun startupWith(gate: StartupGate, cipher: RecentsCipher = RecentsCipher()): AppStartup {
         val scope = CoroutineScope(Dispatchers.Default)
         val work = WorkFolders(context, gate, Dispatchers.IO, scope, busyMillis = 0)
-        val claims = DocumentClaims()
+        val access = DocumentAccess(context)
+        val claims = DocumentClaims(access)
         val publications = InterruptedPublications(context, Dispatchers.IO, claims)
-        return AppStartup(context, gate, work, publications, InterruptedReplacements(context, Dispatchers.IO, claims), scope)
+        val replacements = InterruptedReplacements(context, Dispatchers.IO, claims)
+        val recents = RecentDocuments(store.data, RecentsEntry(cipher), access, Dispatchers.IO, store.scope)
+        return AppStartup(context, gate, work, publications, replacements, recents, scope)
     }
 
     private fun startEngine() {

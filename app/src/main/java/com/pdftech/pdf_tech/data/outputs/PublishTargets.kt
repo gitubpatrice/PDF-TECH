@@ -28,7 +28,7 @@ internal class PublishTargets(
         is Destination.AppFolder -> appFolder(destination.folder?.let(FileNames::safe), cancellation)
         is Destination.Chosen -> {
             val replaced = destination is Destination.ChosenDocument && isReplaced(destination.uri, cancellation)
-            val lease = DocumentLease.take(context.contentResolver, claims, destination.uri)
+            val lease = DocumentLease.take(claims, destination.uri)
             val recovery = recoveryFolder(context)
             if (replaced) {
                 ReplacementTarget(lease, documents, destination.uri, recovery, cancellation, suspended)

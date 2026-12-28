@@ -16,11 +16,11 @@ import com.pdftech.pdf_tech.R
 import com.pdftech.pdf_tech.core.uiText
 import com.pdftech.pdf_tech.data.files.PDF_TYPE
 import com.pdftech.pdf_tech.data.outputs.Destination
-import com.pdftech.pdf_tech.data.outputs.DocumentClaims
 import com.pdftech.pdf_tech.data.outputs.PublishTargets
 import com.pdftech.pdf_tech.data.outputs.PublishedFile
 import com.pdftech.pdf_tech.testing.PublicFiles
 import com.pdftech.pdf_tech.testing.allowSharedStorage
+import com.pdftech.pdf_tech.testing.newClaims
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
@@ -55,7 +55,7 @@ class HandoffTest {
     @Test
     @SdkSuppress(minSdkVersion = Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
     fun aFileThatIsGoneIsSaidGone() {
-        val draft = PublishTargets(compose.activity, DocumentClaims(), suspended = {})
+        val draft = PublishTargets(compose.activity, newClaims(compose.activity), suspended = {})
             .open(Destination.AppFolder(), count = 1, CancellationSignal())
             .create("$name.pdf", PDF_TYPE)
         draft.write(source)

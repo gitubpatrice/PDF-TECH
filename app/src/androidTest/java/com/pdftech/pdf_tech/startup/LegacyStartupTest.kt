@@ -6,6 +6,7 @@ import com.google.common.truth.Truth.assertThat
 import com.pdftech.pdf_tech.PdfTechApplication
 import com.pdftech.pdf_tech.core.AppProcess
 import com.pdftech.pdf_tech.core.StartupGate
+import com.pdftech.pdf_tech.data.files.DocumentAccess
 import com.pdftech.pdf_tech.data.legacy.FlutterValues
 import com.pdftech.pdf_tech.data.legacy.LegacyCopies
 import com.pdftech.pdf_tech.data.legacy.LegacyDocument
@@ -272,7 +273,7 @@ class LegacyStartupTest {
                 reread = { error("rien ne se publie au démarrage") },
                 fileOf = { _, _ -> error("rien ne se publie au démarrage") },
             ),
-            recents = RecentDocuments(data, RecentsEntry(), Dispatchers.IO, scope),
+            recents = RecentDocuments(data, RecentsEntry(), DocumentAccess(context), Dispatchers.IO, scope),
             data = data,
             io = Dispatchers.IO,
             scope = scope,

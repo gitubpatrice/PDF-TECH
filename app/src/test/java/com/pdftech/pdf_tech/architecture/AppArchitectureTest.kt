@@ -85,7 +85,7 @@ class AppArchitectureTest {
                 "" to setOf("core", "data.settings", "startup", "ui.navigation", "ui.theme"),
                 "core" to emptySet(),
                 "di" to data + setOf("core", "startup", CONTRACT, CLIENT),
-                "startup" to setOf("core", "data.legacy", "data.outputs", "data.settings", "data.work", CLIENT),
+                "startup" to setOf("core", "data.legacy", "data.outputs", "data.recents", "data.settings", "data.work", CLIENT),
                 "data.files" to setOf("core", CONTRACT, CLIENT),
                 "data.legacy" to setOf("core", "data.files", "data.outputs", "data.recents", "data.settings"),
                 "data.outputs" to setOf("core", "data.files", "data.work", CONTRACT),
@@ -165,6 +165,12 @@ class AppArchitectureTest {
                 outside = setOf("$ROOT.data.files", "$ROOT.data.outputs", "$ROOT.data.work"),
                 classes = listOf("android.content.ContentProviderClient", "android.provider.DocumentsContract"),
                 members = listOf("*.openFileDescriptor"),
+            ),
+            // Rendue ailleurs, la permission d'un document serait perdue pour qui la tient encore (D-066, C3).
+            Rule(
+                id = "R-27",
+                outside = setOf("$ROOT.data.files.DocumentAccess"),
+                members = listOf("*.takePersistableUriPermission", "*.releasePersistableUriPermission"),
             ),
             CommonRules.logs(
                 exceptions = mapOf(

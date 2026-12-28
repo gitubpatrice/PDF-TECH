@@ -6,6 +6,7 @@ import com.pdftech.pdf_tech.core.AppScope
 import com.pdftech.pdf_tech.core.StartupGate
 import com.pdftech.pdf_tech.data.outputs.InterruptedPublications
 import com.pdftech.pdf_tech.data.outputs.InterruptedReplacements
+import com.pdftech.pdf_tech.data.recents.RecentDocuments
 import com.pdftech.pdf_tech.data.work.WorkFolders
 import com.pdftech.pdf_tech.engine.client.Engine
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -31,6 +32,7 @@ class AppStartup @Inject constructor(
     private val work: WorkFolders,
     private val publications: InterruptedPublications,
     private val replacements: InterruptedReplacements,
+    private val recents: RecentDocuments,
     @param:AppScope private val scope: CoroutineScope,
 ) {
     /**
@@ -45,10 +47,9 @@ class AppStartup @Inject constructor(
                     startupStep("arrêt d'un moteur orphelin") { Engine.stopOrphan(context) }
                     val published = startupStep("relevé des publications interrompues") { publications.survey() }
                     val replaced = startupStep("relevé des remplacements interrompus") { replacements.survey() }
-                    // Un relevé manqué ferait passer pour oubliée la permission d'un document à reprendre.
-                    if (published != null && replaced != null) {
-                        startupStep("permissions oubliées") { publications.giveBackForgottenPermissions() }
-                    }
+                    // Un relevé manqué ferait passer pour oubliée la permission d'un document à reprendre. Derrière la
+                    // barrière : il faut lire les récents, et un Keystore muet ne l'ouvrirait jamais (D-066, C4).
+                    if (published != null && replaced != null) sequels += recents::giveBackForgottenAccess
                     published?.let { sequels += { publications.settle(it) } }
                     replaced?.let { sequels += { replacements.settle(it) } }
                     startupStep("purge des espaces de travail") { work.purge() }

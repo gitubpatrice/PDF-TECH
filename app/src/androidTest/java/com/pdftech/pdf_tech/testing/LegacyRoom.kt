@@ -4,11 +4,11 @@ import android.content.Context
 import android.net.Uri
 import android.os.CancellationSignal
 import com.pdftech.pdf_tech.core.StartupGate
+import com.pdftech.pdf_tech.data.files.DocumentAccess
 import com.pdftech.pdf_tech.data.legacy.LegacyDocuments
 import com.pdftech.pdf_tech.data.legacy.LegacyFolders
 import com.pdftech.pdf_tech.data.outputs.ChosenDocuments
 import com.pdftech.pdf_tech.data.outputs.Destination
-import com.pdftech.pdf_tech.data.outputs.DocumentClaims
 import com.pdftech.pdf_tech.data.outputs.OutputPublisher
 import com.pdftech.pdf_tech.data.outputs.PublishTarget
 import com.pdftech.pdf_tech.data.outputs.PublishTargets
@@ -39,7 +39,7 @@ class LegacyRoom(private val context: Context, name: String) : AutoCloseable {
         cipher: RecentsCipher = RecentsCipher(),
         reread: (Uri) -> FileFingerprint = ChosenDocuments(context)::fingerprintOf,
     ): LegacyDocuments {
-        val targets = PublishTargets(context, DocumentClaims(), suspended = {})
+        val targets = PublishTargets(context, newClaims(context), suspended = {})
         return documents(publisherTo(targets::open, reread), cipher)
     }
 
@@ -50,7 +50,7 @@ class LegacyRoom(private val context: Context, name: String) : AutoCloseable {
     private fun documents(publisher: OutputPublisher, cipher: RecentsCipher) = LegacyDocuments(
         folders = LegacyFolders({ listOf(outputs) }, File(root, "files/legacy")),
         publisher = publisher,
-        recents = RecentDocuments(data, RecentsEntry(cipher), Dispatchers.IO, store.scope),
+        recents = RecentDocuments(data, RecentsEntry(cipher), DocumentAccess(context), Dispatchers.IO, store.scope),
         data = data,
         io = Dispatchers.IO,
         scope = store.scope,
