@@ -8,6 +8,8 @@ l'émulateur n'a rien rendu) : c'est le banc qui est à corriger. Un test est in
 (les tests unitaires de son module), selon sa classe (TESTS, APP_TESTS).
 
 Suites :
+  - `structure` : le test d'architecture (D-064) : une faute par règle dans le vrai code du moteur et de l'appli, une
+    ligne morte dans chaque sorte de liste, et sa mécanique ; tout JVM, sans émulateur ;
   - `frontiere` : la frontière avec `:pdf` (§3 ; client, service, `FrontierTest`), dont les noms de PdfBox oubliés
     entre deux tâches (D-060, F4), les entrées et leur copie (`InputsTest`), l'étape sur un document, son plan et son
     exécution (D-056, D-057 ; `DocumentStageTest`) ;
@@ -157,6 +159,10 @@ SOURCES = "engine/src/main/java/com/pdftech/pdf_tech/engine"
 # Les outils de mesure de la partie E (D-061, E3) vivent avec les tests instrumentés : certains se sabotent aussi.
 TEST_SOURCES = "engine/src/androidTest/java/com/pdftech/pdf_tech/engine"
 APP_SOURCES = "app/src/main/java/com/pdftech/pdf_tech"
+# Le test d'architecture (D-064) : sa mécanique, à la racine, puis les règles de chaque module.
+RULES = "src/sharedTest/java/com/pdftech/pdf_tech/architecture"
+ENGINE_RULES = "engine/src/test/java/com/pdftech/pdf_tech/architecture"
+APP_RULES = "app/src/test/java/com/pdftech/pdf_tech/architecture"
 NL = chr(10)
 INSTRUMENTED, JVM = "instrumenté", "JVM"
 # Un test des mesures (D-061, E3) : instrumenté, mais dans l'APK des mesures, non debuggable (`-Ppdftech.mesures=true`),
@@ -182,6 +188,7 @@ APP = Module("app", "com.pdftech.pdf_tech", "com.pdftech.pdf_tech.next.test",
 
 # Chaque classe de test de `:app` que nomme un sabotage, et où elle tourne.
 APP_TESTS = {
+    "AppArchitectureTest": ("architecture.AppArchitectureTest", JVM),
     "PasswordNeedTest": ("ui.common.PasswordNeedTest", JVM),
     "ToolRunTest": ("ui.common.ToolRunTest", JVM),
     "ScreenNavigationTest": ("ui.navigation.ScreenNavigationTest", INSTRUMENTED),
@@ -305,6 +312,12 @@ TESTS = {
     "SessionRevisionsTest": ("service.SessionRevisionsTest", INSTRUMENTED),
     "RenderChoiceTest": ("service.RenderChoiceTest", JVM),
     "ToolThreadTest": ("service.ToolThreadTest", JVM),
+    # Hors du paquet du moteur : un nom entier.
+    "EngineArchitectureTest": ("com.pdftech.pdf_tech.architecture.EngineArchitectureTest", JVM),
+    "ArchitectureTest": ("com.pdftech.pdf_tech.architecture.ArchitectureTest", JVM),
+    "RuleTest": ("com.pdftech.pdf_tech.architecture.RuleTest", JVM),
+    "ClassFileTest": ("com.pdftech.pdf_tech.architecture.ClassFileTest", JVM),
+    "KotlinSourceTest": ("com.pdftech.pdf_tech.architecture.KotlinSourceTest", JVM),
     "ViewCopyTest": ("write.ViewCopyTest", INSTRUMENTED),
     "RewrittenCopyTest": ("service.RewrittenCopyTest", INSTRUMENTED),
     "SessionCopyTest": ("service.SessionCopyTest", INSTRUMENTED),
@@ -5267,7 +5280,174 @@ OUTIL += [Sabotage(*entry) for entry in [(*entry[:5], APP_SOURCES, *entry[5:]) f
      "RotateEndToEndTest#aPasswordIsAskedUntilTheOwnersIsGivenThenForgottenWithTheDocument"),
 ]]]
 
+# Le test d'architecture (D-064) : une faute plantée dans le vrai code, par règle ; puis ses propres listes, où une ligne
+# morte doit se voir ; puis sa mécanique. Le code planté ne sert à rien : c'est de le nommer qui est la faute.
+ENGINE_BREACH, APP_BREACH = "the engine follows its rules", "AppArchitectureTest#the app follows its rules"
+DEAD_LINE, WIDE = "every line of the rules guards something", "wide catches live where the architecture says"
+IN_TOOL = "    private fun pagesOf("
+IN_STEP = "    private var total = UNSET" + NL
+IN_SCREEN = "internal class RescueActions("
+IN_CORE = "    private val opened = CompletableDeferred<Unit>()" + NL
+
+
+def planted(name: str, file: str, anchor: str, code: str, test: str, sources: str = SOURCES) -> tuple[str, ...]:
+    """[code] ajouté dans [file], devant [anchor]."""
+    return name, file, anchor, code + NL + NL + anchor, test, sources
+
+
+STRUCTURE = [Sabotage(*entry) for entry in [
+    planted("moteur : le contrat décode une image", "contract/WorkspaceRef.kt", "        private val NAME = Regex(",
+            "        private val PLANTED = android.graphics.BitmapFactory.Options()", ENGINE_BREACH),
+    planted("moteur : une étape voit le rendu", "job/ProgressRule.kt", IN_STEP,
+            "    val planted = com.pdftech.pdf_tech.engine.raster.RasterOpener::class", ENGINE_BREACH),
+    planted("moteur : une étape choisit son fil", "job/ProgressRule.kt", IN_STEP,
+            "    val planted = kotlinx.coroutines.Dispatchers.IO", ENGINE_BREACH),
+    planted("moteur : un plafond posé dans un outil", "pages/Rotate.kt", IN_TOOL,
+            "    val planted = com.pdftech.pdf_tech.engine.document.Limit(" + NL
+            + "        com.pdftech.pdf_tech.engine.contract.LimitKind.PAGES, 1)", ENGINE_BREACH),
+    planted("moteur : un outil ouvre un document", "pages/Rotate.kt", IN_TOOL,
+            "    fun planted(file: java.io.File) = PDDocument.load(file)", ENGINE_BREACH),
+    planted("moteur : un outil lit le chiffrement", "pages/Rotate.kt", IN_TOOL,
+            "    fun planted(document: PDDocument) = document.isEncrypted", ENGINE_BREACH),
+    planted("moteur : un outil cherche une certification", "pages/Rotate.kt", IN_TOOL,
+            '    val planted = "DocMDP"', ENGINE_BREACH),
+    planted("moteur : un outil écrit un fichier", "pages/Rotate.kt", IN_TOOL,
+            "    fun planted(file: java.io.File) = file.outputStream()", ENGINE_BREACH),
+    planted("moteur : une impression", "job/ProgressRule.kt", IN_STEP,
+            "    init {" + NL + "        println(UNSET)" + NL + "    }", ENGINE_BREACH),
+    ("moteur : une branche pour toute autre demande", "service/Tools.kt",
+     "            rotate," + NL + "        )" + NL,
+     "            rotate," + NL + "        )" + NL + "        else -> error(request)" + NL,
+     "the dispatch has no fallback"),
+    planted("moteur : runCatching", "job/ProgressRule.kt", IN_STEP,
+            "    val planted = runCatching { UNSET }", WIDE),
+    planted("moteur : un attrape-tout de plus", "job/ProgressRule.kt", IN_STEP,
+            "    val planted = try {" + NL + "        UNSET" + NL + "    } catch (error: IllegalStateException) {" + NL
+            + "        error.hashCode()" + NL + "    }", WIDE),
+
+    planted("appli : un écran décode une image", "ui/home/RescueActions.kt", IN_SCREEN,
+            "internal val planted = android.graphics.BitmapFactory.Options()", APP_BREACH, APP_SOURCES),
+    planted("appli : le fil du moteur hors de lui", "ui/home/RescueActions.kt", IN_SCREEN,
+            "internal fun planted(service: com.pdftech.pdf_tech.engine.client.IEngineService) = service", APP_BREACH, APP_SOURCES),
+    planted("appli : le socle voit les données", "core/StartupGate.kt", IN_CORE,
+            "    val planted = com.pdftech.pdf_tech.data.work.WorkFolders::class", APP_BREACH, APP_SOURCES),
+    planted("appli : un écran tient un fichier", "ui/home/RescueActions.kt", IN_SCREEN,
+            "internal fun planted(file: java.io.File) = file", APP_BREACH, APP_SOURCES),
+    planted("appli : un écran lit par le contexte", "ui/home/RescueActions.kt", IN_SCREEN,
+            "internal fun planted(context: android.content.Context) = context.contentResolver.hashCode()", APP_BREACH, APP_SOURCES),
+    planted("appli : un écran choisit son fil", "ui/home/RescueActions.kt", IN_SCREEN,
+            "internal val planted = kotlinx.coroutines.Dispatchers.IO", APP_BREACH, APP_SOURCES),
+    planted("appli : un écran accepte à la place de l'utilisateur", "ui/home/RescueActions.kt", IN_SCREEN,
+            "internal fun planted(plan: com.pdftech.pdf_tech.engine.contract.Plan<*>) = plan.accept(emptySet())",
+            APP_BREACH, APP_SOURCES),
+    planted("appli : une seconde porte", "core/StartupGate.kt", IN_CORE,
+            "    fun planted(context: android.content.Context, uri: android.net.Uri) = context.contentResolver.openOutputStream(uri)",
+            APP_BREACH, APP_SOURCES),
+    planted("appli : une ouverture hors des données", "core/StartupGate.kt", IN_CORE,
+            "    fun planted(context: android.content.Context, uri: android.net.Uri) = "
+            + 'context.contentResolver.openFileDescriptor(uri, "r")', APP_BREACH, APP_SOURCES),
+    planted("appli : un journal", "ui/home/RescueActions.kt", IN_SCREEN,
+            'internal fun planted() = android.util.Log.d("", "")', APP_BREACH, APP_SOURCES),
+    planted("appli : un attrape-tout de plus", "core/StartupGate.kt", IN_CORE,
+            "    val planted = try {" + NL + "        1" + NL + "    } catch (error: RuntimeException) {" + NL
+            + "        error.hashCode()" + NL + "    }", "AppArchitectureTest#" + WIDE, APP_SOURCES),
+    ("appli : un texte pour tout autre code", "ui/common/EngineTexts.kt",
+     "    Refusal.TooManySessions -> uiText(R.string.refusal_too_many_sessions)" + NL,
+     "    else -> uiText(R.string.refusal_too_many_sessions)" + NL,
+     "AppArchitectureTest#the texts of the engine have no fallback", APP_SOURCES),
+    planted("appli : un texte visible écrit en dur", "ui/home/RescueActions.kt", IN_SCREEN,
+            'internal const val PLANTED = "Enregistrer"', "AppArchitectureTest#the screens hold no visible text", APP_SOURCES),
+
+    ("règles : une classe mal écrite", "CommonRules.kt", '"android.graphics.ImageDecoder"', '"android.graphics.ImageDecodeur"',
+     DEAD_LINE, RULES),
+    ("règles : un membre mal écrit", "CommonRules.kt", '"java.io.File.renameTo"', '"java.io.File.rename"',
+     "AppArchitectureTest#" + DEAD_LINE, RULES),
+    ("règles : une chaîne mal écrite", "EngineArchitectureTest.kt", '"DocMDP"', '"DocMdp"', DEAD_LINE, ENGINE_RULES),
+    ("règles : une exception qui ne sert plus", "EngineArchitectureTest.kt",
+     '                    "$ROOT.document.WorkingLimit" to',
+     '                    "$ROOT.document.Gone" to "",' + NL + '                    "$ROOT.document.WorkingLimit" to',
+     DEAD_LINE, ENGINE_RULES),
+    ("règles : un paquet parti", "EngineArchitectureTest.kt",
+     '                "contract" to emptySet(),' + NL,
+     '                "contract" to emptySet(),' + NL + '                "gone" to emptySet(),' + NL, DEAD_LINE, ENGINE_RULES),
+    ("règles : une carte qui permet un cycle", "EngineArchitectureTest.kt",
+     '                "contract" to emptySet(),' + NL,
+     '                "contract" to setOf("client"),' + NL, DEAD_LINE, ENGINE_RULES),
+    ("règles : l'appli lue ailleurs", "AppArchitectureTest.kt",
+     ".filterNot { it.isFromJava || it.isResources }", ".filter { it.isResources }",
+     "AppArchitectureTest#the whole app is read, and nothing else", APP_RULES),
+    ("règles : le moteur lu en partie", "EngineArchitectureTest.kt",
+     "ClassFile.compiledWith(Engine::class.java, IEngineService::class.java)",
+     "ClassFile.compiledWith(Engine::class.java, IEngineService::class.java).take(100)",
+     "the whole engine is read, and nothing else", ENGINE_RULES),
+
+    ("lecteur : les types déclarés oubliés", "ClassFile.kt",
+     "classes = (constants.classNames + described).toSet() - name,", "classes = constants.classNames.toSet() - name,",
+     "ClassFileTest#a type only declared is named", RULES),
+    ("lecteur : une constante large sur une place", "ClassFile.kt",
+     "                return 2" + NL, "                return 1" + NL,
+     "ClassFileTest#constants after a wide one are read", RULES),
+    ("lecteur : ses propres membres gardés", "ClassFile.kt",
+     ".filterNot { it.substringBeforeLast('.') == name }", "",
+     "ClassFileTest#calls, constructors and fields are members", RULES),
+    ("lecteur : une classe imbriquée prise pour une autre", "ClassFile.kt",
+     "name.substringBefore('$')", "name",
+     "ClassFileTest#a class says its name, its source and its first level", RULES),
+    ("lecteur : une archive lue sans choisir", "ClassFile.kt",
+     '                .filter { it.name.endsWith(".class") }' + NL, "",
+     "ClassFileTest#an archive reads like a folder", RULES),
+    ("règle : la jumelle à valeurs par défaut", "Rule.kt",
+     'removeSuffix("' + chr(92) + '$default")', "this",
+     "RuleTest#a function called with its default values is the same function", RULES),
+    ("règle : un nom plus long confondu", "Rule.kt",
+     'startsWith("$banned$")', "startsWith(banned)",
+     "RuleTest#a banned class is seen with its nested ones, not with a longer name", RULES),
+    ("règle : un membre au nom qui finit pareil", "Rule.kt",
+     "called.endsWith(banned.drop(1))", "called.endsWith(banned.drop(2))",
+     "RuleTest#a banned member is seen on its owner only, or on any", RULES),
+    ("règle : un paquet au nom qui commence pareil", "Rule.kt",
+     'startsWith("$home.")', "startsWith(home)",
+     "RuleTest#a rule judges its packages, and theirs, but not a name that starts alike", RULES),
+    ("règle : une chaîne trouvée dans une autre", "Rule.kt",
+     "strings.filter { it in file.strings }", "strings.filter { banned -> file.strings.any { banned in it } }",
+     "RuleTest#a banned string is seen whole", RULES),
+    ("règle : la lambda d'une exception jugée", "Rule.kt",
+     "it.outer !in exceptions", "it.name !in exceptions",
+     "RuleTest#an exception covers a class with its lambdas, and nothing else", RULES),
+    ("règle : une exception hors de portée tue", "Rule.kt",
+     "files.filter { judges(it.name) && bansNamedBy(it).isNotEmpty() }", "files.filter { bansNamedBy(it).isNotEmpty() }",
+     "RuleTest#an exception that spares nothing is reported", RULES),
+    ("règle : un paquet vide tu", "Rule.kt",
+     "return (inside + outside).filterNot", "return inside.filterNot",
+     "RuleTest#a package without any class is reported", RULES),
+    ("carte : un paquet absent toléré", "PackageMap.kt",
+     'listOf("R-04 : ${file.name}, d\'un paquet absent de la carte")', "emptyList()",
+     "ArchitectureTest#a package missing from the map is a breach, with or without edges", RULES),
+    ("carte : les ressources prises pour la racine", "PackageMap.kt",
+     "if (local.substringBefore('$') == R) R else ", "",
+     "ArchitectureTest#the resources are seen by those the map names", RULES),
+    ("carte : un cycle cherché d'un seul paquet", "PackageMap.kt",
+     "allowed.keys.firstNotNullOfOrNull {", "allowed.keys.take(1).firstNotNullOfOrNull {",
+     "ArchitectureTest#a cycle of the map is found, wherever it starts", RULES),
+    ("jugement : la carte oubliée", "Architecture.kt",
+     "map.breaches(files) + rules.flatMap", "rules.flatMap",
+     "ArchitectureTest#breaches of the map and of every rule come together", RULES),
+    ("sources : un commentaire dans un commentaire", "KotlinSource.kt",
+     'text.startsWith("/*", at) -> depth++.also { at += 2 }', 'text.startsWith("/*", at) -> { depth = 1; at += 2 }',
+     "KotlinSourceTest#comments are neither code nor literals", RULES),
+    ("sources : un antislash dans un littéral brut", "KotlinSource.kt",
+     "quote != RAW && text[at]", "text[at]",
+     "KotlinSourceTest#a raw literal keeps its backslashes and its quotes", RULES),
+    ("sources : le code d'un modèle ignoré", "KotlinSource.kt",
+     'content.append("' + chr(92) + '${").append(code(inTemplate = true)).append(\'}\')', "code(inTemplate = true)",
+     "KotlinSourceTest#a template holds code, which may hold literals", RULES),
+    ("sources : un nom entier dans un catch", "SourceRules.kt",
+     "(" + chr(92) + "w+" + chr(92) + ".)*", "",
+     "KotlinSourceTest#every wide catch is counted, however it is written", RULES),
+]]
+
 SUITES = {
+    "structure": ("EngineArchitectureTest", STRUCTURE),
     "outil": ("ToolRunTest", OUTIL),
     "porte": ("OutputPublisherTest", PORTE),
     "demarrage": ("AppStartupTest", DEMARRAGE),
@@ -5311,7 +5491,7 @@ class Test(NamedTuple):
             name, method = suite_class, test
         module, known = (APP, APP_TESTS) if name in APP_TESTS else (ENGINE, TESTS)
         path, where = known[name]
-        return Test(module, f"{module.package}.{path}", method, where)
+        return Test(module, path if path.startswith("com.") else f"{module.package}.{path}", method, where)
 
 
 # Rien n'attend sans fin. La plus longue classe entière dure quelques minutes ; une compilation, moins encore.
@@ -5339,7 +5519,8 @@ class Bench:
         self.copy = copy
         self.adb = str(Path(os.environ["ANDROID_HOME"]) / "platform-tools" / "adb")
         self.gradlew = str(copy / ("gradlew.bat" if os.name == "nt" else "gradlew"))
-        self.api = int(run([self.adb, "-s", serial, "shell", "getprop", "ro.build.version.sdk"]).stdout.strip())
+        # Sans émulateur, une suite toute JVM se joue quand même ; un test instrumenté, lui, ne rendrait rien.
+        self.api = int(run([self.adb, "-s", serial, "shell", "getprop", "ro.build.version.sdk"]).stdout.strip() or 0)
 
     def judge(self, test: Test, install: bool = True) -> bool | None:
         """Vrai si [test] passe sur la copie, faux s'il échoue, None si rien ne se lit : une copie qui ne compile pas

@@ -69,7 +69,14 @@ jobs:
       # Une seule commande, la même que la garde locale : la CI et la machine du développeur ne peuvent pas
       # diverger sur ce que « vert » veut dire. detekt est bloquant, sans baseline (config/detekt/detekt.yml).
       - name: Gate
-        run: ./gradlew --no-daemon :app:assembleDebug testDebugUnitTest lintDebug detekt
+        run: ./gradlew --no-daemon :app:assembleDebug testDebugUnitTest lintDebug detekt detektFaults
+
+      # Un detekt vert ne prouve rien si une règle a cessé de tourner (éteinte, renommée, plugin non chargé) : chacune
+      # doit signaler son fichier fautif, et rien d'autre (R-26, D-064).
+      - name: Every detekt rule still reports its fault
+        run: |
+          python3 tools/check-detekt-faults.py --self-test
+          python3 tools/check-detekt-faults.py
 
       # Une tâche de test verte ne prouve pas qu'un test a tourné : quand la plateforme JUnit cesse de découvrir
       # les tests (vu après une montée à JUnit 6 sur une appli sœur), Gradle annonce un succès sur un passage vide.
