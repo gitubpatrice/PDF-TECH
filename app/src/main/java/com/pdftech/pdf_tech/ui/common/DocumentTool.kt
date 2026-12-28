@@ -3,6 +3,7 @@ package com.pdftech.pdf_tech.ui.common
 import android.net.Uri
 import androidx.lifecycle.SavedStateHandle
 import com.pdftech.pdf_tech.data.files.DocumentInfo
+import com.pdftech.pdf_tech.data.files.DocumentRef
 import com.pdftech.pdf_tech.data.files.Documents
 import com.pdftech.pdf_tech.data.files.FileNames
 import com.pdftech.pdf_tech.data.outputs.Destination
@@ -24,7 +25,7 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 /** Le document choisi ; [info] est nul tant que son fournisseur n'a pas répondu. */
-data class ChosenDocument(val uri: Uri, val info: DocumentInfo?)
+data class ChosenDocument(val ref: DocumentRef, val info: DocumentInfo?)
 
 /**
  * Ce qu'ont en commun les outils qui modifient un document (D-063, F8) : le document choisi, gardé dans [saved] si l'appli
@@ -50,16 +51,16 @@ class DocumentTool(
 
     init {
         scope.launch {
-            saved.getStateFlow<Uri?>(DOCUMENT, null).collectLatest { uri ->
-                chosen.value = uri?.let { ChosenDocument(it, info = null) }
-                if (uri != null) chosen.value = ChosenDocument(uri, documents.describe(uri))
+            saved.getStateFlow<DocumentRef?>(DOCUMENT, null).collectLatest { ref ->
+                chosen.value = ref?.let { ChosenDocument(it, info = null) }
+                if (ref != null) chosen.value = ChosenDocument(ref, documents.describe(ref))
             }
         }
     }
 
-    /** Prend [uri], et oublie ce que l'essai précédent a donné. */
-    fun choose(uri: Uri) {
-        saved[DOCUMENT] = uri
+    /** Prend [ref], et oublie ce que l'essai précédent a donné. */
+    fun choose(ref: DocumentRef) {
+        saved[DOCUMENT] = ref
         passwords = Passwords()
         answered = null
         run.restart()
@@ -76,10 +77,10 @@ class DocumentTool(
 
     /** Traite le document choisi : [request] fait la demande, la sortie prend son nom suivi de [suffix]. */
     fun start(suffix: String, request: (InputRef, WorkspaceRef, Passwords) -> DocumentRequest) {
-        val uri = saved.get<Uri>(DOCUMENT) ?: return
+        val ref = saved.get<DocumentRef>(DOCUMENT) ?: return
         val given = passwords
         val task = ToolTask(
-            inputs = documents.opener(mapOf(INPUT to uri)),
+            inputs = documents.opener(mapOf(INPUT to ref)),
             request = { workspace -> request(INPUT, workspace, given) },
             names = { outputs ->
                 val name = FileNames.output(chosen.value?.info?.name, suffix)

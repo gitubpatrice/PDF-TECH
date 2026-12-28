@@ -1,5 +1,6 @@
 package com.pdftech.pdf_tech
 
+import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -39,6 +40,7 @@ class MainActivity : ComponentActivity() {
         val splash = installSplashScreen()
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        intent.forgetContent()
         keepUntilThemeIsKnown(splash)
         setContent {
             // Suivi, pas lu une fois : il change dès qu'on le choisit, ou qu'une reprise lente finit.
@@ -47,6 +49,16 @@ class MainActivity : ComponentActivity() {
             BarsOf(isDark)
             PdfTechTheme(isDark) { AppNavigation() }
         }
+    }
+
+    /**
+     * L'activité est exportée, et la navigation cherche dans l'`Intent` reçu un écran à ouvrir et ses arguments : elle n'y
+     * trouve rien (D-066, A3). Sur place, et avant elle : recréée par une rotation, l'activité reçoit le même `Intent`.
+     */
+    private fun Intent.forgetContent() {
+        data = null
+        clipData = null
+        replaceExtras(null as Bundle?)
     }
 
     private fun keepUntilThemeIsKnown(splash: SplashScreen) {

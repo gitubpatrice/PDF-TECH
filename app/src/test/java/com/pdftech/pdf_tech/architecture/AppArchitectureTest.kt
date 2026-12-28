@@ -153,6 +153,10 @@ class AppArchitectureTest {
                     "android.provider.DocumentsContract.removeDocument",
                 ),
                 exceptions = mapOf(
+                    "$ROOT.data.files.Documents" to Exemption(
+                        "un document de nos listes, en lecture seule (D-066, A1)",
+                        "android.os.ParcelFileDescriptor.open",
+                    ),
                     "$ROOT.data.legacy.LegacyCopies" to Exemption(
                         "les copies privées de la 1.x, déplacées du cache aux fichiers de l'appli",
                         "java.nio.file.Files.move",

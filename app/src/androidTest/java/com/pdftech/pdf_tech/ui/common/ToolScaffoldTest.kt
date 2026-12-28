@@ -16,6 +16,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
 import com.pdftech.pdf_tech.R
 import com.pdftech.pdf_tech.data.files.DocumentInfo
+import com.pdftech.pdf_tech.data.files.DocumentRef
 import com.pdftech.pdf_tech.data.files.Documents
 import com.pdftech.pdf_tech.data.work.WorkLease
 import com.pdftech.pdf_tech.engine.client.Engine
@@ -48,6 +49,7 @@ class ToolScaffoldTest {
     private val context: Context = ApplicationProvider.getApplicationContext()
     private val engine = StallingEngine()
     private val abandoned = mutableListOf<Uri>()
+    private val input = DocumentRef.Provider("content://essai/document/entree.pdf")
     private val tool = DocumentTool(
         scope = CoroutineScope(Dispatchers.Main.immediate),
         saved = SavedStateHandle(),
@@ -90,12 +92,11 @@ class ToolScaffoldTest {
     /** Un fournisseur en ligne peut tarder : ce n'est pas un document sans nom. */
     @Test
     fun aDocumentIsUnnamedOnlyOnceItsProviderAnswered() {
-        val uri = Uri.parse("content://essai/document/entree.pdf")
-        var document by mutableStateOf(ChosenDocument(uri, info = null))
+        var document by mutableStateOf(ChosenDocument(input, info = null))
         compose.setContent { DocumentCard(document, onChange = {}) }
         text(R.string.document_loading).assertIsDisplayed()
 
-        document = ChosenDocument(uri, DocumentInfo(name = null, size = null))
+        document = ChosenDocument(input, DocumentInfo(name = null, size = null))
 
         text(R.string.document_unnamed).assertIsDisplayed()
     }
@@ -103,7 +104,7 @@ class ToolScaffoldTest {
     private fun text(@StringRes id: Int) = compose.onNodeWithText(context.getString(id))
 
     private fun start() = compose.runOnIdle {
-        tool.choose(Uri.parse("content://essai/document/entree.pdf"))
+        tool.choose(input)
         tool.start(" – pivoté") { input, workspace, passwords -> RotatePages(input, workspace, Rotation.QUARTER, passwords) }
     }
 

@@ -26,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pdftech.pdf_tech.R
+import com.pdftech.pdf_tech.data.files.DocumentRef
 import com.pdftech.pdf_tech.data.files.PDF_TYPE
 import com.pdftech.pdf_tech.data.outputs.Destination
 import com.pdftech.pdf_tech.ui.theme.Spacing
@@ -94,7 +95,9 @@ private fun Settings(
     options: @Composable ColumnScope.() -> Unit,
 ) {
     val document by tool.document.collectAsStateWithLifecycle()
-    val picker = rememberLauncherForActivityResult(OpenDocument()) { uri -> uri?.let(tool::choose) }
+    val picker = rememberLauncherForActivityResult(OpenDocument()) { uri ->
+        uri?.let { tool.choose(DocumentRef.Provider(it)) }
+    }
     val pick = { picker.launch(arrayOf(PDF_TYPE)) }
     val asked = remember(problem) { problem?.let(tool::passwordNeed)?.let(::PasswordEntry) }
     val ready = asked == null || asked.passwords != null

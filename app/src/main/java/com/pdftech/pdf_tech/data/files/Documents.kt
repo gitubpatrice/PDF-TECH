@@ -4,6 +4,7 @@ import android.content.ContentResolver
 import android.content.Context
 import android.net.Uri
 import android.os.CancellationSignal
+import android.os.ParcelFileDescriptor
 import com.pdftech.pdf_tech.core.IoDispatcher
 import com.pdftech.pdf_tech.core.cancelling
 import com.pdftech.pdf_tech.core.loadOrFailure
@@ -14,31 +15,48 @@ import com.pdftech.pdf_tech.engine.contract.InputRef
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.io.FileNotFoundException
 import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * Les documents que l'utilisateur désigne (D-063, C). Seul `content://` s'ouvre, et jamais notre propre fournisseur : un
- * `file://`, ou une URI de lui, reçus d'une autre appli feraient lire nos fichiers privés par notre main.
+ * Les documents que l'utilisateur désigne (D-063, C ; D-066, A). D'une adresse, seul `content://` s'ouvre, et jamais notre
+ * propre fournisseur : un `file://`, ou une URI de lui, reçus d'une autre appli feraient lire nos fichiers privés par notre
+ * main. Un fichier ne s'ouvre que désigné comme tel, par nos listes.
  */
 @Singleton
 class Documents @Inject constructor(
     @param:ApplicationContext private val context: Context,
     @param:IoDispatcher private val io: CoroutineDispatcher,
 ) {
-    /** Ce que dit le fournisseur de [uri] ; rien s'il ne répond pas, ou si [uri] ne s'ouvre pas ici. */
-    suspend fun describe(uri: Uri): DocumentInfo = withContext(io) {
-        if (!isForeignContent(uri)) return@withContext NOTHING_SAID
-        loadOrFailure { cancelling { signal -> context.describeProviderFile(uri, signal) } }.getOrNull() ?: NOTHING_SAID
+    /** Ce qui se sait de [ref] ; rien si son fournisseur ne répond pas, ou s'il ne s'ouvre pas ici. */
+    suspend fun describe(ref: DocumentRef): DocumentInfo = withContext(io) {
+        loadOrFailure {
+            when (ref) {
+                is DocumentRef.Provider -> describeForeign(Uri.parse(ref.uri))
+                is DocumentRef.Local -> describeLocal(File(ref.path))
+            }
+        }.getOrNull() ?: NOTHING_SAID
     }
 
-    /** L'ouvreur que le moteur appelle, pour les entrées [uris] d'une demande. Ce qu'il lève d'autre y devient `OPEN_FAILED`. */
-    fun opener(uris: Map<InputRef, Uri>): InputOpener = InputOpener { input, cancellation ->
-        open(uris.getValue(input), cancellation)
+    /** L'ouvreur que le moteur appelle, pour les entrées [refs] d'une demande. Ce qu'il lève d'autre y devient `OPEN_FAILED`. */
+    fun opener(refs: Map<InputRef, DocumentRef>): InputOpener = InputOpener { input, cancellation ->
+        when (val ref = refs.getValue(input)) {
+            is DocumentRef.Provider -> openForeign(Uri.parse(ref.uri), cancellation)
+            is DocumentRef.Local -> openLocal(File(ref.path))
+        }
     }
 
-    private fun open(uri: Uri, cancellation: CancellationSignal): InputOpening = try {
+    private suspend fun describeForeign(uri: Uri): DocumentInfo? {
+        if (!isForeignContent(uri)) return null
+        return cancelling { signal -> context.describeProviderFile(uri, signal) }
+    }
+
+    private fun describeLocal(file: File): DocumentInfo? =
+        if (file.isFile) DocumentInfo(FileNames.safe(file.name), file.length()) else null
+
+    private fun openForeign(uri: Uri, cancellation: CancellationSignal): InputOpening = try {
         if (isForeignContent(uri)) {
             InputOpening.Opened(context.openProviderFile(uri, READ, cancellation))
         } else {
@@ -48,6 +66,13 @@ class Documents @Inject constructor(
         InputOpening.Unavailable(InputProblem.NOT_FOUND)
     } catch (expected: SecurityException) {
         InputOpening.Unavailable(InputProblem.ACCESS_LOST)
+    }
+
+    /** Android dit « introuvable » d'un fichier qu'il ne laisse plus lire : s'il est là, c'est l'accès qui est perdu. */
+    private fun openLocal(file: File): InputOpening = try {
+        InputOpening.Opened(ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY))
+    } catch (expected: FileNotFoundException) {
+        InputOpening.Unavailable(if (file.exists()) InputProblem.ACCESS_LOST else InputProblem.NOT_FOUND)
     }
 
     /** L'autorité peut porter un utilisateur (`10@autorité`) : Android la lit après le dernier `@`, chez le même fournisseur. */

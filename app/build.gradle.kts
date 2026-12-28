@@ -9,6 +9,7 @@ plugins {
     alias(libs.plugins.android.application)
     // Pas de `org.jetbrains.kotlin.android` : AGP 9 compile Kotlin lui-même.
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.kotlin.parcelize)
     alias(libs.plugins.hilt)
     alias(libs.plugins.ksp)
 }
