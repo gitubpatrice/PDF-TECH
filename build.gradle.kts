@@ -1,6 +1,8 @@
 // Build racine de PDF Tech. Aucun numéro de version ici : tous vivent dans gradle/libs.versions.toml.
 // Recopié de Read Files Tech (`build.gradle.kts`, commit 3f474a8) le 2026-12-08 (D-016).
 
+import io.gitlab.arturbosch.detekt.Detekt
+
 // La version du compilateur Kotlin, comme vrai plafond (mécanisme d'App Manager Tech, où il a été mesuré).
 // Sous AGP 9, le plugin Gradle de Kotlin est une dépendance d'AGP lui-même, et Gradle garde la version la
 // PLUS HAUTE demandée : un AGP futur pourrait monter le compilateur au-delà de ce que CodeQL accepte sans
@@ -47,6 +49,14 @@ allprojects {
     }
 }
 
+// Une fonction `@Test` qui rend une valeur (`= assertThat(…).containsAtLeast(…)`) n'est pas jouée : JUnit 6 n'en fait
+// qu'un avertissement, et la suite reste verte. Ici, c'est un échec (vu le 2026-12-28 : deux tests sur six).
+allprojects {
+    tasks.withType<Test>().configureEach {
+        systemProperty("junit.platform.discovery.issue.severity.critical", "WARNING")
+    }
+}
+
 // detekt, bloquant, sans liste d'exceptions tolérées (baseline) : config/detekt/detekt.yml.
 allprojects {
     apply(plugin = rootProject.libs.plugins.detekt.get().pluginId)
@@ -63,5 +73,23 @@ allprojects {
 
     dependencies {
         add("detektPlugins", rootProject.libs.detekt.formatting)
+    }
+}
+
+// Les règles de detekt, chacune vue échouer (R-26 ; D-064, C) : les fichiers fautifs, avec la même configuration.
+// Signaler y est le bon résultat : c'est tools/check-detekt-faults.py, sur le rapport, qui juge.
+tasks.register<Detekt>("detektFaults") {
+    description = "Analyse les fichiers fautifs de config/detekt/fautes"
+    setSource(files("config/detekt/fautes"))
+    config.setFrom(files("config/detekt/detekt.yml"))
+    buildUponDefaultConfig = true
+    ignoreFailures = true
+    // Le rapport se juge : jamais celui d'une analyse passée.
+    outputs.upToDateWhen { false }
+    outputs.cacheIf { false }
+    reports {
+        listOf(html, sarif, md, txt).forEach { it.required = false }
+        xml.required = true
+        xml.outputLocation = layout.buildDirectory.file("reports/detekt/faults.xml")
     }
 }
