@@ -2,7 +2,9 @@ package com.pdftech.pdf_tech.engine.service
 
 import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.Truth.assertWithMessage
+import com.pdftech.pdf_tech.engine.contract.Outcome
 import com.pdftech.pdf_tech.engine.contract.RenderOnlyReason
+import com.pdftech.pdf_tech.engine.contract.Session
 import com.pdftech.pdf_tech.engine.contract.SessionState
 import com.pdftech.pdf_tech.engine.document.Corpus
 import org.junit.Test
@@ -36,8 +38,9 @@ internal class SessionAnalysisCorpusTest : SessionHarness(EngineService::class.j
         assertThat(expected.values).containsAtLeastElementsIn(covered)
 
         val wrong = expected.mapNotNull { (name, outcome) ->
-            val seen = analysisOf(Corpus.file(name))
-            "$name : ${seen ?: NO_SESSION}, attendu ${outcome ?: NO_SESSION}".takeIf { seen != outcome }
+            var refusal: Outcome<Session>? = null
+            val seen = analysisOf(Corpus.file(name)) { refusal = it }
+            "$name : ${seen ?: refusal}, attendu ${outcome ?: NO_SESSION}".takeIf { seen != outcome }
         }
 
         assertWithMessage("plafonds de l'analyse : ${limits.heapBound.map { it.ceiling }}").that(wrong).isEmpty()

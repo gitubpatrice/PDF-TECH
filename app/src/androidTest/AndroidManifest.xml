@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- L'APK de test de l'appli : un lecteur de PDF et un fournisseur de documents d'essai, sous sa propre identité, aux conditions qu'Android
+     impose à tout fournisseur de documents (exporté, gardé par MANAGE_DOCUMENTS, permissions données URI par URI). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <provider
+            android:name="com.pdftech.pdf_tech.testing.FickleProvider"
+            android:authorities="${applicationId}.documents"
+            android:exported="true"
+            android:grantUriPermissions="true"
+            android:permission="android.permission.MANAGE_DOCUMENTS">
+            <intent-filter>
+                <action android:name="android.content.action.DOCUMENTS_PROVIDER" />
+            </intent-filter>
+        </provider>
+        <!-- Ce que le test lui dicte : Android réserve MANAGE_DOCUMENTS au système, et refuse à l'appli jusqu'à `call`. -->
+        <provider
+            android:name="com.pdftech.pdf_tech.testing.FickleControls"
+            android:authorities="${applicationId}.controls"
+            android:exported="true" />
+        <activity
+            android:name="com.pdftech.pdf_tech.testing.FakeReader"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" android:mimeType="application/pdf" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

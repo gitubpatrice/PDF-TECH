@@ -1,5 +1,9 @@
 package com.pdftech.pdf_tech.engine.service
 
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.Intent
+import android.content.ServiceConnection
 import android.os.Process
 import android.os.SystemClock
 import android.util.Log
@@ -7,7 +11,14 @@ import com.google.common.truth.Truth.assertThat
 import com.pdftech.pdf_tech.engine.client.EngineConnection
 import com.pdftech.pdf_tech.engine.client.EngineProcess
 import com.pdftech.pdf_tech.engine.client.IEngineService
+import com.pdftech.pdf_tech.engine.client.JobEnd
+import com.pdftech.pdf_tech.engine.client.JobResult
+import com.pdftech.pdf_tech.engine.client.SessionListener
+import com.pdftech.pdf_tech.engine.client.SessionOpening
 import com.pdftech.pdf_tech.engine.client.StopCause
+import com.pdftech.pdf_tech.engine.client.stopOrphan
+import com.pdftech.pdf_tech.engine.contract.Outcome
+import com.pdftech.pdf_tech.engine.contract.Refusal
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -16,6 +27,8 @@ import org.junit.Test
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.concurrent.thread
 
 /**
  * Le processus `:pdf` côté appli et ses usagers (D-062, A) : la cause d'un arrêt, dite à chacun ; le lien suivant,
@@ -94,6 +107,177 @@ internal class EngineProcessTest : FrontierHarness() {
         }
     }
 
+    /**
+     * Le lien suivant ne se lie qu'une fois la mort de `:pdf` vue par Android, que l'arrêté ait encore un usager ou que
+     * le dernier soit parti aussitôt, comme après un refus. Lié plus tôt, le service partirait dans le processus mourant,
+     * et Android le relancerait quand il veut ([EngineProcess]).
+     */
+    @Test
+    fun theNextLinkBindsOnlyOnceAndroidSawTheDeath() {
+        val seenAtBinding = CopyOnWriteArrayList<Int?>()
+        val watched = object : ContextWrapper(context) {
+            override fun getApplicationContext(): Context = this
+
+            override fun bindService(service: Intent, connection: ServiceConnection, flags: Int): Boolean {
+                seenAtBinding += pidOf(PROBE)
+                return super.bindService(service, connection, flags)
+            }
+        }
+        val process = EngineProcess(watched, service)
+        listOf(false, true).forEach { leaves ->
+            var use = process.acquire()
+            val link = process.link().also { engineOf(it) }
+            seenAtBinding.clear()
+
+            link.stop(StopCause.RendererSpoiled)
+            if (leaves) {
+                use.close()
+                use = process.acquire()
+            }
+            use.use { engineOf(process.link()) }
+
+            assertThat(seenAtBinding).containsExactly(null)
+        }
+    }
+
+    /**
+     * L'ancien lien est délié avant la liaison du neuf, même demandé dans l'avis de mort, que l'ancien donne avant de se
+     * délier de lui-même : l'avis est retenu ici jusqu'à la liaison du neuf.
+     */
+    @Test
+    fun aLinkAskedFromTheDeathNoticeBindsOnlyAfterTheOldOneIsUnbound() {
+        val events = CopyOnWriteArrayList<String>()
+        val rebound = CountDownLatch(2)
+        val watched = object : ContextWrapper(context) {
+            override fun getApplicationContext(): Context = this
+
+            override fun bindService(service: Intent, connection: ServiceConnection, flags: Int): Boolean {
+                events += "lié"
+                rebound.countDown()
+                return super.bindService(service, connection, flags)
+            }
+
+            override fun unbindService(connection: ServiceConnection) {
+                events += "délié"
+                super.unbindService(connection)
+            }
+        }
+        val process = EngineProcess(watched, service)
+        process.acquire().use {
+            val link = process.link().also { engineOf(it) }
+            val next = CompletableDeferred<IEngineService?>()
+            link.whenStopped {
+                val asked = process.link()
+                thread { next.complete(runBlocking { asked.ready() }) }
+                rebound.await(DEATH_MILLIS, TimeUnit.MILLISECONDS)
+            }
+
+            link.stop(StopCause.Watchdog)
+
+            assertThat(runBlocking { withTimeout(TIMEOUT_MILLIS) { next.await() } }).isNotNull()
+        }
+
+        assertThat(events).containsExactly("lié", "délié", "lié", "délié").inOrder()
+    }
+
+    /**
+     * Le dernier usager parti, un usager qui arrive pendant la déliaison l'attend, et ne lie le sien qu'après (D-063,
+     * A3). L'ordre inverse est celui qu'aucun Android ne sert à coup sûr ([EngineProcess]).
+     */
+    @Test
+    fun aUserWhoArrivesDuringTheUnbindingBindsOnlyAfterIt() {
+        val events = CopyOnWriteArrayList<String>()
+        val unbinding = CountDownLatch(1)
+        val slowToUnbind = object : ContextWrapper(context) {
+            override fun getApplicationContext(): Context = this
+
+            override fun bindService(service: Intent, connection: ServiceConnection, flags: Int): Boolean {
+                events += "lié"
+                return super.bindService(service, connection, flags)
+            }
+
+            override fun unbindService(connection: ServiceConnection) {
+                unbinding.countDown()
+                Thread.sleep(UNBINDING_MILLIS)
+                super.unbindService(connection)
+                events += "délié"
+            }
+        }
+        val process = EngineProcess(slowToUnbind, service)
+        val last = process.acquire()
+        engineOf(process.link())
+
+        val leaving = thread { last.close() }
+        assertThat(unbinding.await(DEATH_MILLIS, TimeUnit.MILLISECONDS)).isTrue()
+        process.acquire().use { engineOf(process.link()) }
+        leaving.join()
+
+        assertThat(events).containsExactly("lié", "délié", "lié", "délié").inOrder()
+    }
+
+    /**
+     * Un lien délié n'arrête plus `:pdf` : le système l'a gardé, et un autre lien s'en sert (D-063, A3). Un second
+     * [EngineProcess] tient ici la place de ce lien suivant, pour que `:probe` soit à coup sûr le même processus.
+     */
+    @Test
+    fun aLateStopOfAnUnboundLinkSparesTheEngineAnotherLinkUses() {
+        val late = readyLink()
+        val next = EngineProcess(context, service)
+        next.acquire().use {
+            val link = next.link()
+            val pid = engineOf(link).pid()
+            val died = CountDownLatch(1)
+            link.whenStopped { died.countDown() }
+            assertThat(engineOf(late).pid()).isEqualTo(pid)
+
+            use.close()
+            late.stop(StopCause.Watchdog)
+
+            assertThat(died.await(SPARED_MILLIS, TimeUnit.MILLISECONDS)).isFalse()
+            assertThat(engineOf(link).pid()).isEqualTo(pid)
+        }
+    }
+
+    /**
+     * L'appli délie `:pdf` dès qu'elle apprend un refus : s'il a perdu PdfRenderer (Android 8), il doit alors être déjà
+     * arrêté (D-063, A3). Sinon Android le garde en cache, et chaque ouverture suivante y échoue.
+     */
+    @Test
+    fun aSpoiledEngineIsStoppedBeforeTheAppLearnsTheRefusal() {
+        val link = readyLink()
+        val died = CountDownLatch(1)
+        link.whenStopped { died.countDown() }
+        val listener = SessionListener(link)
+        listener.opening.invokeOnCompletion { use.close() }
+
+        listener.notOpened(JobResult(JobEnd.Refused(listOf(Refusal.Unreadable)), spoilsRenderer = true))
+
+        assertThat(died.await(DEATH_MILLIS, TimeUnit.MILLISECONDS)).isTrue()
+        val opening = runBlocking { listener.opening.await() } as SessionOpening.NotOpened
+        assertThat(opening.toOutcome()).isEqualTo(Outcome.Refused(listOf(Refusal.Unreadable)))
+    }
+
+    /**
+     * Un `:pdf` d'une vie précédente est mort, pour Android aussi, quand la main revient (D-063, B4). La mort est souvent
+     * vue si vite que ne pas l'attendre ne se remarquerait pas : le test compte aussi le regard d'après l'arrêt.
+     */
+    @Test
+    fun anOrphanIsDeadOnceItIsStopped() {
+        val orphan = engineOf(process.link()).pid()
+        val looks = AtomicInteger()
+        val watched = object : ContextWrapper(context) {
+            override fun getSystemService(name: String): Any? {
+                if (name == ACTIVITY_SERVICE) looks.incrementAndGet()
+                return super.getSystemService(name)
+            }
+        }
+
+        assertThat(runBlocking { stopOrphan(watched, service) }).isTrue()
+
+        assertThat(pidOf(PROBE)).isNotEqualTo(orphan)
+        assertThat(looks.get()).isAtLeast(2)
+    }
+
     private fun readyLink(): EngineConnection = process.link().also { engineOf(it) }
 
     private fun engineOf(link: EngineConnection): IEngineService =
@@ -103,5 +287,11 @@ internal class EngineProcessTest : FrontierHarness() {
         const val TAG = "EngineProcessTest"
         const val USERS = 2
         const val DEATHS = 3
+
+        /** Assez pour qu'un usager qui n'attendrait pas la déliaison se lie avant sa fin. */
+        const val UNBINDING_MILLIS = 500L
+
+        /** Assez pour que l'avis d'une mort arrive : il suit l'arrêt de quelques dizaines de millisecondes. */
+        const val SPARED_MILLIS = 1_000L
     }
 }

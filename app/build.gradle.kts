@@ -9,6 +9,8 @@ plugins {
     alias(libs.plugins.android.application)
     // Pas de `org.jetbrains.kotlin.android` : AGP 9 compile Kotlin lui-même.
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.hilt)
+    alias(libs.plugins.ksp)
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -137,6 +139,11 @@ android {
         buildConfigField("String", "FLUTTER_APPLICATION_ID", "\"$baseApplicationId\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    // Le corpus de PDF d'essai, comme pour les tests du moteur (engine/build.gradle.kts) : une seule copie.
+    sourceSets {
+        getByName("androidTest").assets.directories.add(rootProject.layout.projectDirectory.dir("corpus").asFile.path)
     }
 
     signingConfigs {
@@ -289,17 +296,37 @@ dependencies {
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.lifecycle.runtime.compose)
+    implementation(libs.androidx.lifecycle.viewmodel.compose)
+    implementation(libs.androidx.navigation.compose)
+    implementation(libs.androidx.splashscreen)
 
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
     implementation(libs.compose.ui.tooling.preview)
     implementation(libs.compose.material3)
+    // R8 n'en garde que les icônes employées.
+    implementation(libs.compose.material.icons.extended)
+
+    implementation(libs.hilt.android)
+    ksp(libs.hilt.android.compiler)
+    implementation(libs.hilt.lifecycle.viewmodel.compose)
 
     debugImplementation(libs.compose.ui.tooling)
+    // L'activité vide où un test pose un écran seul.
+    debugImplementation(libs.compose.ui.test.manifest)
 
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter.api)
     testRuntimeOnly(libs.junit.jupiter.engine)
     testRuntimeOnly(libs.junit.platform.launcher)
+    testImplementation(libs.coroutines.test)
     testImplementation(libs.truth)
+
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.core)
+    androidTestImplementation(platform(libs.compose.bom))
+    androidTestImplementation(libs.compose.ui.test.junit4)
+    androidTestImplementation(libs.coroutines.test)
+    androidTestImplementation(libs.truth)
 }

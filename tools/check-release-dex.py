@@ -58,10 +58,13 @@ if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 # Impressions sur System.out ou System.err relues, par classe d'origine : (nombre exact de lectures, ce qui est
-# imprimé). Relu le 2026-12-08 sur la release de l'étape 1 du socle (Compose BOM 2026.09.00).
+# imprimé). Relu le 2026-12-08 sur la release de l'étape 1 du socle (Compose BOM 2026.09.00) ; `FocusRequester`, que les
+# champs de mot de passe utilisent, le 2026-12-27 : un `println` d'une chaîne constante du dex.
 STDIO_REVIEWED: dict[str, tuple[int, str]] = {
     "androidx.compose.ui.focus.FocusOwnerImpl": (
         2, "Compose : avertissements « FocusRelatedWarning » à texte fixe, pour le développeur"),
+    "androidx.compose.ui.focus.FocusRequester": (
+        1, "Compose : avertissement « FocusRelatedWarning » à texte fixe, pour le développeur"),
     "androidx.compose.ui.platform.AndroidComposeView": (
         3, "Compose : avertissements « FocusRelatedWarning » à texte fixe, pour le développeur"),
 }

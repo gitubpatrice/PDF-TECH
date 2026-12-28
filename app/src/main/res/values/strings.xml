@@ -5,5 +5,138 @@
 <resources>
     <!-- La marque, la même dans toutes les langues. -->
     <string name="app_name" translatable="false">PDF Tech</string>
-    <string name="under_construction">PDF Tech 2.0 is under construction. Keep using PDF Tech 1.x for your documents.</string>
+    <!-- Actions. -->
+    <string name="action_back">Back</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_continue">Continue</string>
+    <string name="action_retry">Try again</string>
+    <string name="action_open">Open</string>
+    <string name="action_share">Share</string>
+    <string name="action_save_as">Save as…</string>
+    <string name="action_back_to_settings">Back to the settings</string>
+    <string name="action_understood">Got it</string>
+
+    <!-- Pivoter. -->
+    <string name="tool_rotate_title">Rotate</string>
+    <string name="tool_rotate_summary">Turn all the pages</string>
+    <string name="tool_rotate_action">Rotate the pages</string>
+    <string name="rotate_choice">Rotation</string>
+    <string name="rotate_right">90° right</string>
+    <string name="rotate_half">180°</string>
+    <string name="rotate_left">90° left</string>
+    <string name="rotate_explained">Each page turns from the position it is shown in today.</string>
+    <string name="rotate_output_suffix">rotated</string>
+
+    <!-- L'écran commun des outils. -->
+    <string name="document_pick">Choose a document</string>
+    <string name="document_change">Change</string>
+    <string name="document_unnamed">Unnamed document</string>
+    <string name="document_loading">Reading the name…</string>
+    <string name="state_checking">Checking the document…</string>
+    <string name="state_running">Working…</string>
+    <string name="state_publishing">Saving…</string>
+    <string name="state_cancelling">Cancelling…</string>
+    <string name="consent_title">Before you continue</string>
+    <string name="consent_changed">The document has changed since it was checked. It has just been checked again.</string>
+    <string name="leave_title">Stop the work?</string>
+    <string name="leave_text">Nothing will be saved. Your document stays as it is.</string>
+    <string name="leave_text_saving">If saving has already started, it may still finish.</string>
+    <string name="leave_stop">Stop</string>
+    <string name="leave_stay">Stay</string>
+    <string name="saved_title">Document saved</string>
+    <string name="saved_in_app_folder">In the phone’s Documents/PDF Tech folder.</string>
+    <string name="open_no_app">No app on this phone opens PDF files.</string>
+    <string name="open_file_gone">This file can no longer be opened: it may have been deleted or moved.</string>
+    <string name="not_saved">The document is ready, but it could not be saved.</string>
+    <string name="not_saved_elsewhere">It could not be saved in the place you chose. The file saved earlier is still there.</string>
+    <string name="not_saved_left">An incomplete file could not be removed: %1$s</string>
+    <string name="not_saved_unrestored">“%1$s” could not be restored. PDF Tech kept its previous content: you will find it on the app’s main page.</string>
+
+    <!-- L'accueil : une publication que la mort de l'appli a coupée. -->
+    <string name="interrupted_title">A save was interrupted</string>
+    <string name="interrupted_count">Files saved: %1$d of %2$d.</string>
+    <string name="interrupted_incomplete">May be incomplete: %1$s</string>
+
+    <!-- L'accueil : un document dont le remplacement ne s'est pas fini. -->
+    <string name="rescue_title">A document was not completely replaced</string>
+    <string name="rescue_text">“%1$s” may be incomplete, or may have changed since. PDF Tech kept its previous content.</string>
+    <string name="rescue_text_unknown">The document can no longer be identified, but PDF Tech kept its previous content.</string>
+    <string name="rescue_unknown_name">Recovered document.pdf</string>
+    <string name="rescue_restore">Restore the previous content</string>
+    <string name="rescue_save">Save the previous content as…</string>
+    <string name="rescue_delete">Delete the previous content</string>
+    <string name="rescue_delete_title">Delete the previous content?</string>
+    <string name="rescue_delete_text">It may be the only copy left of the original document.</string>
+    <string name="rescue_delete_confirm">Delete</string>
+    <string name="rescue_not_restored">The document could not be restored. Its previous content is still kept.</string>
+    <string name="rescue_not_saved">The previous content could not be saved. PDF Tech still has it.</string>
+    <string name="rescue_handed_over">The previous content was handed to the app you chose. Check that it opens there before deleting it here.</string>
+
+    <!-- Les refus du moteur : rien n'a été écrit. -->
+    <string name="refusal_unreadable">This file cannot be read: it is damaged, or it is not a PDF.</string>
+    <string name="refusal_password_required">This document is protected by a password.</string>
+    <string name="refusal_wrong_password">This password does not open the document.</string>
+    <string name="refusal_certificate_encryption">This document is encrypted for its recipients’ certificates. No password opens it.</string>
+    <string name="refusal_unknown_encryption">This document is encrypted in a way PDF Tech cannot handle.</string>
+    <string name="refusal_right_denied">This document does not allow you to %1$s. Only its owner’s password lifts this restriction.</string>
+    <string name="refusal_certified">This document’s author has certified it. %1$s</string>
+    <string name="refusal_signature_locked">A signature locks this document. %1$s</string>
+    <string name="refusal_locked_field">A signature locks the field “%1$s”.</string>
+    <string name="refusal_repair_needs_both_passwords">This protected document is damaged. Repairing it takes both its passwords: the one that opens it and the owner’s.</string>
+    <string name="refusal_repair_cannot_keep_passwords">This protected document is damaged, and repairing it would not keep its passwords as they are.</string>
+    <string name="refusal_not_the_owner_password">The first password is not the owner’s.</string>
+    <string name="refusal_wrong_user_password">The second password is not the one that opens the document.</string>
+    <string name="refusal_plan_changed">The document changed during the work.</string>
+    <string name="refusal_needs_consent">This work needs a consent that was not given.</string>
+    <string name="refusal_not_enough_space">There is not enough space on the phone: free up %1$s more.</string>
+    <string name="refusal_too_many_sessions">Two documents are already open. Close one first.</string>
+
+    <!-- Les plafonds. -->
+    <string name="too_large_file">This document is over %1$s, the size this tool accepts.</string>
+    <string name="too_large_encrypted_file">This protected document is over %1$s, the size this tool accepts for a protected document.</string>
+    <string name="too_large_pages">This document has too many pages for this tool (maximum: %1$d).</string>
+    <string name="too_large_complex">This document is too complex for this phone.</string>
+
+    <!-- Un droit refusé, dans refusal_right_denied. -->
+    <string name="right_print">print it</string>
+    <string name="right_modify">change it</string>
+    <string name="right_extract">copy its content</string>
+    <string name="right_annotate">annotate it</string>
+    <string name="right_fill">fill in its fields</string>
+    <string name="right_assemble">change its pages</string>
+
+    <!-- Ce qu'une signature permet encore, dans refusal_certified et refusal_signature_locked. -->
+    <string name="allowed_none">It allows no more changes.</string>
+    <string name="allowed_form_filling">Only its fields can still be filled in.</string>
+    <string name="allowed_annotations">It can only be filled in and annotated.</string>
+
+    <!-- Les échecs : rien n'a été enregistré. -->
+    <string name="failure_engine_stopped">The work stopped before the end. Try again; if it happens again, this document is blocking it.</string>
+    <string name="failure_out_of_memory">This document needs more memory than this phone gives.</string>
+    <string name="failure_internal">An unexpected error stopped the work.</string>
+    <string name="failure_storage_full">The storage is full. Free up some space, then try again.</string>
+    <string name="input_not_found">The document is no longer where it was.</string>
+    <string name="input_access_lost">PDF Tech no longer has access to this document. Choose it again.</string>
+    <string name="input_not_read">The app that holds this document could not hand it over to be read.</string>
+
+    <!-- Ce que le travail coûte, à accepter ; puis les avis. -->
+    <string name="consequence_signature_lost">This document is signed but damaged: repairing it will lose its signature. Your original does not change.</string>
+    <string name="consequence_usage_rights_lost">Adobe Reader unlocks special features for this document. The modified copy will lose them.</string>
+    <string name="consequence_history_kept">The change will be added at the end of the file: what it held before will remain readable in it. Keep it in mind before sharing it.</string>
+    <string name="notice_signed_revision_kept">This document is signed. Its signature stays valid for the signed version; readers will show that it was changed afterwards.</string>
+
+    <!-- Pourquoi la sortie n'est pas enregistrée. -->
+    <string name="publish_access_lost">PDF Tech is not allowed to write there.</string>
+    <string name="publish_destination_missing">The chosen place no longer exists.</string>
+    <string name="publish_name_refused">This file name is not accepted there.</string>
+    <string name="publish_already_there">A file with this name already exists. It was not touched: choose another name.</string>
+    <string name="publish_in_use">PDF Tech is already writing to this document, or has kept its previous content: see the app’s main page.</string>
+    <string name="publish_other">Saving there failed.</string>
+
+    <!-- La saisie d'un mot de passe. -->
+    <string name="password_label">Password</string>
+    <string name="password_owner_label">Owner’s password</string>
+    <string name="password_user_label">Password that opens the document</string>
+    <string name="password_show">Show the password</string>
+    <string name="password_hide">Hide the password</string>
 </resources>

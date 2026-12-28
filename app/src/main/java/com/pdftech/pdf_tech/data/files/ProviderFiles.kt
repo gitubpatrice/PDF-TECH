@@ -1,0 +1,59 @@
+package com.pdftech.pdf_tech.data.files
+
+import android.content.Context
+import android.net.Uri
+import android.os.CancellationSignal
+import android.os.ParcelFileDescriptor
+import android.os.RemoteException
+import android.provider.DocumentsContract
+import android.provider.OpenableColumns
+import java.io.FileNotFoundException
+import java.io.IOException
+
+/** Le type des documents que l'appli reçoit et rend. */
+const val PDF_TYPE = "application/pdf"
+
+/** Ce qu'un fournisseur dit d'un document : ni l'un ni l'autre n'est sûr, ni même toujours donné. */
+data class DocumentInfo(
+    /** Sans danger ([FileNames.safe]) ; nul s'il n'en donne pas. */
+    val name: String?,
+    /** Annoncée, jamais vérifiée : à montrer, pas à croire. */
+    val size: Long?,
+)
+
+/** Ce que dit de [uri] son fournisseur, le seul endroit où un nom reçu se lit (D-063, C3) ; nul s'il n'en dit rien. */
+internal fun Context.describeProviderFile(uri: Uri, cancellation: CancellationSignal): DocumentInfo? {
+    val columns = arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)
+    return contentResolver.query(uri, columns, null, null, null, cancellation)?.use { row ->
+        if (!row.moveToFirst()) return null
+        val name = row.getColumnIndex(OpenableColumns.DISPLAY_NAME).takeIf { it >= 0 }?.let(row::getString)
+        val size = row.getColumnIndex(OpenableColumns.SIZE).takeIf { it >= 0 && !row.isNull(it) }?.let(row::getLong)
+        DocumentInfo(name?.let(FileNames::safe), size)
+    }
+}
+
+/**
+ * Le fichier de [uri], ouvert dans [mode] chez son fournisseur : en ligne, il peut faire attendre des minutes, et
+ * [cancellation] va jusqu'à lui.
+ *
+ * Chez un fournisseur de documents, `openFileDescriptor` le perdrait : en lecture, Android passe par `openTypedAssetFile`,
+ * que `DocumentsProvider` sert sans le signal reçu. Un document en ligne continuerait à se télécharger une fois l'outil
+ * quitté. Un fournisseur que `isDocumentUri` ne verrait pas ne perd que cela.
+ */
+internal fun Context.openProviderFile(uri: Uri, mode: String, cancellation: CancellationSignal?): ParcelFileDescriptor {
+    val descriptor = if (DocumentsContract.isDocumentUri(this, uri)) {
+        openDocument(uri, mode, cancellation)
+    } else {
+        contentResolver.openFileDescriptor(uri, mode, cancellation)
+    }
+    return descriptor ?: throw FileNotFoundException("rien d'ouvert")
+}
+
+private fun Context.openDocument(uri: Uri, mode: String, cancellation: CancellationSignal?): ParcelFileDescriptor? {
+    val provider = contentResolver.acquireUnstableContentProviderClient(uri) ?: throw FileNotFoundException("fournisseur absent")
+    return try {
+        provider.use { it.openFile(uri, mode, cancellation) }
+    } catch (dead: RemoteException) {
+        throw IOException(dead)
+    }
+}

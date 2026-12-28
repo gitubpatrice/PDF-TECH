@@ -139,13 +139,17 @@ internal abstract class SessionHarness(
     /**
      * L'issue de l'analyse d'une session de [file], fermée et libérée avant la suivante : sa place analysée est libre
      * pour elle ; nulle si la session ne s'ouvre pas. Son ouverture a le délai de sa taille ([timeoutFor]) : sous
-     * Android 8, un chiffré se copie en entier avant de se montrer (B.5.3, la copie de précaution).
+     * Android 8, un chiffré se copie en entier avant de se montrer (B.5.3, la copie de précaution). [refused] reçoit ce qui
+     * l'a empêchée de s'ouvrir.
      */
-    protected fun analysisOf(file: File): SessionState? {
+    protected fun analysisOf(file: File, refused: (Outcome<Session>) -> Unit = {}): SessionState? {
         val opening = tracked(timeoutFor(file)) {
             sessions.open(InputRef(0), null, newWorkspace(), analysis = true, opener(file))
         }
-        if (opening !is Outcome.Done) return null
+        if (opening !is Outcome.Done) {
+            refused(opening)
+            return null
+        }
         val outcome = analysed(opening.value)
         opening.value.close()
         ended(opening.value)
@@ -270,14 +274,14 @@ internal abstract class SessionHarness(
         val component = ComponentName(context, probe)
         val link = EngineConnection(context, component)
         try {
-            engineJobs(NEVER_MILLIS, EngineProcess(context, component)).use { jobs ->
-                val engine = runBlocking { withTimeout(TIMEOUT_MILLIS) { checkNotNull(link.ready()) } }
-                val probePid = checkNotNull(pidOf(PROBE))
-                try {
-                    use(engine, jobs)
-                } finally {
-                    stopped(probePid)
-                }
+            // [link] tient `:probe` : le client des tâches n'a pas à le tenir.
+            val jobs = engineJobs(NEVER_MILLIS, EngineProcess(context, component))
+            val engine = runBlocking { withTimeout(TIMEOUT_MILLIS) { checkNotNull(link.ready()) } }
+            val probePid = checkNotNull(pidOf(PROBE))
+            try {
+                use(engine, jobs)
+            } finally {
+                stopped(probePid)
             }
         } finally {
             link.close()

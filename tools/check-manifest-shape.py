@@ -90,11 +90,11 @@ REQUIRED_APPLICATION_ATTRIBUTES = {
     "localeConfig": "@xml/_generated_res_locale_config",
 }
 
-# The FileProvider, same authority as the 1.13.7 (docs D-014): never exported, per-URI grants only. None at this
-# step: the phase that shares files sets FILE_PROVIDER_DECLARED to True, and from then on it must be there once.
+# The FileProvider, same authority as the 1.13.7 (docs D-014): never exported, per-URI grants only. Declared with the
+# publication gate (docs D-063, E3), it must be there once.
 FILE_PROVIDER = "androidx.core.content.FileProvider"
 FILE_PROVIDER_ATTRIBUTES = {"exported": "false", "grantUriPermissions": "true"}
-FILE_PROVIDER_DECLARED = False
+FILE_PROVIDER_DECLARED = True
 
 # The engine's service, in its private process, reachable by the app's own processes only (docs D-060, decision 9).
 # Literals, compared exactly: a resource reference could hold "true", or another process name.

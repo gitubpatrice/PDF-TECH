@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Le dessin de l'icône, entier dans le cercle où l'écran de démarrage le montre : ce cercle fait les 2/3 de l'icône
+     (Android : 192 dp pour 288), et ce qui en sort est coupé. Son point coloré le plus loin du centre est à 0.705 du
+     côté (mesuré sur le PNG xxxhdpi, dont les coins sont blancs, comme le fond) ; avec 28 % de marge de chaque côté, il est
+     à 0.310, sous le tiers. -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/ic_launcher_foreground"
+    android:inset="28%" />

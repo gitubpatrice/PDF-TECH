@@ -12,10 +12,23 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="remove" />
 
     <!--
+        Publier dans Documents/PDF Tech/ sous Android 8 et 9 (D-063, E3) ; demandées à la première publication, et
+        refusées, « Enregistrer sous… » reste. Android 8.0 veut les deux (ui/common/SharedStorage.kt). Depuis
+        Android 10, MediaStore n'en demande aucune.
+    -->
+    <uses-permission
+        android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="28" />
+    <uses-permission
+        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="28" />
+
+    <!--
         allowBackup, fullBackupContent, dataExtractionRules : comme la 1.13.7. Aucune donnée de l'appli ne part
         dans une sauvegarde en ligne ni dans un transfert d'appareil (tools/check-manifest-shape.py).
     -->
     <application
+        android:name=".PdfTechApplication"
         android:label="${appLabel}"
         android:icon="@mipmap/launcher_icon"
         android:allowBackup="false"
@@ -42,6 +55,20 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!--
+            Les sorties publiées sous Android 8 et 9, prêtées une à une à l'appli qui les ouvre (D-063, F6). L'autorité
+            est celle de la 1.13.7 (D-014) ; res/xml/file_paths.xml borne ce qu'il peut servir.
+        -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
 
         <!--
             androidx.startup lance au démarrage les initialiseurs que ses bibliothèques déclarent. Celui

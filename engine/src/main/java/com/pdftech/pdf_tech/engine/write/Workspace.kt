@@ -159,8 +159,8 @@ internal class Workspace(
         /** Le dossier de la copie de l'entrée, dans l'espace (D-057). */
         const val INPUT = "input"
 
-        /** Le dossier des sorties, dans l'espace : la porte les y lit (D-053, D-057). */
-        const val OUT = "out"
+        /** Le dossier des sorties, dans l'espace ([WorkspaceRef.outputIn]). */
+        const val OUT = WorkspaceRef.OUT
 
         /** Le dossier de la copie réécrite d'une session, le temps de la créer sans nom (D-062, B.5.3). */
         const val VIEW = "view"

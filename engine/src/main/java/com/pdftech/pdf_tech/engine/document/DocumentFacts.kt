@@ -1,6 +1,6 @@
 package com.pdftech.pdf_tech.engine.document
 
-import com.pdftech.pdf_tech.engine.contract.Password
+import com.pdftech.pdf_tech.engine.contract.Passwords
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import java.io.IOException
 
@@ -25,14 +25,14 @@ internal class DocumentFacts(
 ) {
     companion object {
         /**
-         * Les faits de [document], ouvert avec [password], dont les octets sont [bytes] ; [checkpoint] à chaque page.
+         * Les faits de [document], ouvert avec [passwords], dont les octets sont [bytes] ; [checkpoint] à chaque page.
          *
          * @throws IOException une partie du document ne se lit pas, ou il nomme un chiffrement que l'ouverture n'a pas
          *   appliqué.
          */
-        fun read(document: PDDocument, password: Password?, bytes: ByteSource, checkpoint: () -> Unit): DocumentFacts {
+        fun read(document: PDDocument, passwords: Passwords, bytes: ByteSource, checkpoint: () -> Unit): DocumentFacts {
             val chain = StructureCheck.chain(bytes)
-            val encryption = EncryptionFacts.read(document, password)
+            val encryption = EncryptionFacts.read(document, passwords)
             // Mesuré (corpus `limites/chiffre-xref-flux-tronque`, API 34) : la réparation de PdfBox ne reprend pas le
             // `/Encrypt` d'un flux de références croisées, et le document chiffré s'ouvrait comme en clair, quel que
             // soit le mot de passe. Une chaîne saine n'en protège pas : PdfBox reconstruit aussi celle dont un flux de

@@ -14,7 +14,6 @@ import com.pdftech.pdf_tech.engine.job.StepProgress
 import kotlinx.coroutines.TimeoutCancellationException
 import org.json.JSONArray
 import org.json.JSONObject
-import org.junit.After
 import java.io.File
 
 /**
@@ -27,9 +26,6 @@ import java.io.File
  */
 internal abstract class OracleCaseHarness : FrontierHarness(EngineService::class.java) {
     private val production = engineJobs(Frontier.GRACE_MILLIS)
-
-    @After
-    fun closeProduction() = production.close()
 
     /** [case] joué de bout en bout et jugé : sa fiche, et l'espace de travail où il a tourné. */
     protected fun played(case: OracleCase): Pair<CaseFiche, WorkspaceRef> {

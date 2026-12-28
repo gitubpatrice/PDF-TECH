@@ -12,14 +12,19 @@ import com.pdftech.pdf_tech.engine.contract.InputRef
 import com.pdftech.pdf_tech.engine.contract.Notice
 import com.pdftech.pdf_tech.engine.contract.Outcome
 import com.pdftech.pdf_tech.engine.contract.Password
+import com.pdftech.pdf_tech.engine.contract.Passwords
 import com.pdftech.pdf_tech.engine.contract.Plan
 import com.pdftech.pdf_tech.engine.contract.PlanTerms
 import com.pdftech.pdf_tech.engine.contract.Refusal
 import com.pdftech.pdf_tech.engine.contract.WorkspaceRef
 import com.pdftech.pdf_tech.engine.document.Corpus
 import com.pdftech.pdf_tech.engine.document.SaveMode
+import com.pdftech.pdf_tech.engine.document.openedWithOwnerPassword
 import com.pdftech.pdf_tech.engine.job.InputCopy
 import com.pdftech.pdf_tech.engine.write.Workspace
+import com.tom_roush.pdfbox.pdmodel.PDDocument
+import com.tom_roush.pdfbox.pdmodel.encryption.InvalidPasswordException
+import org.junit.Assert.assertThrows
 import org.junit.Test
 import java.io.File
 import java.util.UUID
@@ -225,8 +230,40 @@ internal class DocumentStageTest : FrontierHarness() {
         val user = Password(checkNotNull(Corpus.facts.getValue(ENCRYPTED).encryption?.user))
 
         assertThat(outcome(request(Probe.DONE), inputs)).isEqualTo(Outcome.Refused(listOf(Refusal.PasswordRequired)))
-        assertThat(outcome(request(Probe.DONE, password = user), inputs))
+        assertThat(outcome(request(Probe.DONE, passwords = Passwords(user)), inputs))
             .isEqualTo(Outcome.Refused(listOf(Refusal.RightDenied(DocumentRight.MODIFY_ASSEMBLY))))
+    }
+
+    /**
+     * Un AES-256 à réparer, donc à réécrire : son propriétaire ne suffit pas, les deux mots de passe si, et chacun ouvre
+     * ensuite la sortie comme il ouvrait l'entrée (D-063, F5). Donnés l'un pour l'autre, ou le même deux fois, ils sont
+     * refusés.
+     */
+    @Test
+    fun bothPasswordsRepairWhatTheOwnersAloneCannot() {
+        val inputs = opener(Corpus.file(ENCRYPTED_TO_REPAIR))
+        val encryption = checkNotNull(Corpus.facts.getValue(ENCRYPTED).encryption)
+        val user = Password(checkNotNull(encryption.user))
+        val owner = Password(checkNotNull(encryption.owner))
+        fun with(opening: Password, second: Password?) = request(Probe.DONE, passwords = Passwords(opening, second))
+
+        val refused = listOf(owner to null, owner to owner, user to user, user to owner)
+            .map { (opening, second) -> outcome(with(opening, second), inputs) }
+        assertThat(refused).containsExactly(
+            Outcome.Refused(listOf(Refusal.RepairNeedsBothPasswords)),
+            Outcome.Refused(listOf(Refusal.WrongUserPassword)),
+            Outcome.Refused(listOf(Refusal.NotTheOwnerPassword)),
+            Outcome.Refused(listOf(Refusal.NotTheOwnerPassword)),
+        ).inOrder()
+
+        val repaired = with(owner, user)
+        assertThat(outcome(repaired, inputs)).isInstanceOf(Outcome.Done::class.java)
+        val output = outputIn(repaired.workspace)
+        val openedAsOwner = listOf(owner, user).map { password ->
+            PDDocument.load(output, password.text).use { it.openedWithOwnerPassword }
+        }
+        assertThat(openedAsOwner).containsExactly(true, false).inOrder()
+        assertThrows(InvalidPasswordException::class.java) { PDDocument.load(output).close() }
     }
 
     /**
@@ -296,6 +333,8 @@ internal class DocumentStageTest : FrontierHarness() {
     private fun loseTheCopyIn(workspace: WorkspaceRef) = check(copyIn(workspace).delete()) { "copie absente" }
 
     private companion object {
+        /** Un AES-256 dont la table des références est fausse ; ses mots de passe sont ceux de tout le corpus. */
+        const val ENCRYPTED_TO_REPAIR = "p6/chiffre-aes256-xref-faux.pdf"
         val PDF_HEADER = "%PDF-".toByteArray(Charsets.US_ASCII)
     }
 }
