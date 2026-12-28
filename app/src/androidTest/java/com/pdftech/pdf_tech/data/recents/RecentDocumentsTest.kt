@@ -1,24 +1,19 @@
 package com.pdftech.pdf_tech.data.recents
 
 import android.content.Context
-import androidx.datastore.core.DataStore
-import androidx.datastore.preferences.core.PreferenceDataStoreFactory
-import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.byteArrayPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
 import com.pdftech.pdf_tech.data.files.DocumentRef
-import kotlinx.coroutines.CoroutineScope
+import com.pdftech.pdf_tech.testing.TestStore
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
-import java.io.File
 import java.security.KeyStore
 import java.security.KeyStoreException
 import java.time.Instant
@@ -26,25 +21,19 @@ import java.time.Instant
 /** Les récents, chiffrés par le vrai Keystore, et ce que donne un Keystore vidé, ou muet (D-065, A5). */
 class RecentDocumentsTest {
     private val context: Context = ApplicationProvider.getApplicationContext()
-    private val file = File(context.cacheDir, "recents-test.preferences_pb")
-    private val scope = CoroutineScope(Dispatchers.IO)
-    private lateinit var data: DataStore<Preferences>
+    private val store = TestStore(context)
+    private val data = store.data
     private val recents = listOf(
         RecentDocument(DocumentRef.Provider("content://media/1"), "Relevé été 😀.pdf", 48_213, Instant.ofEpochMilli(9), page = 11),
         RecentDocument(DocumentRef.Local("/documents/a.pdf"), "a.pdf", 0, Instant.ofEpochMilli(3), isFavorite = true),
     )
 
     @Before
-    fun prepare() {
-        forgetKey()
-        file.delete()
-        data = PreferenceDataStoreFactory.create(scope = scope, produceFile = { file })
-    }
+    fun prepare() = forgetKey()
 
     @After
     fun clean() {
-        scope.cancel()
-        file.delete()
+        store.close()
         forgetKey()
     }
 
@@ -60,7 +49,7 @@ class RecentDocumentsTest {
     fun theFileShowsNoName() = runBlocking {
         write(recents)
 
-        val written = String(file.readBytes(), Charsets.ISO_8859_1)
+        val written = String(store.file.readBytes(), Charsets.ISO_8859_1)
 
         assertThat(written).contains("recents")
         listOf("a.pdf", "documents", "content://").forEach { assertThat(written).doesNotContain(it) }
@@ -117,7 +106,7 @@ class RecentDocumentsTest {
     }
 
     private fun shelf(cipher: RecentsCipher = RecentsCipher()) =
-        RecentDocuments(data, RecentsEntry(cipher), Dispatchers.IO, scope)
+        RecentDocuments(data, RecentsEntry(cipher), Dispatchers.IO, store.scope)
 
     private suspend fun shown(shelf: RecentDocuments = shelf()) = shelf.documents.filterNotNull().first()
 

@@ -1,9 +1,6 @@
 package com.pdftech.pdf_tech.startup
 
 import android.content.Context
-import androidx.datastore.core.DataStore
-import androidx.datastore.preferences.core.PreferenceDataStoreFactory
-import androidx.datastore.preferences.core.Preferences
 import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
 import com.pdftech.pdf_tech.PdfTechApplication
@@ -23,10 +20,10 @@ import com.pdftech.pdf_tech.data.recents.RecentsEntry
 import com.pdftech.pdf_tech.data.settings.SettingsStore
 import com.pdftech.pdf_tech.data.settings.ThemeChoice
 import com.pdftech.pdf_tech.testing.FlutterSandbox
+import com.pdftech.pdf_tech.testing.TestStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asCoroutineDispatcher
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
@@ -48,20 +45,17 @@ import kotlin.time.Duration.Companion.milliseconds
 class LegacyStartupTest {
     private val context: Context = ApplicationProvider.getApplicationContext()
     private val sandbox = FlutterSandbox(context)
-    private val store = File(context.filesDir, "startup-test.preferences_pb")
-    private val scope = CoroutineScope(Dispatchers.IO)
-    private lateinit var data: DataStore<Preferences>
+    private val store = TestStore(context)
+    private val scope = store.scope
+    private val data = store.data
     private lateinit var documents: LegacyDocuments
 
     @Before
-    fun prepare() {
-        clear()
-        data = PreferenceDataStoreFactory.create(scope = scope, produceFile = { store })
-    }
+    fun prepare() = clear()
 
     @After
     fun clean() {
-        scope.cancel()
+        store.close()
         clear()
     }
 
@@ -310,7 +304,6 @@ class LegacyStartupTest {
     private fun file(path: String) = File(context.dataDir, path)
 
     private fun clear() {
-        store.delete()
         sandbox.clear()
         listOf("FlutterSharedPreferences", "com.google.android.gms.signin").forEach(context::deleteSharedPreferences)
         PLACES.forEach { file(it).deleteRecursively() }

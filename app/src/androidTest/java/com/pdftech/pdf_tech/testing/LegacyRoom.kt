@@ -3,9 +3,6 @@ package com.pdftech.pdf_tech.testing
 import android.content.Context
 import android.net.Uri
 import android.os.CancellationSignal
-import androidx.datastore.core.DataStore
-import androidx.datastore.preferences.core.PreferenceDataStoreFactory
-import androidx.datastore.preferences.core.Preferences
 import com.pdftech.pdf_tech.core.StartupGate
 import com.pdftech.pdf_tech.data.legacy.LegacyDocuments
 import com.pdftech.pdf_tech.data.legacy.LegacyFolders
@@ -19,21 +16,18 @@ import com.pdftech.pdf_tech.data.recents.RecentDocuments
 import com.pdftech.pdf_tech.data.recents.RecentsCipher
 import com.pdftech.pdf_tech.data.recents.RecentsEntry
 import com.pdftech.pdf_tech.engine.contract.FileFingerprint
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.cancel
 import java.io.File
 
 /** Les documents d'une 1.x dans un dossier à part, nommé [name], et l'appli devant eux : elle les publie pour de vrai. */
 class LegacyRoom(private val context: Context, name: String) : AutoCloseable {
     private val root = File(context.cacheDir, name)
-    private val scope = CoroutineScope(Dispatchers.IO)
+    private val store = TestStore(context)
     val outputs = File(root, "app_flutter")
-    val data: DataStore<Preferences>
+    val data = store.data
 
     init {
         root.deleteRecursively()
-        data = PreferenceDataStoreFactory.create(scope = scope, produceFile = { File(root, "test.preferences_pb") })
     }
 
     /** Le fichier [name] parmi les résultats de la 1.x. */
@@ -56,10 +50,10 @@ class LegacyRoom(private val context: Context, name: String) : AutoCloseable {
     private fun documents(publisher: OutputPublisher, cipher: RecentsCipher) = LegacyDocuments(
         folders = LegacyFolders({ listOf(outputs) }, File(root, "files/legacy")),
         publisher = publisher,
-        recents = RecentDocuments(data, RecentsEntry(cipher), Dispatchers.IO, scope),
+        recents = RecentDocuments(data, RecentsEntry(cipher), Dispatchers.IO, store.scope),
         data = data,
         io = Dispatchers.IO,
-        scope = scope,
+        scope = store.scope,
     )
 
     private fun publisherTo(
@@ -74,7 +68,7 @@ class LegacyRoom(private val context: Context, name: String) : AutoCloseable {
     )
 
     override fun close() {
-        scope.cancel()
+        store.close()
         root.deleteRecursively()
     }
 }

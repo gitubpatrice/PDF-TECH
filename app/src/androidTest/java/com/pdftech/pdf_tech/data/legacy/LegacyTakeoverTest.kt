@@ -2,9 +2,6 @@ package com.pdftech.pdf_tech.data.legacy
 
 import android.content.Context
 import android.os.Environment
-import androidx.datastore.core.DataStore
-import androidx.datastore.preferences.core.PreferenceDataStoreFactory
-import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
@@ -15,9 +12,8 @@ import com.pdftech.pdf_tech.data.recents.RecentsEntry
 import com.pdftech.pdf_tech.data.settings.AppSettings
 import com.pdftech.pdf_tech.data.settings.SettingsEntries
 import com.pdftech.pdf_tech.data.settings.ThemeChoice
-import kotlinx.coroutines.CoroutineScope
+import com.pdftech.pdf_tech.testing.TestStore
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
@@ -38,8 +34,8 @@ class LegacyTakeoverTest {
     private val root = File(context.cacheDir, "takeover-test")
     private val cache = File(root, "cache")
     private val home = File(root, "files/legacy")
-    private val scope = CoroutineScope(Dispatchers.IO)
-    private lateinit var data: DataStore<Preferences>
+    private val store = TestStore(context)
+    private val data = store.data
     private val picked = File(cache, "file_picker/1798471579032/facture.pdf")
     private val sheltered = File(home, "file_picker/1798471579032/facture.pdf")
 
@@ -48,12 +44,11 @@ class LegacyTakeoverTest {
         root.deleteRecursively()
         picked.parentFile!!.mkdirs()
         picked.writeText("facture")
-        data = PreferenceDataStoreFactory.create(scope = scope, produceFile = { File(root, "test.preferences_pb") })
     }
 
     @After
     fun clean() {
-        scope.cancel()
+        store.close()
         root.deleteRecursively()
     }
 
