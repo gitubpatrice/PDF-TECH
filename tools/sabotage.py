@@ -5491,7 +5491,8 @@ def main() -> int:
         for module, measured in ((ENGINE, False), (ENGINE, True), (APP, False)):
             tests = [test for test in witnesses if (Test.of(test, suite_class).module == module
                                                     and (Test.of(test, suite_class).where == MEASURED) == measured)]
-            if tests and not bench.install(module, measured):
+            # Un test JVM n'a pas besoin de l'APK : l'installer pour lui couperait un autre banc sur le même émulateur.
+            if any(Test.of(test, suite_class).where != JVM for test in tests) and not bench.install(module, measured):
                 return 1
             for test in tests:
                 green = bench.judge(Test.of(test, suite_class), install=False) is True
