@@ -23,15 +23,46 @@ import java.time.LocalDateTime
  * Un nom pris reçoit « (1) » de MediaStore, qui renonce après une trentaine par une `IllegalStateException` : le nom reçoit
  * alors la date, une fois. Android 10 choisit le nom à l'insertion, Android 11 et la suite quand la ligne se montre. Le nom
  * publié est relu, jamais supposé.
+ *
+ * Un fichier effacé derrière le dos de MediaStore, par un explorateur qui a accès à tout, y laisse sa ligne : le nom paraît
+ * libre, puis se heurte à elle, et la publication échoue. Les nôtres partent donc d'abord ([forgetGhosts]).
  */
 @RequiresApi(Build.VERSION_CODES.Q)
 internal class MediaStoreTarget(
     private val resolver: ContentResolver,
+    private val packageName: String,
     private val folder: String,
     private val cancellation: CancellationSignal,
     private val now: () -> LocalDateTime,
 ) : PublishTarget {
-    override fun create(name: String, mimeType: String): Draft = Row(underAFreeName(name) { insert(it, mimeType) }, name)
+    /** Nos lignes dans [folder] avant cette publication, par nom : relues une fois pour toutes ses sorties. */
+    private val before: Map<String, Uri> by lazy(::rowsInFolder)
+
+    override fun create(name: String, mimeType: String): Draft {
+        forgetGhosts(name)
+        return Row(underAFreeName(name) { insert(it, mimeType) }, name)
+    }
+
+    /** Retire nos lignes sans fichier que [name] pourrait heurter, lui ou l'un de ses numéros. */
+    private fun forgetGhosts(name: String) {
+        FileNames.candidates(name, now()).mapNotNull(before::get).filterNot(::hasFile)
+            .forEach { resolver.delete(it, null, null) }
+    }
+
+    private fun hasFile(row: Uri): Boolean = try {
+        resolver.openFileDescriptor(row, "r")?.close()
+        true
+    } catch (expected: FileNotFoundException) {
+        false
+    }
+
+    private fun rowsInFolder(): Map<String, Uri> {
+        val ours = "${MediaStore.MediaColumns.RELATIVE_PATH} = ? AND ${MediaStore.MediaColumns.OWNER_PACKAGE_NAME} = ?"
+        val columns = arrayOf(MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns._ID)
+        return resolver.query(COLLECTION, columns, ours, arrayOf("$folder/", packageName), null)?.use { rows ->
+            generateSequence { if (rows.moveToNext()) rows.getString(0) to rowOf(rows.getLong(1)) else null }.toMap()
+        }.orEmpty()
+    }
 
     /** [action] sous [name], ou sous le nom daté si MediaStore ne trouve plus de numéro libre. */
     private fun <T> underAFreeName(name: String, action: (String) -> T): T = try {
@@ -83,6 +114,8 @@ internal class MediaStoreTarget(
         /** Tous les fichiers du volume principal : `Documents/` n'a pas de collection à lui. */
         private val COLLECTION: Uri = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
 
+        private fun rowOf(id: Long): Uri = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY, id)
+
         /**
          * Supprime la ligne [row] et son fichier. Android 10 n'efface le fichier que d'une image, d'un son, d'une vidéo ou d'un
          * téléchargement (`MediaProvider.delete`) : un PDF retiré resterait sur le disque. La ligne se dit donc image, juste
@@ -113,7 +146,7 @@ internal class MediaStoreTarget(
             }
             return cursor?.use { rows ->
                 generateSequence { if (rows.moveToNext()) rows.getLong(0) else null }
-                    .map { MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY, it) }
+                    .map(::rowOf)
                     .toList()
             }.orEmpty()
         }

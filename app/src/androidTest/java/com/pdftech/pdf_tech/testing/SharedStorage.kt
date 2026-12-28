@@ -45,8 +45,9 @@ class PublicFiles(private val folder: String) {
     /** Efface ce qu'un test y a laissé, les fichiers dont le nom commence par [startingWith], ou tout, dossier compris. */
     fun clear(startingWith: String? = null) {
         // Le shell d'un test coupe sur les espaces, sans guillemets : le motif les remplace par « ? ».
-        val pattern = "$root/$folder".replace(' ', '?')
-        shell("find $root -path $pattern${if (startingWith == null) "*" else "/$startingWith*"} -delete")
+        val pattern = "$root/$folder".replace(' ', '?') + if (startingWith == null) "*" else "/$startingWith*"
+        // L'étoile d'Android 8 s'arrête aux barres : un motif par étage, le contenu avant son dossier.
+        shell("find $root -depth ( -path $pattern -o -path $pattern/* -o -path $pattern/*/* ) -delete")
     }
 }
 
