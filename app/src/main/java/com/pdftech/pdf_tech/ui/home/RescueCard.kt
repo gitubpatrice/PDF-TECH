@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.LinearProgressIndicator
@@ -24,6 +23,7 @@ import androidx.compose.ui.res.stringResource
 import com.pdftech.pdf_tech.R
 import com.pdftech.pdf_tech.data.files.PDF_TYPE
 import com.pdftech.pdf_tech.data.outputs.SuspendedReplacement
+import com.pdftech.pdf_tech.ui.common.ConfirmDialog
 import com.pdftech.pdf_tech.ui.common.ProblemCard
 import com.pdftech.pdf_tech.ui.theme.Spacing
 
@@ -75,10 +75,10 @@ private fun Answers(name: String?, enabled: Boolean, actions: RescueActions, onD
 
 /** C'est peut-être le seul exemplaire : un appui ne suffit pas. */
 @Composable
-private fun DeleteDialog(onDelete: () -> Unit, onKeep: () -> Unit) = AlertDialog(
-    onDismissRequest = onKeep,
-    title = { Text(stringResource(R.string.rescue_delete_title)) },
-    text = { Text(stringResource(R.string.rescue_delete_text)) },
-    confirmButton = { TextButton(onClick = onDelete) { Text(stringResource(R.string.rescue_delete_confirm)) } },
-    dismissButton = { TextButton(onClick = onKeep) { Text(stringResource(R.string.action_cancel)) } },
+private fun DeleteDialog(onDelete: () -> Unit, onKeep: () -> Unit) = ConfirmDialog(
+    title = stringResource(R.string.rescue_delete_title),
+    text = stringResource(R.string.rescue_delete_text),
+    confirm = stringResource(R.string.action_delete),
+    onConfirm = onDelete,
+    onDismiss = onKeep,
 )

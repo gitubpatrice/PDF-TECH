@@ -14,6 +14,7 @@ import com.pdftech.pdf_tech.data.outputs.InterruptedReplacements
 import com.pdftech.pdf_tech.data.outputs.OutputPublisher
 import com.pdftech.pdf_tech.data.outputs.PublishTargets
 import com.pdftech.pdf_tech.testing.FickleDocuments
+import com.pdftech.pdf_tech.testing.LegacyRoom
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -30,6 +31,7 @@ class HomeViewModelTest {
     private val context: Context = ApplicationProvider.getApplicationContext()
     private val documents = FickleDocuments(context.contentResolver)
     private val recovery = PublishTargets.recoveryFolder(context)
+    private val room = LegacyRoom(context, "home-view-model-test")
 
     @Before
     fun leaveADocumentInSuspense() {
@@ -42,6 +44,7 @@ class HomeViewModelTest {
 
     @After
     fun clean() {
+        room.close()
         documents.clear()
         recovery.deleteRecursively()
     }
@@ -117,9 +120,10 @@ class HomeViewModelTest {
             gate = StartupGate().apply { open() },
             io = io,
             targetOf = PublishTargets(context, claims, replacements::ask, chosen)::open,
+            reread = { error("rien ne s'efface") },
             fileOf = { _, _ -> error("rien ne vient du moteur") },
         )
-        return HomeViewModel(InterruptedPublications(context, io, claims), replacements, publisher)
+        return HomeViewModel(InterruptedPublications(context, io, claims), replacements, publisher, room.documents())
     }
 
     /** Appuie comme l'écran, sur le fil principal, puis attend la fin de la réponse. */

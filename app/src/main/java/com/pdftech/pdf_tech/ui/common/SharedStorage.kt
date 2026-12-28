@@ -17,13 +17,16 @@ import androidx.compose.ui.platform.LocalContext
 internal val SHARED_STORAGE_PERMISSIONS =
     arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE)
 
+/** Sous Android 8 et 9 seulement : ensuite, MediaStore n'en demande pas. */
+internal val needsSharedStoragePermission: Boolean get() = Build.VERSION.SDK_INT < Build.VERSION_CODES.Q
+
 /**
  * [action], précédée sous Android 8 et 9 de la demande d'écrire dans Documents/ (D-063, E3 bis). Elle part quelle que soit
  * la réponse : refusée, l'enregistrement échouera, et l'écran proposera « Enregistrer sous… ».
  */
 @Composable
 fun afterAskingSharedStorage(action: () -> Unit): () -> Unit {
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) return action
+    if (!needsSharedStoragePermission) return action
     val context = LocalContext.current
     // La réponse peut arriver après une recomposition : c'est l'action d'alors qui part.
     val latest by rememberUpdatedState(action)

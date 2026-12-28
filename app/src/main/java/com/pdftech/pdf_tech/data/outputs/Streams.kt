@@ -1,6 +1,9 @@
 package com.pdftech.pdf_tech.data.outputs
 
 import android.os.CancellationSignal
+import android.system.ErrnoException
+import android.system.Os
+import android.system.OsConstants
 import com.pdftech.pdf_tech.engine.contract.FileFingerprint
 import com.pdftech.pdf_tech.engine.contract.FingerprintDigest
 import java.io.File
@@ -29,6 +32,20 @@ internal fun File.copyInto(
     source.forEachChunk(cancellation) { bytes, count ->
         target.write(bytes, 0, count)
         seen(bytes, count)
+    }
+}
+
+/** Les noms de ce dossier tiennent alors à une coupure de courant ; un stockage qui ne le permet pas s'en passe. */
+internal fun File.syncFolder() {
+    try {
+        val directory = Os.open(path, OsConstants.O_RDONLY, 0)
+        try {
+            Os.fsync(directory)
+        } finally {
+            Os.close(directory)
+        }
+    } catch (expected: ErrnoException) {
+        // Au mieux.
     }
 }
 

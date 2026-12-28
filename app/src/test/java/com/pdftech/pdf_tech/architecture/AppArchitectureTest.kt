@@ -82,17 +82,21 @@ class AppArchitectureTest {
         val packages = PackageMap(
             ROOT,
             mapOf(
-                "" to setOf("core", "startup", "ui.navigation", "ui.theme"),
+                "" to setOf("core", "data.settings", "startup", "ui.navigation", "ui.theme"),
                 "core" to emptySet(),
                 "di" to data + setOf("core", "startup", CONTRACT, CLIENT),
-                "startup" to setOf("core", "data.outputs", "data.work", CLIENT),
+                "startup" to setOf("core", "data.legacy", "data.outputs", "data.settings", "data.work", CLIENT),
                 "data.files" to setOf("core", CONTRACT, CLIENT),
+                "data.legacy" to setOf("core", "data.files", "data.outputs", "data.recents", "data.settings"),
                 "data.outputs" to setOf("core", "data.files", "data.work", CONTRACT),
+                "data.recents" to setOf("core", "data.files"),
+                "data.settings" to setOf("core"),
                 "data.work" to setOf("core", CONTRACT),
                 "ui.theme" to setOf("core"),
                 "ui.common" to screen - "ui.common",
-                "ui.home" to screen,
-                "ui.navigation" to setOf("core", "ui.common", "ui.home", "ui.theme", "ui.tools.rotate"),
+                "ui.home" to screen + "data.legacy",
+                "ui.legacy" to screen + "data.legacy",
+                "ui.navigation" to setOf("core", "ui.common", "ui.home", "ui.legacy", "ui.theme", "ui.tools.rotate"),
                 "ui.tools.rotate" to screen,
             ),
         )
@@ -148,6 +152,13 @@ class AppArchitectureTest {
                     "android.provider.DocumentsContract.copyDocument",
                     "android.provider.DocumentsContract.removeDocument",
                 ),
+                exceptions = mapOf(
+                    "$ROOT.data.legacy.LegacyCopies" to Exemption(
+                        "les copies privées de la 1.x, déplacées du cache aux fichiers de l'appli",
+                        "java.nio.file.Files.move",
+                        "java.io.FileOutputStream.<init>",
+                    ),
+                ),
             ),
             Rule(
                 id = "R-18",
@@ -158,7 +169,7 @@ class AppArchitectureTest {
             CommonRules.logs(
                 exceptions = mapOf(
                     "$ROOT.di.AppModule" to Exemption("un travail interrompu : la classe de l'erreur seulement", CommonRules.LOG),
-                    "$ROOT.startup.AppStartup" to Exemption("une étape manquée : la classe de l'erreur seulement", CommonRules.LOG),
+                    "$ROOT.startup.StartupStepKt" to Exemption("une étape manquée : la classe de l'erreur seulement", CommonRules.LOG),
                 ),
             ),
         )
@@ -166,6 +177,7 @@ class AppArchitectureTest {
         /** R-22 : par fichier, le nombre de `catch` larges ; la raison de chacun est à sa place, et dans l'architecture §7. */
         val WIDE_CATCHES = mapOf(
             "core/LoadOrFailure.kt" to 1,
+            "data/legacy/LegacyDocuments.kt" to 1,
             "data/outputs/MediaStoreTarget.kt" to 1,
             "ui/common/ToolRun.kt" to 1,
         )
@@ -177,7 +189,7 @@ class AppArchitectureTest {
             "ui/common/PasswordEntry.kt" to listOf("", ""),
             "ui/common/ToolRun.kt" to
                 listOf("un accord demandé sans essai", "un accord demandé sans plan", "enregistrer avant d'exécuter"),
-            "ui/navigation/AppNavigation.kt" to listOf("home", "tool/\$name"),
+            "ui/navigation/AppNavigation.kt" to listOf("home", "legacy", "tool/\$name"),
             "ui/tools/rotate/RotateViewModel.kt" to listOf("rotation"),
         )
     }

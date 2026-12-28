@@ -22,13 +22,15 @@ internal val ToolState.Working.leavingText: Int
     }
 
 /** Ce qu'il faut dire d'une sortie qui n'est pas publiée : [missed], qui dit ce qui manque, pourquoi, et ce qui en reste. */
-fun PublishResult.NotPublished.texts(@StringRes missed: Int): List<UiText> {
+fun PublishResult.NotPublished.texts(@StringRes missed: Int): List<UiText> = texts(uiText(missed))
+
+fun PublishResult.NotPublished.texts(missed: UiText): List<UiText> {
     val rest = when {
         left.isEmpty() -> null
         unrestored -> R.string.not_saved_unrestored
         else -> R.string.not_saved_left
     }
-    return listOfNotNull(uiText(missed), problem.text(), rest?.let { uiText(it, left.joinToString()) })
+    return listOfNotNull(missed, problem.text(), rest?.let { uiText(it, left.joinToString()) })
 }
 
 private fun PublishProblem.text(): UiText = when (this) {

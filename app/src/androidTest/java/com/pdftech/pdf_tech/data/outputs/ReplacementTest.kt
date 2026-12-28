@@ -284,7 +284,7 @@ class ReplacementTest {
     private fun publish(document: Uri, targets: PublishTargets = this.targets): PublishResult = runBlocking {
         val gate = StartupGate().apply { open() }
         val outputs = listOf(NamedOutput(OutputFile("sortie", OutputKind.PDF), "demandé.pdf"))
-        OutputPublisher(gate, Dispatchers.IO, targets::open) { _, _ -> source }
+        OutputPublisher(gate, Dispatchers.IO, targets::open, { error("rien ne s'efface") }) { _, _ -> source }
             .publish(WorkspaceRef("essai"), outputs, Destination.ChosenDocument(document))
     }
 

@@ -63,6 +63,20 @@ class AppFolderTest {
         assertThat(bytesOf(second.uri)).isEqualTo("autre".toByteArray())
     }
 
+    /** Effacés par un explorateur, les fichiers laissent dans MediaStore leurs lignes, auxquelles leurs noms se heurtent. */
+    @Test
+    @SdkSuppress(minSdkVersion = Build.VERSION_CODES.Q)
+    fun aNameWhoseFileWasErasedBehindOurBackGetsTheDate() {
+        val erased = List(2) { publish("Contrat.pdf", PDF) }
+        onDisk.eraseBehindMediaStore()
+
+        val names = List(2) { publish("Contrat.pdf", PDF).name }
+
+        assertThat(names).containsExactly(DATED, "Contrat 2026-12-26 17-05-03 (1).pdf").inOrder()
+        assertThat(onDisk.names()).containsExactlyElementsIn(names)
+        assertThat(erased.map { pathOf(it.uri) }).doesNotContain(null)
+    }
+
     /** MediaStore renonce après « (31) », ou « (32) » sous Android 10 : la date prend la suite, au lieu d'un échec. */
     @Test
     fun onceEveryNumberIsTakenTheNameGetsTheDate() {

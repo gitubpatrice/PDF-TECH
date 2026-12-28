@@ -40,7 +40,7 @@ class RescueCardTest {
         assertThat(asked).isEmpty()
 
         press(R.string.rescue_delete)
-        press(R.string.rescue_delete_confirm)
+        press(R.string.action_delete)
         assertThat(asked).containsExactly("supprimer")
     }
 

@@ -12,17 +12,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -43,7 +35,6 @@ import com.pdftech.pdf_tech.ui.theme.Spacing
  * coûtera, sa progression, puis son résultat. Un outil n'apporte que ses [options] et ce que fait [onStart], qui reçoit le
  * suffixe de sa sortie.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ToolScaffold(
     entry: ToolCatalog,
@@ -66,14 +57,7 @@ fun ToolScaffold(
     if (!isWorking) SideEffect { leaving = false }
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text(stringResource(entry.title)) },
-                navigationIcon = {
-                    IconButton(onClick = leave) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.action_back))
-                    }
-                },
-            )
+            BackTopBar(stringResource(entry.title), onBack = leave)
         },
     ) { insets ->
         Column(
@@ -133,10 +117,11 @@ private fun Settings(
 }
 
 @Composable
-private fun LeaveDialog(work: ToolState.Working, onLeave: () -> Unit, onStay: () -> Unit) = AlertDialog(
-    onDismissRequest = onStay,
-    title = { Text(stringResource(R.string.leave_title)) },
-    text = { Text(stringResource(work.leavingText)) },
-    confirmButton = { TextButton(onClick = onLeave) { Text(stringResource(R.string.leave_stop)) } },
-    dismissButton = { TextButton(onClick = onStay) { Text(stringResource(R.string.leave_stay)) } },
+private fun LeaveDialog(work: ToolState.Working, onLeave: () -> Unit, onStay: () -> Unit) = ConfirmDialog(
+    title = stringResource(R.string.leave_title),
+    text = stringResource(work.leavingText),
+    confirm = stringResource(R.string.leave_stop),
+    onConfirm = onLeave,
+    onDismiss = onStay,
+    dismiss = stringResource(R.string.leave_stay),
 )

@@ -6,6 +6,8 @@ import androidx.lifecycle.viewModelScope
 import com.pdftech.pdf_tech.R
 import com.pdftech.pdf_tech.core.UiText
 import com.pdftech.pdf_tech.core.uiText
+import com.pdftech.pdf_tech.data.legacy.LegacyDocuments
+import com.pdftech.pdf_tech.data.legacy.LegacyOffer
 import com.pdftech.pdf_tech.data.outputs.Destination
 import com.pdftech.pdf_tech.data.outputs.InterruptedPublication
 import com.pdftech.pdf_tech.data.outputs.InterruptedPublications
@@ -31,6 +33,7 @@ class HomeViewModel @Inject constructor(
     private val interrupted: InterruptedPublications,
     private val replacements: InterruptedReplacements,
     private val publisher: OutputPublisher,
+    private val legacy: LegacyDocuments,
 ) : ViewModel() {
     private val given = MutableStateFlow(emptyMap<String, RescueAnswer>())
 
@@ -39,6 +42,13 @@ class HomeViewModel @Inject constructor(
 
     /** Par document en suspens ; absent tant que l'utilisateur n'a rien répondu. */
     val answers: StateFlow<Map<String, RescueAnswer>> = given.asStateFlow()
+
+    /** Les documents de la 1.x qui attendent ; nul s'il n'y en a pas. */
+    val legacyOffer: StateFlow<LegacyOffer?> = legacy.offer
+
+    fun postponeLegacy() {
+        viewModelScope.launch { legacy.postpone() }
+    }
 
     fun dismiss(id: String) {
         viewModelScope.launch { interrupted.dismiss(id) }

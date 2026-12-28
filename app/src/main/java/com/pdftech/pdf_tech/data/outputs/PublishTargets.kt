@@ -47,7 +47,7 @@ internal class PublishTargets(
     private fun appFolder(folder: String?, cancellation: CancellationSignal): PublishTarget =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val path = listOfNotNull(Environment.DIRECTORY_DOCUMENTS, APP_FOLDER, folder).joinToString("/")
-            MediaStoreTarget(context.contentResolver, path, cancellation, now)
+            MediaStoreTarget(context.contentResolver, context.packageName, path, cancellation, now)
         } else {
             SharedFolderTarget(
                 folder = folder?.let { File(sharedFolder(), it) } ?: sharedFolder(),

@@ -1,0 +1,26 @@
+package com.pdftech.pdf_tech.data.settings
+
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import com.pdftech.pdf_tech.core.AppScope
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/** Les réglages de l'appli. */
+@Singleton
+class SettingsStore @Inject constructor(private val data: DataStore<Preferences>, @AppScope scope: CoroutineScope) {
+    /** Nul tant qu'ils ne sont pas lus, et pour toute cette vie de l'appli si le disque les refuse. */
+    val settings: StateFlow<AppSettings?> = data.data.map(SettingsEntries::of).stateIn(scope, SharingStarted.Eagerly, null)
+
+    /** Attend que [settings] montre ce qui est écrit à cet instant. Lève si le disque refuse la lecture. */
+    suspend fun awaitWritten() {
+        val written = SettingsEntries.of(data.data.first())
+        settings.first { it == written }
+    }
+}

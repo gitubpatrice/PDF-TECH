@@ -5,6 +5,7 @@
     <!-- Actions. -->
     <string name="action_back">Terug</string>
     <string name="action_cancel">Annuleren</string>
+    <string name="action_delete">Verwijderen</string>
     <string name="action_continue">Doorgaan</string>
     <string name="action_retry">Opnieuw proberen</string>
     <string name="action_open">Openen</string>
@@ -64,10 +65,42 @@
     <string name="rescue_delete">Vorige inhoud verwijderen</string>
     <string name="rescue_delete_title">Vorige inhoud verwijderen?</string>
     <string name="rescue_delete_text">Dit is mogelijk het enige exemplaar dat van het oorspronkelijke document over is.</string>
-    <string name="rescue_delete_confirm">Verwijderen</string>
     <string name="rescue_not_restored">Het document kon niet worden teruggezet. De vorige inhoud is nog steeds bewaard.</string>
     <string name="rescue_not_saved">De vorige inhoud kon niet worden opgeslagen. PDF Tech bewaart die nog steeds.</string>
     <string name="rescue_handed_over">De vorige inhoud is overgedragen aan de gekozen app. Controleer of hij daar opent voordat je hem hier verwijdert.</string>
+
+    <!-- Les documents que la 1.x gardait dans l'espace privé de l'appli. -->
+    <string name="legacy_title">Documenten van de vorige versie</string>
+    <string name="legacy_see">Bekijken</string>
+    <string name="legacy_later">Later</string>
+    <string name="legacy_explained">De vorige versie bewaarde deze documenten in haar eigen mappen: als u PDF Tech verwijdert, zijn ze weg. Verplaats ze naar Documents/PDF Tech om ze bij uw bestanden terug te vinden.</string>
+    <string name="legacy_none">Er is geen document van de vorige versie meer over.</string>
+    <string name="legacy_move_all">Alles verplaatsen</string>
+    <string name="legacy_move">Verplaatsen</string>
+    <string name="legacy_progress">%1$d van %2$d</string>
+    <string name="legacy_decrypted">Dit document opent zonder wachtwoord, terwijl het origineel er een had. ‘Alles verplaatsen’ laat het hier.</string>
+    <string name="legacy_decrypted_title">Dit document zonder wachtwoord verplaatsen?</string>
+    <string name="legacy_decrypted_text">Elke app met toegang tot uw bestanden kan het dan lezen.</string>
+    <string name="legacy_delete_title">‘%1$s’ verwijderen?</string>
+    <string name="legacy_delete_text">Dit is mogelijk het enige exemplaar van dit document.</string>
+    <string name="legacy_not_deleted">Dit document kon niet volledig worden verwijderd.</string>
+    <string name="legacy_allow_storage">Geef PDF Tech toegang tot de opslag in de Android-instellingen en probeer het daarna opnieuw.</string>
+    <plurals name="legacy_count">
+        <item quantity="one">%1$d document (%2$s)</item>
+        <item quantity="other">%1$d documenten (%2$s)</item>
+    </plurals>
+    <plurals name="legacy_moved">
+        <item quantity="one">%1$d document verplaatst naar Documents/PDF Tech.</item>
+        <item quantity="other">%1$d documenten verplaatst naar Documents/PDF Tech.</item>
+    </plurals>
+    <plurals name="legacy_copied">
+        <item quantity="one">%1$d document is opgeslagen in Documents/PDF Tech, maar staat ook nog hier.</item>
+        <item quantity="other">%1$d documenten zijn opgeslagen in Documents/PDF Tech, maar staan ook nog hier.</item>
+    </plurals>
+    <plurals name="legacy_refused">
+        <item quantity="one">%1$d document kon niet worden verplaatst.</item>
+        <item quantity="other">%1$d documenten konden niet worden verplaatst.</item>
+    </plurals>
 
     <!-- Les refus du moteur : rien n'a été écrit. -->
     <string name="refusal_unreadable">Dit bestand kan niet worden gelezen: het is beschadigd of het is geen pdf.</string>
