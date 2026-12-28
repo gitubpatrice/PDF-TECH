@@ -255,8 +255,10 @@ jobs:
           # `qemu.dalvik.vm.heapsize`. Quand zygote part avant, chaque processus a le tas par défaut d'AndroidRuntime,
           # 16 Mio : vu deux fois (14 et 15 décembre 2026, « growth limit 16777216 » dans tous les tests tombés, une
           # relance passait). Le cadre redémarré, l'appareil prêt, zygote la relit. L'image `default` permet `adb root`.
+          # `adb root` se réessaie : juste après le démarrage, adbd peut fermer la connexion (« unable to connect for
+          # root: closed », 28 décembre 2026).
           script: |
-            adb root
+            for essai in 1 2 3 4 5; do adb root && exit 0; sleep 3; done; exit 1
             adb wait-for-device
             adb shell 'setprop sys.boot_completed 0; stop; start'
             adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 1; done'
