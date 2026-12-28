@@ -34,6 +34,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
@@ -52,6 +53,7 @@ class AppStartupTest {
     private val connections = mutableListOf<ServiceConnection>()
     private val documents = FickleDocuments(context.contentResolver)
     private val store = TestStore(context)
+    private val lives = mutableListOf<AppStartup>()
 
     @Before
     fun prepare() = documents.clear()
@@ -59,6 +61,8 @@ class AppStartupTest {
     @After
     fun clean() {
         documents.clear()
+        // Une vie dont le tri court encore rendrait les permissions du test suivant.
+        runBlocking { withTimeoutOrNull(OPENING_MILLIS) { lives.forEach { it.work?.join() } } }
         store.close()
         giveBackAllAccess(context)
         PublishTargets.recoveryFolder(context).deleteRecursively()
@@ -207,7 +211,7 @@ class AppStartupTest {
         val publications = InterruptedPublications(context, Dispatchers.IO, claims)
         val replacements = InterruptedReplacements(context, Dispatchers.IO, claims)
         val recents = RecentDocuments(store.data, RecentsEntry(cipher), access, Dispatchers.IO, store.scope)
-        return AppStartup(context, gate, work, publications, replacements, recents, scope)
+        return AppStartup(context, gate, work, publications, replacements, recents, scope).also(lives::add)
     }
 
     private fun startEngine() {

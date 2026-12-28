@@ -4,6 +4,7 @@ import android.content.ContentResolver
 import android.net.Uri
 import android.os.Bundle
 import android.provider.DocumentsContract
+import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
 
 /** Le fournisseur d'essai ([FickleProvider]) et ses commandes ([FickleControls]), vus du test, qui tourne dans l'appli. */
@@ -11,6 +12,10 @@ class FickleDocuments(private val resolver: ContentResolver) {
     private val tests = InstrumentationRegistry.getInstrumentation().context.packageName
 
     val authority = "$tests.documents"
+
+    init {
+        awaitOwnStartup(ApplicationProvider.getApplicationContext())
+    }
 
     /** Le dossier que rendrait le sélecteur, permission comprise. */
     val tree: Uri = DocumentsContract.buildTreeDocumentUri(authority, FickleProvider.ROOT)

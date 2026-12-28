@@ -4706,7 +4706,7 @@ DEMARRAGE = [Sabotage(*entry, sources=APP_SOURCES) for entry in [
      "",
      "aNewLifeStopsTheOrphanAndPurgesItsWorkBeforeOpeningTheGate"),
     ("espaces jamais purgés", "startup/AppStartup.kt",
-     """                    startupStep("purge des espaces de travail") { work.purge() }""" + NL,
+     """                    startupStep("purge des espaces de travail") { folders.purge() }""" + NL,
      "",
      "aNewLifeStopsTheOrphanAndPurgesItsWorkBeforeOpeningTheGate"),
     ("barrière ouverte avant le ménage", "startup/AppStartup.kt",
