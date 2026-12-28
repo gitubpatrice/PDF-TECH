@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Recopié de l'outillage du portefeuille Files Tech (`chercher_annulation_avalee.py`, version du 2026-12-03), le
-# 2026-12-08, sans changement (D-016). En CI de PDF Tech, il est BLOQUANT (docs/03-ARCHITECTURE.md §13, R-22) : sur
+# 2026-12-08 (D-016) ; adapté le 2026-12-28 : un `catch` annoté, ou à virgule finale, se lit aussi. En CI de PDF Tech, il est BLOQUANT (docs/03-ARCHITECTURE.md §13, R-22) : sur
 # un code neuf, un candidat FORT se corrige, il n'y a pas de liste d'exceptions.
 """Cherche les CancellationException avalées : `runCatching { }` ou `catch` large autour d'un appel suspendu.
 
@@ -261,7 +261,7 @@ def analyser(fichiers: list[Path]) -> tuple[list[dict], dict]:
             pos = z + 1
             annulation_deja = False
             while True:
-                c = re.match(r"\s*catch\s*\(\s*(\w+)\s*:\s*([\w.]+)\s*\)\s*\{", b[pos:])
+                c = re.match(r"\s*catch\s*\(\s*(?:@[\w.]+\s*(?:\([^()]*\)\s*)?)*(\w+)\s*:\s*([\w.]+)\s*,?\s*\)\s*\{", b[pos:])
                 if not c:
                     break
                 ca = pos + c.end() - 1
@@ -316,12 +316,13 @@ class PurgeUseCase { suspend operator fun invoke(jours: Int) {} }
 class Travail(private val purge: PurgeUseCase, private val bloc: suspend () -> Unit) {
     suspend fun cas15() { runCatching { purge(3) }.onFailure { log(it) } }
     suspend fun cas16() { runCatching { bloc() } }
+    suspend fun cas17() { try { purge(4) } catch (@Suppress("Trop") e: Exception,) { log(e) } }
 }
 '''
 # (ligne, forme, niveau) attendus ; tout le reste doit rester muet.
 ATTENDUS = {(5, "runCatching", "FORT"), (6, "catch (Exception)", "FORT"), (12, "catch (IllegalStateException)", "FORT"),
             (15, "catch (Throwable)", "faible"), (26, "runCatching", "FORT"), (34, "runCatching", "FORT"),
-            (35, "runCatching", "FORT")}
+            (35, "runCatching", "FORT"), (36, "catch (Exception)", "FORT")}
 
 
 def auto_test() -> int:

@@ -12,7 +12,7 @@ import java.io.File
 class AppArchitectureTest {
     /** Sans ce que Hilt écrit, des sources Java quand l'appli n'en a aucune à elle, ni les classes des ressources. */
     private val files = ClassFile.compiledWith(MainActivity::class.java).filterNot { it.isFromJava || it.isResources }
-    private val faults = ClassFile.compiledWith(R05::class.java)
+    private val faults = ClassFile.besides(R05::class.java)
     private val architecture = Architecture(files, packages, rules + wire(), faults)
     private val sources = KotlinSource.allIn(SOURCES)
 
@@ -21,6 +21,13 @@ class AppArchitectureTest {
         assertThat(files.size).isAtLeast(FEWEST_CLASSES)
         assertThat(files.filterNot { it.name.startsWith("$ROOT.") }.map { it.name }).isEmpty()
         assertThat(SOURCES.walk().filter { it.extension == "java" }.toList()).isEmpty()
+    }
+
+    /** Un autre dossier échapperait aux règles de source. */
+    @Test
+    fun `the sources live where the rules read them`() {
+        assertThat(File("src").list()!!.toSet() - setOf("test", "androidTest")).containsExactly("main")
+        assertThat(File("src/main").list()).asList().containsExactly("AndroidManifest.xml", "java", "res")
     }
 
     @Test
@@ -68,6 +75,7 @@ class AppArchitectureTest {
 
         const val CONTRACT = "engine.contract"
         const val CLIENT = "engine.client"
+        const val ACCEPT = "$ROOT.$CONTRACT.Plan.accept"
         val data = setOf("data.files", "data.outputs", "data.work")
         val screen = data + setOf("core", "ui.common", "ui.theme", CONTRACT, CLIENT, PackageMap.R)
 
@@ -93,9 +101,11 @@ class AppArchitectureTest {
             CommonRules.readers(),
             Rule(
                 id = "R-05",
-                inside = setOf("$ROOT.ui"),
+                inside = setOf("$ROOT.ui", "$ROOT.MainActivity"),
                 classes = listOf(
                     "java.io.File",
+                    "java.io.FileInputStream",
+                    "java.io.FileOutputStream",
                     "java.nio.file.",
                     "kotlin.io.FilesKt",
                     "android.content.ContentResolver",
@@ -103,13 +113,21 @@ class AppArchitectureTest {
                     "android.provider.DocumentsContract",
                     "android.provider.MediaStore",
                 ),
-                members = listOf("*.getContentResolver"),
+                members = listOf("*.getContentResolver", "*.openFileInput", "*.openFileOutput"),
             ),
-            CommonRules.threads(outside = setOf("$ROOT.di")),
+            CommonRules.threads(
+                outside = setOf("$ROOT.di"),
+                exceptions = mapOf(
+                    "$ROOT.core.CancellingKt" to
+                        Exemption("la portée de l'appelant, pour relayer son annulation", CommonRules.NEW_SCOPE),
+                ),
+            ),
             Rule(
                 id = "R-12",
-                members = listOf("$ROOT.$CONTRACT.Plan.accept"),
-                exceptions = mapOf("$ROOT.ui.common.ToolRun" to "l'accord de l'utilisateur, donné une fois pour tous les outils"),
+                members = listOf(ACCEPT),
+                exceptions = mapOf(
+                    "$ROOT.ui.common.ToolRun" to Exemption("l'accord de l'utilisateur, donné une fois pour tous les outils", ACCEPT),
+                ),
             ),
             Rule(
                 id = "R-18",
@@ -118,6 +136,7 @@ class AppArchitectureTest {
                 members = CommonRules.fileWriters + listOf(
                     "*.openOutputStream",
                     "*.openAssetFileDescriptor",
+                    "android.content.ContentResolver.openFile",
                     "android.content.ContentResolver.insert",
                     "android.content.ContentResolver.update",
                     "android.content.ContentResolver.delete",
@@ -125,6 +144,9 @@ class AppArchitectureTest {
                     "android.provider.DocumentsContract.createDocument",
                     "android.provider.DocumentsContract.deleteDocument",
                     "android.provider.DocumentsContract.renameDocument",
+                    "android.provider.DocumentsContract.moveDocument",
+                    "android.provider.DocumentsContract.copyDocument",
+                    "android.provider.DocumentsContract.removeDocument",
                 ),
             ),
             Rule(
@@ -135,8 +157,8 @@ class AppArchitectureTest {
             ),
             CommonRules.logs(
                 exceptions = mapOf(
-                    "$ROOT.di.AppModule" to "un travail interrompu : la classe de l'erreur seulement, retirée de la release",
-                    "$ROOT.startup.AppStartup" to "une étape manquée : la classe de l'erreur seulement, retirée de la release",
+                    "$ROOT.di.AppModule" to Exemption("un travail interrompu : la classe de l'erreur seulement", CommonRules.LOG),
+                    "$ROOT.startup.AppStartup" to Exemption("une étape manquée : la classe de l'erreur seulement", CommonRules.LOG),
                 ),
             ),
         )

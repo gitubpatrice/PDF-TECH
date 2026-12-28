@@ -51,7 +51,7 @@ class ArchitectureTest {
             classes = listOf("java.io.File"),
             members = listOf("java.io.File.renameTo"),
             strings = listOf("DocMDP"),
-            exceptions = mapOf("app.Old" to "partie"),
+            exceptions = mapOf("app.Old" to Exemption("partie", "java.io.File")),
         )
         val shown = fileOf("faults.R1", classes = setOf("java.io.File"))
         val map = PackageMap("app", mapOf("ui" to setOf("data"), "data" to setOf("ui")))
@@ -59,8 +59,8 @@ class ArchitectureTest {
         assertThat(architecture.deadLines()).containsExactly(
             "R-1 : aucune classe fautive ne montre java.io.File.renameTo",
             "R-1 : aucune classe fautive ne montre « DocMDP »",
-            "R-1 : l'exception app.Old n'exempte rien",
-            "R-1 : le paquet app.gone n'a aucune classe",
+            "R-1 : l'exception app.Old pour java.io.File n'exempte rien",
+            "R-1 : app.gone n'a aucune classe",
             "R-04 : la carte nomme data, qui n'a aucune classe",
             "R-04 : la carte permet le cycle ui → data → ui",
         )

@@ -16,6 +16,7 @@ import com.pdftech.pdf_tech.engine.client.ISessionListener
 import com.pdftech.pdf_tech.engine.client.ISessionTaskListener
 import com.pdftech.pdf_tech.engine.contract.Plan
 import java.io.File
+import java.io.FileInputStream
 import java.nio.file.Path
 
 /** Chaque interface du fil (R-03), nommée une fois ; jamais exécuté, comme tout ce fichier. */
@@ -28,6 +29,9 @@ internal class R03 {
 /** Ce que R-05 interdit à un écran ; le reste, `MediaStore` et les descripteurs, est chez [R18]. */
 internal class R05 {
     fun faults(context: Context, file: File, path: Path) = listOf(context.contentResolver, file.readText(), path)
+
+    fun byName(context: Context) =
+        listOf(context.openFileInput("faute"), context.openFileOutput("faute", Context.MODE_PRIVATE), FileInputStream("faute"))
 }
 
 internal class R12 {
@@ -42,6 +46,7 @@ internal class R18 {
         resolver.openOutputStream(uri),
         resolver.openAssetFileDescriptor(uri, "w"),
         resolver.openFileDescriptor(uri, "w"),
+        resolver.openFile(uri, "w", null),
         resolver.insert(uri, ContentValues()),
         resolver.update(uri, ContentValues(), null, null),
         resolver.delete(uri, null, null),
@@ -50,5 +55,8 @@ internal class R18 {
         DocumentsContract.createDocument(resolver, uri, "application/pdf", "faute"),
         DocumentsContract.deleteDocument(resolver, uri),
         DocumentsContract.renameDocument(resolver, uri, "faute"),
+        DocumentsContract.moveDocument(resolver, uri, uri, uri),
+        DocumentsContract.copyDocument(resolver, uri, uri),
+        DocumentsContract.removeDocument(resolver, uri, uri),
     )
 }

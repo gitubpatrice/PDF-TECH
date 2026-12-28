@@ -5,11 +5,15 @@ import com.pdftech.pdf_tech.engine.document.Limit
 import com.tom_roush.pdfbox.cos.COSDocument
 import com.tom_roush.pdfbox.cos.COSName
 import com.tom_roush.pdfbox.io.RandomAccessRead
+import com.tom_roush.pdfbox.multipdf.Overlay
 import com.tom_roush.pdfbox.multipdf.PDFMergerUtility
+import com.tom_roush.pdfbox.multipdf.PageExtractor
 import com.tom_roush.pdfbox.multipdf.Splitter
 import com.tom_roush.pdfbox.pdfparser.PDFParser
+import com.tom_roush.pdfbox.pdfwriter.COSWriter
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.interactive.digitalsignature.PDSignature
+import com.tom_roush.pdfbox.pdmodel.interactive.form.PDAcroForm
 import com.tom_roush.pdfbox.pdmodel.interactive.form.PDSignatureField
 import java.io.File
 import java.io.OutputStream
@@ -21,7 +25,9 @@ internal class R13 {
 
 internal class R14 {
     fun faults(file: File, source: RandomAccessRead) =
-        listOf(PDDocument.load(file), PDDocument(), PDFParser(source), Splitter(), PDFMergerUtility())
+        listOf(PDDocument.load(file), PDDocument(), PDFParser(source), Splitter(), PDFMergerUtility(), Overlay())
+
+    fun extracted(document: PDDocument) = PageExtractor(document)
 }
 
 internal class R15 {
@@ -39,6 +45,20 @@ internal class R15 {
         "UR3",
         "DocMDP",
         "FieldMDP",
+        "Perms",
+        "ByteRange",
+        "SigFlags",
+        "Encrypt",
+    )
+
+    fun signatures(document: PDDocument, form: PDAcroForm) = listOf(
+        COSName.SIG_FLAGS,
+        COSName.DOCMDP,
+        COSName.ENCRYPT,
+        document.signatureDictionaries,
+        document.signatureFields,
+        document.lastSignatureDictionary,
+        form.isSignaturesExist,
     )
 }
 
@@ -47,6 +67,7 @@ internal class R17 {
     fun faults(document: PDDocument, output: OutputStream) {
         document.save(output)
         document.saveIncremental(output)
+        COSWriter(output)
         PDFMergerUtility().destinationFileName = "sortie"
     }
 }

@@ -1,5 +1,5 @@
-// attendu : rien
-// Ce que les réglages permettent, et que le jeu par défaut signalerait.
+// attendu : MagicNumber
+// Ce que les réglages permettent, et que le jeu par défaut signalerait ; la dernière ligne prouve que ce fichier est lu.
 
 import androidx.compose.runtime.Composable
 import javax.inject.Inject
@@ -91,3 +91,5 @@ fun attempt(block: () -> Unit): Boolean = try {
 } catch (error: Exception) {
     error.message == null
 }
+
+fun read(value: Int) = value * 37

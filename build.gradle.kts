@@ -84,6 +84,9 @@ tasks.register<Detekt>("detektFaults") {
     config.setFrom(files("config/detekt/detekt.yml"))
     buildUponDefaultConfig = true
     ignoreFailures = true
+    // Le rapport se juge : jamais celui d'une analyse passée.
+    outputs.upToDateWhen { false }
+    outputs.cacheIf { false }
     reports {
         listOf(html, sarif, md, txt).forEach { it.required = false }
         xml.required = true

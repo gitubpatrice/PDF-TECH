@@ -10,9 +10,16 @@ import java.io.File
 /** La structure du moteur (docs/03-ARCHITECTURE.md §2 et §15 ; D-064), lue dans ses classes compilées et ses sources. */
 class EngineArchitectureTest {
     private val files = ClassFile.compiledWith(Engine::class.java, IEngineService::class.java)
-    private val faults = ClassFile.compiledWith(R13::class.java)
+    private val faults = ClassFile.besides(R13::class.java)
     private val architecture = Architecture(files, packages, rules, faults)
     private val sources = KotlinSource.allIn(File("src/main/java/com/pdftech/pdf_tech/engine"))
+
+    /** Un autre dossier échapperait aux règles de source ; et le moteur n'a pas de texte à traduire, donc pas de `res` (R-23). */
+    @Test
+    fun `the sources live where the rules read them`() {
+        assertThat(File("src").list()!!.toSet() - setOf("test", "androidTest", "sharedTest")).containsExactly("main")
+        assertThat(File("src/main").list()).asList().containsExactly("AndroidManifest.xml", "aidl", "java")
+    }
 
     @Test
     fun `the whole engine is read, and nothing else`() {
@@ -39,10 +46,6 @@ class EngineArchitectureTest {
         assertThat(sources.filterValues { "runCatching" in it.code }.keys).isEmpty()
     }
 
-    /** R-23 : le moteur rend des codes ; il n'a pas de texte à traduire. */
-    @Test
-    fun `the engine has no resource`() = assertThat(File("src/main/res").exists()).isFalse()
-
     private companion object {
         const val ROOT = "com.pdftech.pdf_tech.engine"
         const val FEWEST_CLASSES = 400
@@ -67,15 +70,24 @@ class EngineArchitectureTest {
         const val STRUCTURE = "com.tom_roush.pdfbox.cos.COSDocument"
         const val NAMES = "com.tom_roush.pdfbox.cos.COSName"
 
+        // Les interdits qu'une exception nomme aussi.
+        const val LIMIT = "$ROOT.document.Limit.<init>"
+        const val NEW_DOCUMENT = "$DOCUMENT.<init>"
+        const val SAVE = "$DOCUMENT.save"
+        const val IS_ENCRYPTED = "$STRUCTURE.isEncrypted"
+        const val PERMISSIONS = "$NAMES.PERMS"
+        const val ENCRYPTION = "$NAMES.ENCRYPT"
+
         val rules = listOf(
             CommonRules.readers(inside = setOf("$ROOT.contract", "$ROOT.client")),
             CommonRules.threads(outside = setOf("$ROOT.service")),
             Rule(
                 id = "R-13",
-                members = listOf("$ROOT.document.Limit.<init>"),
+                members = listOf(LIMIT),
                 exceptions = mapOf(
-                    "$ROOT.document.ToolLimits" to "les plafonds eux-mêmes",
-                    "$ROOT.document.WorkingLimit" to "le plafond de la place de travail, calculé pour chaque document",
+                    "$ROOT.document.ToolLimits" to Exemption("les plafonds eux-mêmes", LIMIT),
+                    "$ROOT.document.WorkingLimit" to
+                        Exemption("le plafond de la place de travail, calculé pour chaque document", LIMIT),
                 ),
             ),
             Rule(
@@ -83,12 +95,16 @@ class EngineArchitectureTest {
                 outside = setOf("$ROOT.document"),
                 members = listOf(
                     "$DOCUMENT.load",
-                    "$DOCUMENT.<init>",
+                    NEW_DOCUMENT,
                     "com.tom_roush.pdfbox.pdfparser.PDFParser.<init>",
                     "com.tom_roush.pdfbox.multipdf.Splitter.<init>",
                     "com.tom_roush.pdfbox.multipdf.PDFMergerUtility.<init>",
+                    "com.tom_roush.pdfbox.multipdf.Overlay.<init>",
+                    "com.tom_roush.pdfbox.multipdf.PageExtractor.<init>",
                 ),
-                exceptions = mapOf("$ROOT.overlay.OverlayBuilder" to "le calque est un document neuf d'une page"),
+                exceptions = mapOf(
+                    "$ROOT.overlay.OverlayBuilder" to Exemption("le calque est un document neuf d'une page", NEW_DOCUMENT),
+                ),
             ),
             Rule(
                 id = "R-15",
@@ -98,33 +114,50 @@ class EngineArchitectureTest {
                     "com.tom_roush.pdfbox.pdmodel.interactive.form.PDSignatureField",
                 ),
                 members = listOf(
-                    "$NAMES.PERMS",
+                    PERMISSIONS,
                     "$NAMES.SIG",
+                    "$NAMES.SIG_FLAGS",
                     "$NAMES.BYTERANGE",
+                    "$NAMES.DOCMDP",
+                    ENCRYPTION,
+                    "com.tom_roush.pdfbox.pdmodel.interactive.form.PDAcroForm.isSignaturesExist",
+                    "$DOCUMENT.getSignatureDictionaries",
+                    "$DOCUMENT.getSignatureFields",
+                    "$DOCUMENT.getLastSignatureDictionary",
                     "$DOCUMENT.isEncrypted",
                     "$DOCUMENT.getEncryption",
                     "$DOCUMENT.getCurrentAccessPermission",
-                    "$STRUCTURE.isEncrypted",
+                    IS_ENCRYPTED,
                     "$STRUCTURE.getEncryptionDictionary",
                 ),
-                strings = listOf("UR3", "DocMDP", "FieldMDP"),
+                strings = listOf("UR3", "DocMDP", "FieldMDP", "Perms", "ByteRange", "SigFlags", "Encrypt"),
                 exceptions = mapOf(
-                    "$ROOT.write.SavePlan" to "retire les droits d'usage d'Adobe quand les termes les disent perdus",
-                    "$ROOT.write.IncrementalWriter" to "un document chiffré garde un premier élément de /ID, même vide",
+                    "$ROOT.write.SavePlan" to
+                        Exemption("retire les droits d'usage d'Adobe quand les termes les disent perdus", PERMISSIONS, "« UR3 »"),
+                    "$ROOT.write.IncrementalWriter" to
+                        Exemption("un document chiffré garde un premier élément de /ID, même vide", IS_ENCRYPTED),
+                    "$ROOT.write.WrittenSize" to Exemption("ce que le trailer désigne s'écrit, donc se mesure", ENCRYPTION),
                 ),
             ),
             Rule(
                 id = "R-17",
                 outside = setOf("$ROOT.write"),
                 members = CommonRules.fileWriters + listOf(
-                    "$DOCUMENT.save",
+                    SAVE,
                     "$DOCUMENT.saveIncremental",
+                    "com.tom_roush.pdfbox.pdfwriter.COSWriter.<init>",
                     "com.tom_roush.pdfbox.multipdf.PDFMergerUtility.setDestinationFileName",
                 ),
                 exceptions = mapOf(
-                    "$ROOT.job.InputCopy" to "la copie de l'entrée, dans l'espace de la demande",
-                    "$ROOT.client.RenderMark" to "la marque d'un rendu, dans l'espace de la session",
-                    "$ROOT.document.Reencryption" to "un essai de rechiffrement, en mémoire",
+                    "$ROOT.job.InputCopy" to Exemption(
+                        "la copie de l'entrée, dans l'espace de la demande",
+                        CommonRules.RANDOM_ACCESS,
+                        CommonRules.RENAME,
+                        CommonRules.DESCRIPTOR,
+                    ),
+                    "$ROOT.client.RenderMark" to
+                        Exemption("la marque d'un rendu, dans l'espace de la session", CommonRules.RANDOM_ACCESS),
+                    "$ROOT.document.Reencryption" to Exemption("un essai de rechiffrement, en mémoire", SAVE),
                 ),
             ),
             CommonRules.logs(),

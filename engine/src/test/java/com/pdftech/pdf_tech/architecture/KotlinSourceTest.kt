@@ -23,9 +23,16 @@ class KotlinSourceTest {
 
     @Test
     fun `a raw literal keeps its backslashes and its quotes`() {
-        val source = KotlinSource("f($RAW\\s \"mot\"\n suite$RAW) + g")
-        assertThat(source.literals).containsExactly("\\s \"mot\"\n suite")
+        val source = KotlinSource("f($RAW\\s \"mot\"\n fin\\$RAW) + g")
+        assertThat(source.literals).containsExactly("\\s \"mot\"\n fin\\")
         assertThat(source.code).isEqualTo("f(\"\") + g")
+    }
+
+    @Test
+    fun `a raw literal may end with a quote of its own`() {
+        val source = KotlinSource("f(${RAW}dit \"oui\"$RAW, 1)")
+        assertThat(source.literals).containsExactly("dit \"oui\"")
+        assertThat(source.code).isEqualTo("f(\"\", 1)")
     }
 
     /** Un littéral dans un modèle dans un littéral, une accolade de lambda dans le modèle. */
@@ -42,7 +49,10 @@ class KotlinSourceTest {
             "catch (e: Exception)",
             "catch (ignored: Throwable)",
             "catch(e:RuntimeException)",
-            "catch (\n    e: java.lang.IllegalStateException,\n)".replace(",\n", "\n"),
+            "catch (\n    e: java.lang.IllegalStateException,\n)",
+            "catch (@Suppress(\"TooGenericExceptionCaught\") e: Exception)",
+            "catch (@Suppress @kotlin.Suppress() e: Exception)",
+            "flow.catch { }",
             "catch (e: kotlinx.coroutines.CancellationException)",
             "catch (e: Error)",
         )

@@ -57,29 +57,46 @@ class RuleTest {
 
     @Test
     fun `an exception covers a class with its lambdas, and nothing else`() {
-        val rule = Rule("R-0", classes = listOf("java.io.File"), exceptions = mapOf("app.Copy" to "la copie"))
+        val rule = Rule("R-0", classes = listOf("java.io.File"), exceptions = mapOf("app.Copy" to Exemption("la copie", "java.io.File")))
         val files = listOf("app.Copy", "app.Copy\$run\$1", "app.CopyOther").map(::readerOf)
         assertThat(rule.breaches(files)).containsExactly("R-0 : app.CopyOther nomme java.io.File")
         assertThat(rule.idleExceptions(files)).isEmpty()
     }
 
+    @Test
+    fun `an exception frees its own bans only`() {
+        val exceptions = mapOf("app.Copy" to Exemption("la copie", "java.io.File"))
+        val rule = Rule("R-0", classes = listOf("java.io.File", "java.nio.file."), exceptions = exceptions)
+        val file = fileOf("app.Copy", classes = setOf("java.io.File", "java.nio.file.Path"))
+        assertThat(rule.breaches(listOf(file))).containsExactly("R-0 : app.Copy nomme java.nio.file.")
+    }
+
+    @Test
+    fun `a rule may judge a single class, with its nested ones`() {
+        val rule = Rule("R-0", inside = setOf("app.Main"))
+        assertThat(listOf("app.Main", "app.Main\$onCreate\$1", "app.MainOther", "app.A").filter(rule::judges))
+            .containsExactly("app.Main", "app.Main\$onCreate\$1")
+    }
+
     /** L'exception d'une classe partie, d'une classe qui a cessé, et d'une classe que la règle ne juge pas. */
     @Test
     fun `an exception that spares nothing is reported`() {
+        val reads = Exemption("lit un fichier", "java.io.File")
         val rule = Rule(
             "R-0",
             outside = setOf("app.data"),
             classes = listOf("java.io.File"),
-            exceptions = mapOf("app.Gone" to "", "app.Clean" to "", "app.data.Free" to "", "app.Used" to ""),
+            exceptions = listOf("app.Gone", "app.Clean", "app.data.Free", "app.Used").associateWith { reads },
         )
         val files = listOf("app.data.Free", "app.Used").map(::readerOf) + fileOf("app.Clean")
-        assertThat(rule.idleExceptions(files)).containsExactly("app.Gone", "app.Clean", "app.data.Free")
+        assertThat(rule.idleExceptions(files))
+            .containsExactly("app.Gone pour java.io.File", "app.Clean pour java.io.File", "app.data.Free pour java.io.File")
     }
 
     @Test
     fun `a package without any class is reported`() {
         val rule = Rule("R-0", inside = setOf("app.ui", "app.gone"), outside = setOf("app.data"))
-        assertThat(rule.unknownPackages(listOf(fileOf("app.ui.home.A"), fileOf("app.database.A"))))
+        assertThat(rule.unknownPlaces(listOf(fileOf("app.ui.home.A"), fileOf("app.database.A"))))
             .containsExactly("app.gone", "app.data")
     }
 

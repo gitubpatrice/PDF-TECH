@@ -19,7 +19,13 @@ class KotlinSource(text: String) {
             check(folder.isDirectory) { "dossier de sources introuvable : ${folder.absolutePath}" }
             return folder.walkTopDown()
                 .filter { it.extension == "kt" }
-                .associate { it.relativeTo(folder).invariantSeparatorsPath to KotlinSource(it.readText()) }
+                .associate { it.relativeTo(folder).invariantSeparatorsPath to read(it) }
+        }
+
+        private fun read(file: File) = try {
+            KotlinSource(file.readText())
+        } catch (lost: StringIndexOutOfBoundsException) {
+            throw IllegalStateException("source que ce lecteur ne sait pas lire : $file", lost)
         }
     }
 
@@ -80,6 +86,8 @@ class KotlinSource(text: String) {
                 }
             }
             at += quote.length
+            // `"""dit "oui""""` : fermé par les trois derniers guillemets, les autres sont du texte.
+            while (quote == RAW && at < text.length && text[at] == '"') content.append(text[at++])
             literals += content.toString()
             return "\"\""
         }

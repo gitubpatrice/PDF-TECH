@@ -17,7 +17,10 @@ class ClassFile(
     val source: String?,
     /** Les classes nommées, jusque dans un descripteur ou une signature ; la classe elle-même n'en est pas. */
     val classes: Set<String>,
-    /** Les membres d'autres classes appelés ou lus : `java.io.File.<init>`, `java.lang.System.out`. */
+    /**
+     * Les membres appelés ou lus : `java.io.File.<init>`, `java.lang.System.out`. Un membre hérité porte le nom de la classe
+     * elle-même (`MainActivity.getContentResolver`) : les siens en sont donc aussi.
+     */
     val members: Set<String>,
     /** Les chaînes constantes. */
     val strings: Set<String>,
@@ -43,6 +46,13 @@ class ClassFile(
             .map { File(it.protectionDomain.codeSource.location.toURI()) }
             .distinct()
             .flatMap { if (it.isDirectory) inFolder(it) else inArchive(it) }
+
+        /**
+         * Les classes du paquet de [known], les fautives : le reste des tests n'en est pas, à commencer par la liste des
+         * règles, où chaque chaîne interdite se montrerait elle-même.
+         */
+        fun besides(known: Class<*>): List<ClassFile> =
+            compiledWith(known).filter { it.name.substringBeforeLast('.') == known.name.substringBeforeLast('.') }
 
         private fun inFolder(folder: File): List<ClassFile> = folder.walkTopDown()
             .filter { it.extension == "class" }
@@ -70,7 +80,7 @@ class ClassFile(
                 name = name,
                 source = data.sourceFile(constants),
                 classes = (constants.classNames + described).toSet() - name,
-                members = constants.memberNames.filterNot { it.substringBeforeLast('.') == name }.toSet(),
+                members = constants.memberNames.toSet(),
                 strings = constants.strings.toSet(),
             )
         }

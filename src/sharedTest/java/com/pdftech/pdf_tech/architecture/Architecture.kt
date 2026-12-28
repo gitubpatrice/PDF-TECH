@@ -22,6 +22,6 @@ class Architecture(
         val shown = faults.flatMap(rule::bansNamedBy).toSet()
         return (rule.bans - shown).map { "${rule.id} : aucune classe fautive ne montre $it" } +
             rule.idleExceptions(files).map { "${rule.id} : l'exception $it n'exempte rien" } +
-            rule.unknownPackages(files).map { "${rule.id} : le paquet $it n'a aucune classe" }
+            rule.unknownPlaces(files).map { "${rule.id} : $it n'a aucune classe" }
     }
 }

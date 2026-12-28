@@ -6,9 +6,10 @@ ne se charge plus. `config/detekt/fautes/` porte donc un fichier fautif par règ
 avec la configuration du dépôt ; ceci confronte son rapport à ce que chaque fichier annonce, à l'identique :
 
     // attendu : MagicNumber          une ou plusieurs règles, séparées par des virgules
-    // attendu : rien                 ce que nos réglages permettent, et que rien ne doit signaler
 
-Et toute règle réglée dans `detekt.yml` doit avoir sa faute : un réglage ajouté sans preuve échoue ici.
+Un fichier fautif n'est jamais sans faute : detekt ne nomme pas un fichier où il n'a rien vu, et « lu, rien à dire »
+passerait pour « pas lu ». `Silence.kt`, qui porte ce que nos réglages permettent, a donc une faute lui aussi. Et toute
+règle réglée dans `detekt.yml` doit avoir la sienne : un réglage ajouté sans preuve échoue ici.
 
     ./gradlew detektFaults
     python3 tools/check-detekt-faults.py
@@ -26,8 +27,7 @@ FAULTS = ROOT / "config" / "detekt" / "fautes"
 CONFIG = ROOT / "config" / "detekt" / "detekt.yml"
 REPORT = ROOT / "build" / "reports" / "detekt" / "faults.xml"
 
-HEADER = re.compile(r"// attendu : (.+)")
-NOTHING = "rien"
+HEADER = re.compile(r"// attendu : (\w+(?:, \w+)*)")
 
 
 def announced(sources: dict[str, str]) -> tuple[dict[str, set[str]], list[str]]:
@@ -38,7 +38,7 @@ def announced(sources: dict[str, str]) -> tuple[dict[str, set[str]], list[str]]:
         if header is None:
             problems.append(f"{name} : la première ligne ne dit pas ce qui est attendu")
             continue
-        rules[name] = {rule.strip() for rule in header.group(1).split(",")} - {NOTHING}
+        rules[name] = set(header.group(1).split(", "))
     return rules, problems
 
 
@@ -55,6 +55,7 @@ def configured(config: str) -> set[str]:
     """Les règles que la configuration règle sans les éteindre : deux espaces, un nom, et leurs réglages dessous."""
     rules, current = set(), None
     for line in config.splitlines():
+        line = re.sub(r"\s+#.*$", "", line).rstrip()
         rule = re.fullmatch(r"  ([A-Z]\w+):", line)
         if rule:
             current = rule.group(1)
@@ -82,7 +83,7 @@ def compare(sources: dict[str, str], report: str, config: str) -> list[str]:
 def self_test() -> int:
     """Chaque façon d'échouer, provoquée ; et d'abord un cas sain, sans lequel tout échouer passerait pour juste."""
     config = "style:\n  active: true\n  MagicNumber:\n    active: true\n  Off:\n    active: false\nformatting:\n  Wrapping:\n    max: 1\n"
-    sources = {"A.kt": "// attendu : MagicNumber, Wrapping\n", "Silence.kt": "// attendu : rien\n"}
+    sources = {"A.kt": "// attendu : MagicNumber, Wrapping\n", "Silence.kt": "// attendu : MagicNumber\n"}
 
     def report(**files: list[str]) -> str:
         inside = "".join(
@@ -90,23 +91,24 @@ def self_test() -> int:
             for name, rules in files.items())
         return f"<checkstyle>{inside}</checkstyle>"
 
-    sound = report(A=["MagicNumber", "Wrapping", "MagicNumber"])
+    both, one = ["MagicNumber", "Wrapping"], ["MagicNumber"]
+    sound = report(A=[*both, "MagicNumber"], Silence=one)
     cases = [
         ("cas sain", sources, sound, config, None),
-        ("règle muette", sources, report(A=["MagicNumber"]), config, "Wrapping n'a pas signalé"),
-        ("rapport vide", sources, report(), config, "MagicNumber n'a pas signalé"),
-        ("règle en trop", sources, report(A=["MagicNumber", "Wrapping", "LongMethod"]), config, "LongMethod n'était pas"),
-        ("silence rompu", sources, report(A=["MagicNumber", "Wrapping"], Silence=["LongMethod"]), config, "Silence.kt : LongMethod"),
+        ("règle muette", sources, report(A=one, Silence=one), config, "Wrapping n'a pas signalé"),
+        ("fichier non lu", sources, report(A=both), config, "Silence.kt : MagicNumber n'a pas signalé"),
+        ("règle en trop", sources, report(A=[*both, "LongMethod"], Silence=one), config, "A.kt : LongMethod n'était pas"),
+        ("faute sans annonce", {**sources, "B.kt": "// attendu : \n"}, sound, config, "B.kt : la première ligne"),
         ("sans en-tête", {**sources, "B.kt": "package b\n"}, sound, config, "B.kt : la première ligne"),
-        ("fichier inconnu", sources, report(A=["MagicNumber", "Wrapping"], C=["LongMethod"]), config, "C.kt : signalé"),
+        ("fichier inconnu", sources, report(A=both, Silence=one, C=["LongMethod"]), config, "C.kt : signalé"),
         ("réglage sans preuve", sources, sound, config + "  Fresh:\n    max: 2\n", "Fresh : réglée"),
+        ("réglage commenté", sources, sound, config + "  Fresh: # raison\n    max: 2\n", "Fresh : réglée"),
+        ("règle éteinte et commentée", sources, sound, config + "  Off2: # raison\n    active: false # raison\n", None),
     ]
     failed = 0
     for name, files, xml, settings, cause in cases:
         problems = compare(files, xml, settings)
         held = not problems if cause is None else len(problems) == 1 and cause in problems[0]
-        if name == "rapport vide":
-            held = len(problems) == 2 and any(cause in problem for problem in problems)
         failed += not held
         print(f"  {'vu ' if held else 'RATÉ'} {name} : {problems or 'rien à redire'}")
     print(f"auto-test : {'ÉCHEC' if failed else 'RÉUSSI'}")
@@ -121,7 +123,7 @@ def main() -> int:
     if not REPORT.is_file():
         print(f"ERROR: rapport introuvable : {REPORT} (./gradlew detektFaults)")
         return 2
-    sources = {file.name: file.read_text(encoding="utf-8") for file in sorted(FAULTS.glob("*.kt"))}
+    sources = {file.name: file.read_text(encoding="utf-8") for file in sorted(FAULTS.rglob("*.kt"))}
     if not sources:
         print(f"ERROR: aucun fichier fautif dans {FAULTS}")
         return 2

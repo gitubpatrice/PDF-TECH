@@ -39,8 +39,8 @@ class ClassFileTest {
     @Test
     fun `calls, constructors and fields are members`() {
         assertThat(sample.members).containsAtLeast("java.io.File.<init>", "java.io.File.getName", "java.lang.System.out")
-        // Ses propres membres n'en sont pas.
-        assertThat(sample.members.filter { it.startsWith(sample.name) }).isEmpty()
+        // Hérité, il porte le nom de la classe qui l'appelle.
+        assertThat(sample.members).contains("${sample.name}.getInherited")
     }
 
     /** Une propriété et une référence de fonction : le source ne montre ni parenthèse ni point. */
@@ -78,7 +78,7 @@ class ClassFileTest {
 
 /** Ce que les tests ci-dessus cherchent dans une classe compilée ; jamais exécuté. */
 @Suppress("unused", "UNUSED_PARAMETER")
-internal class Sample {
+internal class Sample : Parent() {
     class Inner
 
     val before = "avant"
@@ -95,4 +95,10 @@ internal class Sample {
     }
 
     fun refers(files: List<File>) = files.map(File::canRead)
+
+    fun inherits() = inherited
+}
+
+internal open class Parent {
+    val inherited: Int get() = hashCode()
 }
