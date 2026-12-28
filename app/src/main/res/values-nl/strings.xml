@@ -73,7 +73,7 @@
     <string name="legacy_title">Documenten van de vorige versie</string>
     <string name="legacy_see">Bekijken</string>
     <string name="legacy_later">Later</string>
-    <string name="legacy_explained">De vorige versie bewaarde deze documenten in de privéopslag van de app: geen enkele andere app ziet ze, en als u PDF Tech verwijdert, zijn ze weg. Verplaats ze naar Documents/PDF Tech om ze bij uw bestanden terug te vinden.</string>
+    <string name="legacy_explained">De vorige versie bewaarde deze documenten in haar eigen mappen: als u PDF Tech verwijdert, zijn ze weg. Verplaats ze naar Documents/PDF Tech om ze bij uw bestanden terug te vinden.</string>
     <string name="legacy_none">Er is geen document van de vorige versie meer over.</string>
     <string name="legacy_move_all">Alles verplaatsen</string>
     <string name="legacy_move">Verplaatsen</string>
@@ -84,6 +84,7 @@
     <string name="legacy_delete_title">‘%1$s’ verwijderen?</string>
     <string name="legacy_delete_text">Dit is mogelijk het enige exemplaar van dit document.</string>
     <string name="legacy_not_deleted">Dit document kon niet volledig worden verwijderd.</string>
+    <string name="legacy_allow_storage">Geef PDF Tech toegang tot de opslag in de Android-instellingen en probeer het daarna opnieuw.</string>
     <plurals name="legacy_count">
         <item quantity="one">%1$d document (%2$s)</item>
         <item quantity="other">%1$d documenten (%2$s)</item>

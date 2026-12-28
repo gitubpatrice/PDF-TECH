@@ -14,15 +14,13 @@ import androidx.core.splashscreen.SplashScreen
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
-import com.pdftech.pdf_tech.core.loadOrFailure
 import com.pdftech.pdf_tech.data.settings.SettingsStore
 import com.pdftech.pdf_tech.data.settings.ThemeChoice
-import com.pdftech.pdf_tech.startup.LegacyStartup
+import com.pdftech.pdf_tech.startup.ThemeReady
 import com.pdftech.pdf_tech.ui.navigation.AppNavigation
 import com.pdftech.pdf_tech.ui.theme.PdfTechTheme
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
 
 /**
@@ -35,7 +33,7 @@ class MainActivity : ComponentActivity() {
     lateinit var settings: SettingsStore
 
     @Inject
-    lateinit var legacy: LegacyStartup
+    lateinit var themeReady: ThemeReady
 
     override fun onCreate(savedInstanceState: Bundle?) {
         val splash = installSplashScreen()
@@ -51,18 +49,11 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /**
-     * L'écran de démarrage attend la reprise de la 1.x et la lecture des réglages, pour ne pas s'ouvrir dans un thème puis
-     * dans un autre ; [SPLASH_MILLIS] au plus : passé ce délai, le thème suivra (D-065, E3).
-     */
     private fun keepUntilThemeIsKnown(splash: SplashScreen) {
         var isKnown = false
         splash.setKeepOnScreenCondition { !isKnown }
         lifecycleScope.launch {
-            withTimeoutOrNull(SPLASH_MILLIS) {
-                legacy.awaitTakeover()
-                loadOrFailure { settings.awaitWritten() }
-            }
+            themeReady.await()
             isKnown = true
         }
     }
@@ -77,8 +68,6 @@ class MainActivity : ComponentActivity() {
     }
 
     private companion object {
-        const val SPLASH_MILLIS = 2_000L
-
         /** Les voiles d'`enableEdgeToEdge`, qu'il garde pour lui : sous des boutons de navigation, avant Android 10. */
         val LIGHT_SCRIM = Color.argb(0xe6, 0xFF, 0xFF, 0xFF)
         val DARK_SCRIM = Color.argb(0x80, 0x1b, 0x1b, 0x1b)

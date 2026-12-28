@@ -73,7 +73,7 @@
     <string name="legacy_title">Documents de la version précédente</string>
     <string name="legacy_see">Voir</string>
     <string name="legacy_later">Plus tard</string>
-    <string name="legacy_explained">La version précédente gardait ces documents dans l’espace privé de l’application : aucune autre ne les voit, et désinstaller PDF Tech les effacerait. Déplacez-les dans Documents/PDF Tech pour les retrouver parmi vos fichiers.</string>
+    <string name="legacy_explained">La version précédente gardait ces documents dans ses propres dossiers : désinstaller PDF Tech les effacerait. Déplacez-les dans Documents/PDF Tech pour les retrouver parmi vos fichiers.</string>
     <string name="legacy_none">Il ne reste aucun document de la version précédente.</string>
     <string name="legacy_move_all">Tout déplacer</string>
     <string name="legacy_move">Déplacer</string>
@@ -84,6 +84,7 @@
     <string name="legacy_delete_title">Supprimer « %1$s » ?</string>
     <string name="legacy_delete_text">C’est peut-être le seul exemplaire de ce document.</string>
     <string name="legacy_not_deleted">Ce document n’a pas pu être supprimé en entier.</string>
+    <string name="legacy_allow_storage">Autorisez l’accès au stockage pour PDF Tech dans les réglages d’Android, puis recommencez.</string>
     <plurals name="legacy_count">
         <item quantity="one">%1$d document (%2$s)</item>
         <item quantity="many">%1$d documents (%2$s)</item>

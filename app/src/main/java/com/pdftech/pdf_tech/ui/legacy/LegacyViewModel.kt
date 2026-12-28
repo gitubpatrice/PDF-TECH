@@ -50,7 +50,7 @@ class LegacyViewModel @Inject constructor(private val legacy: LegacyDocuments) :
     }
 
     private fun move(chosen: List<LegacyDocument>) = start(chosen.size) {
-        val tally = LegacyTally()
+        val tally = LegacyTally(chosen.size)
         try {
             for ((index, document) in chosen.withIndex()) {
                 tally.add(legacy.move(document))

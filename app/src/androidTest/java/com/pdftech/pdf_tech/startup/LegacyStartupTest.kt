@@ -19,14 +19,14 @@ import com.pdftech.pdf_tech.data.legacy.LegacyTakeover
 import com.pdftech.pdf_tech.data.outputs.OutputPublisher
 import com.pdftech.pdf_tech.data.recents.RecentDocuments
 import com.pdftech.pdf_tech.data.recents.RecentsEntry
+import com.pdftech.pdf_tech.data.settings.SettingsStore
 import com.pdftech.pdf_tech.testing.FlutterSandbox
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.job
-import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
@@ -34,6 +34,9 @@ import org.junit.Before
 import org.junit.Test
 import java.io.File
 import java.security.KeyStoreException
+import java.util.concurrent.CountDownLatch
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
 
 /** Ce que la 1.x a laissé, repris ou effacé au démarrage, dans le vrai bac à sable de l'appli (D-065, B3 et D). */
 class LegacyStartupTest {
@@ -102,6 +105,21 @@ class LegacyStartupTest {
         assertThat(shown()).containsExactly("fusion.pdf", "annoté.pdf")
     }
 
+    /** Jusqu'à la 1.13.1, « Créer » et « Annoter » y écrivaient quand leur dossier leur manquait. */
+    @Test
+    fun theFallbackFolderOfTheOldToolsIsLookedInToo() = runBlocking<Unit> {
+        val folder = File(context.getExternalFilesDir(null), "output").apply { mkdirs() }
+        try {
+            File(folder, "document_1.pdf").writeText("créé")
+
+            start { null }
+
+            assertThat(shown()).containsExactly("document_1.pdf")
+        } finally {
+            folder.deleteRecursively()
+        }
+    }
+
     /** Une entrée illisible le sera peut-être par une version suivante : ses restes l'attendent. */
     @Test
     fun aPartialTakeoverKeepsTheLeftovers() = runBlocking<Unit> {
@@ -110,6 +128,48 @@ class LegacyStartupTest {
         start { FlutterValues(emptyMap(), isWhole = false) }
 
         assertThat(left()).contains("cache/incoming/2/lu.pdf")
+    }
+
+    /** Le Keystore ne rend pas la main : les documents se montrent quand même, l'écran s'ouvre, et rien ne s'efface encore. */
+    @Test
+    fun aTakeoverThatHangsHidesNothing() = runBlocking<Unit> {
+        layOut()
+        val answer = CountDownLatch(1)
+        val startup = startupWith(patience = 100.milliseconds) {
+            answer.await()
+            null
+        }
+
+        startup.begin(AppProcess.Main)
+        withTimeout(STARTUP_MILLIS) { documents.documents.filterNotNull().first() }
+
+        assertThat(shown()).containsExactly("fusion.pdf", "annoté.pdf")
+        assertThat(left()).contains("app_flutter/fusion.pdf.tmp")
+
+        // Enfin répondu : ce qui a changé pendant l'attente se montre, et les restes partent.
+        file("app_flutter/coupe.pdf").writeText("arrivé entre-temps")
+        answer.countDown()
+        withTimeout(STARTUP_MILLIS) { startup.work?.join() }
+
+        assertThat(shown()).containsExactly("fusion.pdf", "annoté.pdf", "coupe.pdf")
+        assertThat(left()).doesNotContain("app_flutter/fusion.pdf.tmp")
+    }
+
+    @Test
+    fun theScreenDoesNotWaitForATakeoverThatHangs() = runBlocking<Unit> {
+        val answer = CountDownLatch(1)
+        val startup = startupWith(patience = STARTUP_MILLIS.milliseconds) {
+            answer.await()
+            null
+        }
+        startup.begin(AppProcess.Main)
+
+        try {
+            withTimeout(SCREEN_MILLIS) { ThemeReady(startup, SettingsStore(data, scope)).await() }
+        } finally {
+            answer.countDown()
+            startup.work?.join()
+        }
     }
 
     @Test
@@ -134,6 +194,7 @@ class LegacyStartupTest {
             "cache/share_plus/partagé.pdf",
             "cache/ocr_session_1/page.png",
             "cache/texte_extrait_1.txt",
+            "cache/texte_extrait.txt",
         ).forEach { path -> file(path).apply { parentFile!!.mkdirs() }.writeText(path) }
         file("cache/incoming/2").setLastModified(file("cache/incoming/2/lu.pdf").lastModified() - 1_000)
         listOf("FlutterSharedPreferences", "com.google.android.gms.signin").forEach { name ->
@@ -142,7 +203,16 @@ class LegacyStartupTest {
     }
 
     private suspend fun start(process: AppProcess = AppProcess.Main, read: () -> FlutterValues?) {
-        val work = CoroutineScope(Dispatchers.Default + Job())
+        val startup = startupWith(patience = STARTUP_MILLIS.milliseconds, read)
+        startup.begin(process)
+        withTimeout(STARTUP_MILLIS) {
+            // Quoi que donne la reprise : l'écran l'attend.
+            startup.awaitTakeover()
+            startup.work?.join()
+        }
+    }
+
+    private fun startupWith(patience: Duration, read: () -> FlutterValues?): LegacyStartup {
         documents = LegacyDocuments(
             folders = LegacyFolders(context),
             publisher = OutputPublisher(
@@ -158,13 +228,7 @@ class LegacyStartupTest {
             scope = scope,
         )
         val takeover = LegacyTakeover(data, LegacyCopies(context), read, Dispatchers.IO, appVersion = 1)
-        val startup = LegacyStartup(takeover, documents, LegacyLeftovers(context, Dispatchers.IO), work)
-        startup.begin(process)
-        withTimeout(STARTUP_MILLIS) {
-            // Quoi que donne la reprise : l'écran l'attend.
-            startup.awaitTakeover()
-            work.coroutineContext.job.children.toList().joinAll()
-        }
+        return LegacyStartup(takeover, documents, LegacyLeftovers(context, Dispatchers.IO), scope, patience)
     }
 
     private fun shown() = checkNotNull(documents.documents.value).map(LegacyDocument::name)
@@ -187,6 +251,9 @@ class LegacyStartupTest {
         const val STARTUP_MILLIS = 15_000L
         const val POLL_MILLIS = 20L
 
+        /** Les deux secondes de [ThemeReady], et de quoi laisser un téléphone lent les compter. */
+        const val SCREEN_MILLIS = 6_000L
+
         val PLACES = listOf(
             "app_flutter",
             "cache/file_picker",
@@ -194,6 +261,7 @@ class LegacyStartupTest {
             "cache/share_plus",
             "cache/ocr_session_1",
             "cache/texte_extrait_1.txt",
+            "cache/texte_extrait.txt",
             "files/legacy",
             "shared_prefs/FlutterSecureStorage.xml",
             "shared_prefs/FlutterSharedPreferences.xml",

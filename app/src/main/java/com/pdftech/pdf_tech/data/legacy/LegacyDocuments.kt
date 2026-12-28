@@ -11,6 +11,7 @@ import com.pdftech.pdf_tech.core.AppScope
 import com.pdftech.pdf_tech.core.IoDispatcher
 import com.pdftech.pdf_tech.core.loadOrFailure
 import com.pdftech.pdf_tech.data.files.DocumentRef
+import com.pdftech.pdf_tech.data.files.FileNames
 import com.pdftech.pdf_tech.data.outputs.Destination
 import com.pdftech.pdf_tech.data.outputs.OutputPublisher
 import com.pdftech.pdf_tech.data.outputs.PrivateFile
@@ -68,7 +69,7 @@ class LegacyDocuments internal constructor(
 
     private val found = MutableStateFlow<List<LegacyDocument>?>(null)
 
-    /** Nul tant que la reprise n'est pas passée : elle y met encore des copies à l'abri. */
+    /** Nul tant qu'ils ne sont pas cherchés : après la reprise, qui y met encore des copies à l'abri, si elle répond. */
     val documents: StateFlow<List<LegacyDocument>?> = found.asStateFlow()
 
     /** Un disque qui refuse la lecture ne cache pas les documents : la carte est seulement proposée encore. */
@@ -123,7 +124,7 @@ class LegacyDocuments internal constructor(
 
     private fun privateFile(file: File) = PrivateFile(
         file = file,
-        name = file.name,
+        name = FileNames.safe(file.name) ?: file.name,
         mimeType = MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.extension.lowercase()) ?: "application/octet-stream",
     )
 

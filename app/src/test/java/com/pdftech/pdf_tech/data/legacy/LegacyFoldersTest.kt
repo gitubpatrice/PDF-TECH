@@ -11,7 +11,8 @@ class LegacyFoldersTest {
     @TempDir
     lateinit var root: File
 
-    private val folders get() = LegacyFolders(File(root, "app_flutter"), File(root, "files/legacy"))
+    private val folders
+        get() = LegacyFolders({ listOf(File(root, "app_flutter"), File(root, "output")) }, File(root, "files/legacy"))
 
     @Test
     fun `every document is shown, the latest first`() {
@@ -19,13 +20,20 @@ class LegacyFoldersTest {
         file("app_flutter/saf_imports/contrat.pdf", day = 3)
         file("app_flutter/scan_ocr_1764856931123.txt", day = 2)
         file("files/legacy/file_picker/1764856931123/annoté.pdf", day = 4)
+        file("output/document_1764856931123.pdf", day = 5)
 
         val documents = folders.documents()
 
         assertThat(documents.map(LegacyDocument::name))
-            .containsExactly("annoté.pdf", "contrat.pdf", "scan_ocr_1764856931123.txt", "fusion_1764856931123.pdf").inOrder()
+            .containsExactly(
+                "document_1764856931123.pdf",
+                "annoté.pdf",
+                "contrat.pdf",
+                "scan_ocr_1764856931123.txt",
+                "fusion_1764856931123.pdf",
+            ).inOrder()
         assertThat(documents.first().sizeBytes).isEqualTo(BYTES)
-        assertThat(documents.first().writtenAt).isEqualTo(day(4))
+        assertThat(documents.first().writtenAt).isEqualTo(day(5))
         assertThat(documents.none(LegacyDocument::isDecrypted)).isTrue()
     }
 
@@ -75,14 +83,20 @@ class LegacyFoldersTest {
         assertThat(root.list()).isEmpty()
     }
 
-    /** Seul un nom que « Déchiffrer » donnait l'est : il ne sort pas avec les autres. */
+    /** Seul un nom que « Déchiffrer » donnait l'est, et ce qu'un autre outil en a tiré : cela ne sort pas avec les autres. */
     @Test
     fun `a decrypted document is told from the others`() {
         file("app_flutter/dechiffre_1764856931123.pdf")
         file("app_flutter/dechiffre_moi.pdf")
+        file("app_flutter/dechiffre_1764856931123_compresse.pdf")
+        file("app_flutter/dechiffre_1764856931123_images_1764856931200/page_1.png")
 
         assertThat(folders.documents().filter(LegacyDocument::isDecrypted).map(LegacyDocument::name))
-            .containsExactly("dechiffre_1764856931123.pdf")
+            .containsExactly(
+                "dechiffre_1764856931123.pdf",
+                "dechiffre_1764856931123_compresse.pdf",
+                "dechiffre_1764856931123_images_1764856931200",
+            )
     }
 
     @Test
@@ -90,15 +104,17 @@ class LegacyFoldersTest {
         file("files/legacy/file_picker/1/a.pdf")
         file("files/legacy/file_picker/2/a.pdf")
         file("app_flutter/images_extraites_3/image_1.png")
+        file("output/annoté_4.pdf")
 
         val (first, second) = folders.documents().filter { it.name == "a.pdf" }.sortedBy(LegacyDocument::id)
         assertThat(folders.erase(first)).isTrue()
         assertThat(File(root, "files/legacy/file_picker").list()).asList().containsExactly("2")
 
         assertThat(folders.erase(second)).isTrue()
-        assertThat(folders.erase(folders.documents().single())).isTrue()
+        assertThat(folders.documents().map(folders::erase)).containsExactly(true, true)
         assertThat(File(root, "files/legacy").list()).isEmpty()
         assertThat(File(root, "app_flutter").list()).isEmpty()
+        assertThat(File(root, "output").list()).isEmpty()
     }
 
     @Test
@@ -108,6 +124,7 @@ class LegacyFoldersTest {
         file("app_flutter/fusion.pdf")
         file("app_flutter/decrypted/secret.pdf")
         file("files/legacy/incoming/1/reçu.pdf")
+        file("output/annoté.pdf.tmp")
 
         folders.eraseUseless()
         assertThat(left()).containsExactly(

@@ -71,7 +71,7 @@ class LegacyViewModelTest {
         assertThat(tries.get()).isEqualTo(1)
         assertThat(namesIn(model)).containsExactly(FIRST, SECOND, DECRYPTED)
         assertThat(model.report.value.problem)
-            .containsExactly(quantityText(R.plurals.legacy_refused, 1), uiText(R.string.failure_storage_full)).inOrder()
+            .containsExactly(quantityText(R.plurals.legacy_refused, 2), uiText(R.string.failure_storage_full)).inOrder()
     }
 
     /** Arrêté juste après la publication du premier : il est déplacé, et dit comme tel ; le second n'a pas bougé. */

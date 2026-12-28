@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
 import com.pdftech.pdf_tech.data.files.DocumentRef
+import com.pdftech.pdf_tech.data.files.FileNames
 import com.pdftech.pdf_tech.data.outputs.PublishProblem
 import com.pdftech.pdf_tech.data.outputs.PublishResult
 import com.pdftech.pdf_tech.data.recents.RecentDocument
@@ -74,6 +75,21 @@ class LegacyDocumentsTest {
         assertThat(move).isEqualTo(LegacyMove.Moved)
         assertThat(published.names()).containsAtLeast("$folder/page_1.png", "$folder/page_2.png")
         assertThat(room.outputs.list()).isEmpty()
+    }
+
+    /** Le dossier privé l'acceptait ; habillé pour sa copie, ce nom dépasserait les 255 octets d'un fichier. */
+    @Test
+    fun aNameTooLongForItsCopyIsCut() = runBlocking<Unit> {
+        write(NAME.padEnd(LONG_NAME - 4, 'a') + ".pdf")
+        val documents = room.documents()
+        documents.refresh()
+
+        val move = documents.move(checkNotNull(documents.documents.value).single())
+
+        assertThat(move).isEqualTo(LegacyMove.Moved)
+        val cut = published.names().single { it.startsWith(NAME) }
+        assertThat(cut).hasLength(FileNames.MAX_BYTES)
+        assertThat(cut).endsWith("a.pdf")
     }
 
     /** L'original est peut-être le seul exemplaire : la moindre différence le garde, et rien ne reste de la copie. */
@@ -157,6 +173,7 @@ class LegacyDocumentsTest {
     }
 
     private companion object {
+        const val LONG_NAME = 250
         const val NAME = "reprise-"
         val CONTENT = "%PDF-1.7 essai".toByteArray()
     }

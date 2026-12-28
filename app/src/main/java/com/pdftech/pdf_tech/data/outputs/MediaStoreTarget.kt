@@ -25,7 +25,8 @@ import java.time.LocalDateTime
  * publié est relu, jamais supposé.
  *
  * Un fichier effacé derrière le dos de MediaStore, par un explorateur qui a accès à tout, y laisse sa ligne : le nom paraît
- * libre, puis se heurte à elle, et la publication échoue. Les nôtres partent donc d'abord ([forgetGhosts]).
+ * libre, puis se heurte à elle, et la publication échoue. La sortie prend alors le nom daté ([hasGhost]). La ligne reste : un
+ * fichier qui ne s'ouvre pas maintenant n'est pas toujours effacé, et la supprimer l'emporterait.
  */
 @RequiresApi(Build.VERSION_CODES.Q)
 internal class MediaStoreTarget(
@@ -39,15 +40,13 @@ internal class MediaStoreTarget(
     private val before: Map<String, Uri> by lazy(::rowsInFolder)
 
     override fun create(name: String, mimeType: String): Draft {
-        forgetGhosts(name)
-        return Row(underAFreeName(name) { insert(it, mimeType) }, name)
+        val free = if (hasGhost(name)) FileNames.dated(name, now()) else name
+        return Row(underAFreeName(free) { insert(it, mimeType) }, free)
     }
 
-    /** Retire nos lignes sans fichier que [name] pourrait heurter, lui ou l'un de ses numéros. */
-    private fun forgetGhosts(name: String) {
-        FileNames.candidates(name, now()).mapNotNull(before::get).filterNot(::hasFile)
-            .forEach { resolver.delete(it, null, null) }
-    }
+    /** Une de nos lignes sans fichier, que [name] pourrait heurter, lui ou l'un de ses numéros. */
+    private fun hasGhost(name: String): Boolean =
+        FileNames.candidates(name, now()).mapNotNull(before::get).any { !hasFile(it) }
 
     private fun hasFile(row: Uri): Boolean = try {
         resolver.openFileDescriptor(row, "r")?.close()

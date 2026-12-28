@@ -84,12 +84,13 @@ class RecentDocumentsTest {
         forgetKey()
 
         assertThat(shown()).isEmpty()
+        assertThat(shelf().forget(recents[0].ref)).isTrue()
         write(recents.take(1))
 
         assertThat(shown()).containsExactly(recents[0])
     }
 
-    /** Un contenu d'une autre clé, ou coupé, ne s'authentifie pas. */
+    /** Un contenu d'une autre clé, ou coupé, ne s'authentifie pas : une liste vide, qui se réécrit. */
     @Test
     fun aContentThatIsNotOursReadsAsNothing() = runBlocking<Unit> {
         write(recents)
@@ -99,6 +100,7 @@ class RecentDocumentsTest {
         for (altered in listOf(sealed.copyOf(5), sealed.copyOf(sealed.size - 1), sealed.also { it[20]++ })) {
             data.edit { it[key] = altered }
             assertThat(shown()).isEmpty()
+            assertThat(shelf().forget(recents[0].ref)).isTrue()
         }
     }
 

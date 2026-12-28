@@ -76,7 +76,7 @@
     <string name="legacy_title">Documents from the previous version</string>
     <string name="legacy_see">View</string>
     <string name="legacy_later">Later</string>
-    <string name="legacy_explained">The previous version kept these documents in the app’s private storage: no other app can see them, and uninstalling PDF Tech would erase them. Move them to Documents/PDF Tech to find them among your files.</string>
+    <string name="legacy_explained">The previous version kept these documents in its own folders: uninstalling PDF Tech would erase them. Move them to Documents/PDF Tech to find them among your files.</string>
     <string name="legacy_none">No document from the previous version is left.</string>
     <string name="legacy_move_all">Move all</string>
     <string name="legacy_move">Move</string>
@@ -87,6 +87,7 @@
     <string name="legacy_delete_title">Delete “%1$s”?</string>
     <string name="legacy_delete_text">It may be the only copy of this document.</string>
     <string name="legacy_not_deleted">This document could not be fully deleted.</string>
+    <string name="legacy_allow_storage">Allow storage access for PDF Tech in Android settings, then try again.</string>
     <!-- Une taille et une date : rien à traduire. -->
     <string name="legacy_detail" translatable="false">%1$s · %2$s</string>
     <plurals name="legacy_count">

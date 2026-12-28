@@ -85,7 +85,7 @@ class AppArchitectureTest {
                 "" to setOf("core", "data.settings", "startup", "ui.navigation", "ui.theme"),
                 "core" to emptySet(),
                 "di" to data + setOf("core", "startup", CONTRACT, CLIENT),
-                "startup" to setOf("core", "data.legacy", "data.outputs", "data.work", CLIENT),
+                "startup" to setOf("core", "data.legacy", "data.outputs", "data.settings", "data.work", CLIENT),
                 "data.files" to setOf("core", CONTRACT, CLIENT),
                 "data.legacy" to setOf("core", "data.files", "data.outputs", "data.recents", "data.settings"),
                 "data.outputs" to setOf("core", "data.files", "data.work", CONTRACT),

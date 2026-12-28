@@ -33,22 +33,38 @@ class PublicFiles(private val folder: String) {
     fun read(name: String): ByteArray {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return File("$root/$folder", name).readBytes()
         val resolver = InstrumentationRegistry.getInstrumentation().targetContext.contentResolver
-        val files = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
         val named = "${MediaStore.MediaColumns.DISPLAY_NAME} = ?"
-        val id = checkNotNull(resolver.query(files, arrayOf(MediaStore.MediaColumns._ID), named, arrayOf(name), null)).use {
+        val id = checkNotNull(resolver.query(files(), arrayOf(MediaStore.MediaColumns._ID), named, arrayOf(name), null)).use {
             check(it.moveToFirst()) { "$name n'est pas publié" }
             it.getLong(0)
         }
-        return checkNotNull(resolver.openInputStream(ContentUris.withAppendedId(files, id))).use { it.readBytes() }
+        return checkNotNull(resolver.openInputStream(ContentUris.withAppendedId(files(), id))).use { it.readBytes() }
     }
 
-    /** Efface ce qu'un test y a laissé, les fichiers dont le nom commence par [startingWith], ou tout, dossier compris. */
+    /**
+     * Efface ce qu'un test y a laissé, les fichiers dont le nom commence par [startingWith], ou tout, dossier compris ; et leurs
+     * lignes dans MediaStore, auxquelles les noms du test suivant se heurteraient.
+     */
     fun clear(startingWith: String? = null) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val resolver = InstrumentationRegistry.getInstrumentation().targetContext.contentResolver
+
+            @Suppress("DEPRECATION") // Une seule colonne pour le dossier et le nom ; elle sert encore à choisir des lignes.
+            val within = "${MediaStore.MediaColumns.DATA} LIKE ?"
+            resolver.delete(files(), within, arrayOf("$root/$folder${startingWith?.let { "/$it" }.orEmpty()}%"))
+        }
+        eraseBehindMediaStore(startingWith)
+    }
+
+    /** Les fichiers seuls, comme un explorateur qui a accès à tout : MediaStore garde leurs lignes. */
+    fun eraseBehindMediaStore(startingWith: String? = null) {
         // Le shell d'un test coupe sur les espaces, sans guillemets : le motif les remplace par « ? ».
         val pattern = "$root/$folder".replace(' ', '?') + if (startingWith == null) "*" else "/$startingWith*"
         // L'étoile d'Android 8 s'arrête aux barres : un motif par étage, le contenu avant son dossier.
         shell("find $root -depth ( -path $pattern -o -path $pattern/* -o -path $pattern/*/* ) -delete")
     }
+
+    private fun files() = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
 }
 
 /** Ce que rend la commande [command], jouée sous l'identité du shell. */

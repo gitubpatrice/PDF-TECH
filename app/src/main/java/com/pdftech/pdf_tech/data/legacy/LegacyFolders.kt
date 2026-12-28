@@ -22,39 +22,40 @@ data class LegacyDocument(
 }
 
 /**
- * Les dossiers privés où sont les documents de la 1.x (D-065, C1) : [outputs], les sorties de ses outils, et [copies], celles
+ * Les dossiers à elle où sont les documents de la 1.x (D-065, C1) : [outputs], les sorties de ses outils, et [copies], celles
  * que [LegacyCopies] a mises à l'abri. Tout ce qui s'y trouve est montré, sauf une courte liste : une liste de ce qu'on
  * attend ferait taire un document imprévu.
  */
-internal class LegacyFolders(private val outputs: File, private val copies: File) {
-    /** Par son chemin : `getDir` créerait le dossier. */
-    constructor(context: Context) : this(File(context.dataDir, "app_flutter"), LegacyCopies.homeIn(context))
+internal class LegacyFolders(private val outputs: () -> List<File>, private val copies: File) {
+    constructor(context: Context) : this({ outputsIn(context) }, LegacyCopies.homeIn(context))
 
     /** Du plus récent au plus ancien. */
     fun documents(): List<LegacyDocument> =
-        (documentsOf(outputs) + documentsOf(copies)).sortedByDescending(LegacyDocument::writtenAt)
+        (outputs().flatMap { documentsOf(it, setOf(DECRYPTED, TESSDATA)) } + documentsOf(copies))
+            .sortedByDescending(LegacyDocument::writtenAt)
 
     /** Efface [document], et les dossiers qu'il laisse vides. Faux s'il en reste quelque chose. */
     fun erase(document: LegacyDocument): Boolean {
         val isErased = document.source.deleteRecursively()
+        val roots = outputs() + copies
         // `delete` refuse un dossier qui n'est pas vide : `all` s'arrête là.
         generateSequence(document.source.parentFile) { it.parentFile }
-            .takeWhile { it != outputs && it != copies }
+            .takeWhile { it !in roots }
             .all(File::delete)
         return isErased
     }
 
     /** Efface les documents déchiffrés que la 1.x effaçait elle-même à chaque démarrage. */
-    fun eraseDecrypted() = File(outputs, DECRYPTED).eraseOrThrow()
+    fun eraseDecrypted() = outputs().forEach { File(it, DECRYPTED).eraseOrThrow() }
 
     /** Efface ce qui n'est pas un document : les données de l'OCR, et les enregistrements restés en route. */
     fun eraseUseless() {
-        File(outputs, TESSDATA).eraseOrThrow()
-        listOf(outputs, copies).flatMap { it.walkTopDown().filter(File::isUnfinished).toList() }.forEach(File::eraseOrThrow)
+        outputs().forEach { File(it, TESSDATA).eraseOrThrow() }
+        (outputs() + copies).flatMap { it.walkTopDown().filter(File::isUnfinished).toList() }.forEach(File::eraseOrThrow)
     }
 
-    private fun documentsOf(folder: File): List<LegacyDocument> = folder.listFiles().orEmpty()
-        .filterNot { folder == outputs && it.name in setOf(DECRYPTED, TESSDATA) }
+    private fun documentsOf(folder: File, except: Set<String> = emptySet()): List<LegacyDocument> = folder.listFiles().orEmpty()
+        .filterNot { it.name in except }
         .flatMap { entry ->
             val files = entry.walkTopDown().filter { it.isFile && !it.isUnfinished }.sortedBy(File::getName).toList()
             when {
@@ -80,7 +81,16 @@ internal class LegacyFolders(private val outputs: File, private val copies: File
         /** Les images exportées d'un PDF, ou extraites : `<nom>_images_<date>`, `images_extraites_<date>`. */
         val IMAGES = Regex("(.*_images|images_extraites)_\\d+")
 
-        /** Ce que « Déchiffrer » rendait jusqu'à la 1.12.1, à côté des autres sorties. */
-        val DECRYPTED_FILE = Regex("dechiffre_\\d+\\.pdf")
+        /** Ce que « Déchiffrer » rendait jusqu'à la 1.12.1, à côté des autres sorties, et ce qu'un autre outil en a tiré. */
+        val DECRYPTED_FILE = Regex("dechiffre_\\d+.*")
+
+        /**
+         * Le second : jusqu'à la 1.13.1, « Créer » et « Annoter » s'y rabattaient. Demandés à chaque fois : le stockage
+         * partagé n'est pas toujours monté. Le premier par son chemin : `getDir` le créerait.
+         */
+        fun outputsIn(context: Context): List<File> = listOfNotNull(
+            File(context.dataDir, "app_flutter"),
+            context.getExternalFilesDir(null)?.let { File(it, "output") },
+        )
     }
 }

@@ -54,7 +54,7 @@ class LegacyRoom(private val context: Context, name: String) : AutoCloseable {
         documents(publisherTo({ _, _, _ -> throw refusal() }, reread = { error("rien n'est publié") }), RecentsCipher())
 
     private fun documents(publisher: OutputPublisher, cipher: RecentsCipher) = LegacyDocuments(
-        folders = LegacyFolders(outputs, File(root, "files/legacy")),
+        folders = LegacyFolders({ listOf(outputs) }, File(root, "files/legacy")),
         publisher = publisher,
         recents = RecentDocuments(data, RecentsEntry(cipher), Dispatchers.IO, scope),
         data = data,
