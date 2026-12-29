@@ -375,7 +375,9 @@ class RecentDocumentsTest {
     private fun shelf(cipher: RecentsCipher = RecentsCipher()) =
         newRecents(context, store, cipher, access)
 
-    private suspend fun shown(shelf: RecentDocuments = shelf()) = shelf.documents.filterNotNull().first()
+    /** Ce que montre [shelf]. Une panne retient la liste : sans borne, le test se figerait au lieu d'échouer. */
+    private suspend fun shown(shelf: RecentDocuments = shelf()) =
+        withTimeout(SHOWN_MILLIS) { shelf.documents.filterNotNull().first() }
 
     private suspend fun write(documents: List<RecentDocument>) {
         data.edit { RecentsEntry().put(it, documents) }
@@ -393,6 +395,7 @@ class RecentDocumentsTest {
         /** Un appel qui attendrait un muet ne s'interrompt pas de lui-même. */
         const val STUCK_MILLIS = 30_000L
         const val LET_GO_MILLIS = 5_000L
+        const val SHOWN_MILLIS = 10_000L
 
         /** De quoi lire une liste, si elle se lisait. */
         const val QUIET_MILLIS = 1_000L
