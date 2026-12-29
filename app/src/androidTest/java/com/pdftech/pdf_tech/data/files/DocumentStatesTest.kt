@@ -90,6 +90,18 @@ class DocumentStatesTest {
         assertThat(stateOf(deleted.second)).isEqualTo(DocumentState.Missing)
     }
 
+    /** Sa ligne reste dans MediaStore, toujours jusqu'à Android 10 : la croire ferait partager un fichier disparu (D-072). */
+    @Test
+    fun anOutputErasedBehindMediaStoreIsGone() {
+        val (kept, erased) = List(2) { publish("$name-$it.pdf").second }
+        PublicFiles("PDF Tech").eraseBehindMediaStore(startingWith = "$name-1")
+
+        runBlocking {
+            assertThat(states(context).of(kept)).isEqualTo(DocumentState.Available)
+            assertThat(states(context).of(erased)).isEqualTo(DocumentState.Missing)
+        }
+    }
+
     /** Sous Android 8 et 9 sans la permission de stockage ; et sur une carte retirée, dont le volume n'est plus connu. */
     @Test
     @SdkSuppress(minSdkVersion = Build.VERSION_CODES.Q)

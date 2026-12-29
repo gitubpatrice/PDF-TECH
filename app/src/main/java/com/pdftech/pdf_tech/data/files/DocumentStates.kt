@@ -11,6 +11,7 @@ import android.provider.BaseColumns
 import android.provider.MediaStore
 import com.pdftech.pdf_tech.core.IoDispatcher
 import com.pdftech.pdf_tech.core.loadOrFailure
+import com.pdftech.pdf_tech.engine.contract.InputProblem
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.withContext
@@ -43,7 +44,7 @@ class DocumentStates @Inject constructor(
 
     suspend fun of(refs: Collection<DocumentRef>): Map<DocumentRef, DocumentState> = withContext(io) {
         val elsewhere = refs.filterIsInstance<DocumentRef.Provider>()
-        val (media, foreign) = elsewhere.partition { it.address.authority == MediaStore.AUTHORITY }
+        val (media, foreign) = elsewhere.partition { it.isRow }
         val durable = access.durableAmong(foreign.map(DocumentRef.Provider::address))
         buildMap {
             refs.filterIsInstance<DocumentRef.Local>().forEach { put(it, stateOf(File(it.path))) }
@@ -52,8 +53,21 @@ class DocumentStates @Inject constructor(
         }
     }
 
-    /** Ce qu'est devenu [ref] ; nul si rien ne s'en sait. */
-    suspend fun of(ref: DocumentRef): DocumentState? = of(listOf(ref))[ref]
+    /**
+     * Ce qu'est devenu [ref], seul ; nul si rien ne s'en sait. Effacé par un explorateur, un fichier peut laisser sa ligne dans
+     * MediaStore, toujours jusqu'à Android 10 : disponible, elle se prouve ici en l'ouvrant, ce qui coûterait trop pour une
+     * liste entière (D-072).
+     */
+    suspend fun of(ref: DocumentRef): DocumentState? {
+        val state = of(listOf(ref))[ref]
+        if (state != DocumentState.Available || (ref as? DocumentRef.Provider)?.isRow != true) return state
+        return when (documents.problemOf(ref)) {
+            null -> DocumentState.Available
+            InputProblem.NOT_FOUND -> DocumentState.Missing
+            InputProblem.ACCESS_LOST -> DocumentState.AccessLost
+            else -> null
+        }
+    }
 
     /** Ce qui se sait de [ref], s'il se rouvrira un autre jour ; nul sinon. */
     suspend fun describeIfAvailable(ref: DocumentRef): DocumentInfo? =
@@ -106,6 +120,8 @@ class DocumentStates @Inject constructor(
             buildMap { while (row.moveToNext()) put(row.getLong(0), !isScoped || row.isOwnedBy(context)) }
         }
     }
+
+    private val DocumentRef.Provider.isRow: Boolean get() = address.authority == MediaStore.AUTHORITY
 
     private val DocumentRef.Provider.id: Long? get() = address.lastPathSegment?.toLongOrNull()
 
