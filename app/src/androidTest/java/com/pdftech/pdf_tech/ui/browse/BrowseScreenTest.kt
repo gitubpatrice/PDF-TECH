@@ -51,6 +51,9 @@ class BrowseScreenTest {
     private val documents = FickleDocuments(instrumentation.targetContext.contentResolver)
     private val stranger = StrangerFile(instrumentation.targetContext, documents)
 
+    /** Un nom par lancement : les vrais récents de l'appli gardent ceux d'avant, qui passeraient pour celui-ci. */
+    private val invoice = "Facture ${System.nanoTime()}.pdf"
+
     private val android = object : Instrumentation.ActivityMonitor() {
         override fun onStartActivity(intent: Intent): Instrumentation.ActivityResult? = when (intent.action) {
             Intent.ACTION_OPEN_DOCUMENT_TREE -> Instrumentation.ActivityResult(Activity.RESULT_OK, Intent().setData(documents.grantTree()))
@@ -78,24 +81,24 @@ class BrowseScreenTest {
     /** Un dossier confié s'ouvre aussitôt, se parcourt, et se retrouve à l'accueil ; son document va dans un outil. */
     @Test
     fun aChosenFolderIsWalkedThrough_andFoundAgainAtHome() {
-        documents.document("Reçus/Facture.pdf")
+        documents.document("Reçus/$invoice")
         documents.document("Contrat.pdf")
         home(text(R.string.files_folder)).performClick()
         waitFor("Contrat.pdf")
 
         compose.onNodeWithText("Reçus").performClick()
-        waitFor("Facture.pdf")
+        waitFor(invoice)
         assertThat(shown("Contrat.pdf")).isEqualTo(0)
-        compose.onNodeWithText("Facture.pdf").performClick()
+        compose.onNodeWithText(invoice).performClick()
         waitFor(text(R.string.document_tools))
 
         back()
-        waitFor("Facture.pdf")
+        waitFor(invoice)
         back()
         waitFor("Contrat.pdf")
         back()
         // Ouvert, le document est dans les récents ; le dossier aussi se retrouve.
-        waitForHome("Facture.pdf")
+        waitForHome(invoice)
         waitForHome("racine")
         compose.onNodeWithContentDescription(text(R.string.files_folder_last)).assertExists()
         home("racine").performClick()
