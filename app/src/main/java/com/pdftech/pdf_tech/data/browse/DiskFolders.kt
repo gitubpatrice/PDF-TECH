@@ -37,27 +37,26 @@ internal class DiskFolders(private val context: Context, private val access: Sto
         private val ours: Map<String, DocumentRef.Provider>,
         private val cancellation: CancellationSignal,
     ) {
-        /** L'annulation se regarde à chaque fichier : chacun coûte un accès au disque. */
+        /** En une passe. L'annulation se regarde à chaque fichier : chacun coûte des accès au disque. */
         fun among(directory: File, entries: List<File>): Listing {
-            val (folders, files) = entries.partition {
+            val folders = mutableListOf<FoundFolder>()
+            val documents = mutableListOf<FoundDocument>()
+            for (entry in entries) {
                 cancellation.throwIfCanceled()
-                it.isDirectory
+                if (entry.isDirectory) {
+                    if (volumes.holds(entry)) folders += FoundFolder(Place.Disk(entry.path), entry.name)
+                } else if (FileNames.isPdf(entry.name)) {
+                    documents += documentOf(entry)
+                }
             }
-            return Listing.Found(
-                // Le dossier d'un volume porte un numéro ; l'utilisateur ne connaît que le nom du volume.
-                name = volumes.find { it.directory == directory }?.name ?: directory.name,
-                folders = folders.filter(volumes::holds).map { FoundFolder(Place.Disk(it.path), it.name) },
-                documents = files.filter { FileNames.isPdf(it.name) }.map(::documentOf),
-            )
+            // Le dossier d'un volume porte un numéro ; l'utilisateur ne connaît que le nom du volume.
+            return Listing.Found(volumes.find { it.directory == directory }?.name ?: directory.name, folders, documents)
         }
 
-        private fun documentOf(file: File): FoundDocument {
-            cancellation.throwIfCanceled()
-            return FoundDocument(
-                ref = ours[file.path] ?: DocumentRef.Local(file.path),
-                info = DocumentInfo(FileNames.safe(file.name), file.length()),
-                modifiedAt = Instant.ofEpochMilli(file.lastModified()),
-            )
-        }
+        private fun documentOf(file: File) = FoundDocument(
+            ref = ours[file.path] ?: DocumentRef.Local(file.path),
+            info = DocumentInfo(FileNames.safe(file.name), file.length()),
+            modifiedAt = Instant.ofEpochMilli(file.lastModified()),
+        )
     }
 }
