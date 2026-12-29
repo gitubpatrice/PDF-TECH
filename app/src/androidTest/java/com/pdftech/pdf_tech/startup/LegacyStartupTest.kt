@@ -14,13 +14,12 @@ import com.pdftech.pdf_tech.data.legacy.LegacyFolders
 import com.pdftech.pdf_tech.data.legacy.LegacyLeftovers
 import com.pdftech.pdf_tech.data.legacy.LegacyTakeover
 import com.pdftech.pdf_tech.data.outputs.OutputPublisher
-import com.pdftech.pdf_tech.data.recents.RecentDocument
-import com.pdftech.pdf_tech.data.recents.RecentDocuments
 import com.pdftech.pdf_tech.data.recents.RecentsEntry
 import com.pdftech.pdf_tech.data.settings.SettingsStore
 import com.pdftech.pdf_tech.data.settings.ThemeChoice
 import com.pdftech.pdf_tech.testing.FlutterSandbox
 import com.pdftech.pdf_tech.testing.TestStore
+import com.pdftech.pdf_tech.testing.newRecents
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asCoroutineDispatcher
@@ -172,7 +171,7 @@ class LegacyStartupTest {
             startup.work?.join()
         }
 
-        assertThat(RecentsEntry().of(data.data.first()).map(RecentDocument::name)).containsExactly("gardé.pdf")
+        assertThat(RecentsEntry().of(data.data.first()).map { it.info.name }).containsExactly("gardé.pdf")
     }
 
     /** L'écran s'ouvrirait clair, puis passerait au sombre. */
@@ -272,7 +271,7 @@ class LegacyStartupTest {
                 reread = { error("rien ne se publie au démarrage") },
                 fileOf = { _, _ -> error("rien ne se publie au démarrage") },
             ),
-            recents = RecentDocuments(data, RecentsEntry(), Dispatchers.IO, scope),
+            recents = newRecents(context, store),
             data = data,
             io = Dispatchers.IO,
             scope = scope,

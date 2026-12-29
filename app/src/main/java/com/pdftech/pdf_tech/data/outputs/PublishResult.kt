@@ -39,7 +39,7 @@ data class PrivateFile(val file: File, val name: String, val mimeType: String)
 data class PublishedFile(
     val uri: Uri,
     val name: String,
-    val ref: DocumentRef = DocumentRef.Provider(uri.toString()),
+    val ref: DocumentRef = DocumentRef.Provider(uri),
 )
 
 /** L'issue d'une publication (docs/03-ARCHITECTURE.md §6), à part de celle du moteur, qui s'arrête à l'espace de travail. */

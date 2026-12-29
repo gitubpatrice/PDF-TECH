@@ -10,6 +10,7 @@ import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
 import androidx.annotation.RequiresApi
 import com.pdftech.pdf_tech.data.files.FileNames
+import com.pdftech.pdf_tech.data.files.ownOutputAt
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
@@ -59,7 +60,7 @@ internal class MediaStoreTarget(
         val ours = "${MediaStore.MediaColumns.RELATIVE_PATH} = ? AND ${MediaStore.MediaColumns.OWNER_PACKAGE_NAME} = ?"
         val columns = arrayOf(MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns._ID)
         return resolver.query(COLLECTION, columns, ours, arrayOf("$folder/", packageName), null)?.use { rows ->
-            generateSequence { if (rows.moveToNext()) rows.getString(0) to rowOf(rows.getLong(1)) else null }.toMap()
+            generateSequence { if (rows.moveToNext()) rows.getString(0) to ownOutputAt(rows.getLong(1)).address else null }.toMap()
         }.orEmpty()
     }
 
@@ -113,8 +114,6 @@ internal class MediaStoreTarget(
         /** Tous les fichiers du volume principal : `Documents/` n'a pas de collection à lui. */
         private val COLLECTION: Uri = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
 
-        private fun rowOf(id: Long): Uri = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY, id)
-
         /**
          * Supprime la ligne [row] et son fichier. Android 10 n'efface le fichier que d'une image, d'un son, d'une vidéo ou d'un
          * téléchargement (`MediaProvider.delete`) : un PDF retiré resterait sur le disque. La ligne se dit donc image, juste
@@ -145,7 +144,7 @@ internal class MediaStoreTarget(
             }
             return cursor?.use { rows ->
                 generateSequence { if (rows.moveToNext()) rows.getLong(0) else null }
-                    .map(::rowOf)
+                    .map { ownOutputAt(it).address }
                     .toList()
             }.orEmpty()
         }

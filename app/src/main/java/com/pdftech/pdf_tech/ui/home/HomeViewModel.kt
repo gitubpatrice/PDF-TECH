@@ -27,7 +27,7 @@ import javax.inject.Inject
 /** Où en est la réponse à un document en suspens : [busy] tant qu'elle s'exécute, [problem] ce qu'il en reste à dire. */
 data class RescueAnswer(val busy: Boolean, val problem: List<UiText> = emptyList())
 
-/** L'accueil : les outils, et ce qu'une mort de l'appli, ou un fournisseur, a laissé à moitié enregistré. */
+/** Ce qui attend une réponse à l'accueil : un enregistrement coupé en route, et les documents de la 1.x. */
 @HiltViewModel
 class HomeViewModel @Inject constructor(
     private val interrupted: InterruptedPublications,
@@ -58,7 +58,10 @@ class HomeViewModel @Inject constructor(
         if (replacements.restore(id)) emptyList() else listOf(uiText(R.string.rescue_not_restored))
     }
 
-    /** Enregistre la copie dans [document], par la porte, comme toute sortie ; elle ne s'oublie qu'une fois relue là. */
+    /**
+     * Enregistre la copie dans [document], par la porte, comme toute sortie ; elle ne s'oublie qu'une fois relue là. Hors des récents :
+     * l'utilisateur la met à l'abri, il ne travaille pas dessus.
+     */
     fun save(id: String, document: Uri) = answer(id) {
         when (val result = publisher.publish(replacements.copy(id), Destination.ChosenDocument(document))) {
             is PublishResult.NotPublished -> result.texts(missed = R.string.rescue_not_saved)

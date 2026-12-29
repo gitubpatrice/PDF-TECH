@@ -6,8 +6,8 @@ import android.net.Uri
 import android.os.Build
 import android.os.CancellationSignal
 import android.os.Environment
-import androidx.core.content.FileProvider
 import com.pdftech.pdf_tech.data.files.FileNames
+import com.pdftech.pdf_tech.data.files.lentAddressOf
 import java.io.File
 import java.time.LocalDateTime
 import java.util.UUID
@@ -28,7 +28,7 @@ internal class PublishTargets(
         is Destination.AppFolder -> appFolder(destination.folder?.let(FileNames::safe), cancellation)
         is Destination.Chosen -> {
             val replaced = destination is Destination.ChosenDocument && isReplaced(destination.uri, cancellation)
-            val lease = DocumentLease.take(context.contentResolver, claims, destination.uri)
+            val lease = DocumentLease.take(claims, destination.uri)
             val recovery = recoveryFolder(context)
             if (replaced) {
                 ReplacementTarget(lease, documents, destination.uri, recovery, cancellation, suspended)
@@ -53,7 +53,7 @@ internal class PublishTargets(
                 folder = folder?.let { File(sharedFolder(), it) } ?: sharedFolder(),
                 cancellation = cancellation,
                 now = now,
-                uriOf = { FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", it) },
+                uriOf = { checkNotNull(context.lentAddressOf(it)) { "une sortie hors du stockage partagé" } },
                 published = { MediaScannerConnection.scanFile(context, arrayOf(it.path), null, null) },
             )
         }

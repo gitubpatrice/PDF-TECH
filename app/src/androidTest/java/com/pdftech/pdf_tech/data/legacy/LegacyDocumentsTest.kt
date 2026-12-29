@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.datastore.preferences.core.edit
 import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
+import com.pdftech.pdf_tech.data.files.DocumentInfo
 import com.pdftech.pdf_tech.data.files.DocumentRef
 import com.pdftech.pdf_tech.data.files.FileNames
 import com.pdftech.pdf_tech.data.outputs.PublishProblem
@@ -159,7 +160,7 @@ class LegacyDocumentsTest {
     private fun write(name: String) = room.write(name, CONTENT)
 
     private suspend fun remember(file: File) {
-        val recent = RecentDocument(DocumentRef.Local(file.path), file.name, file.length(), Instant.ofEpochMilli(1))
+        val recent = RecentDocument(DocumentRef.Local(file.path), DocumentInfo(file.name, file.length()), Instant.ofEpochMilli(1))
         room.data.edit { RecentsEntry().put(it, listOf(recent)) }
     }
 

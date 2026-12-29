@@ -12,6 +12,8 @@
     <string name="action_save_as">Guardar como…</string>
     <string name="action_back_to_settings">Volver a los ajustes</string>
     <string name="action_understood">Entendido</string>
+    <string name="action_allow">Permitir</string>
+    <string name="action_close">Cerrar</string>
 
     <!-- Pivoter. -->
     <string name="tool_rotate_title">Girar</string>
@@ -42,7 +44,6 @@
     <string name="leave_stay">Quedarse</string>
     <string name="saved_title">Documento guardado</string>
     <string name="saved_in_app_folder">En la carpeta Documents/PDF Tech del teléfono.</string>
-    <string name="open_no_app">Ninguna aplicación de este teléfono abre archivos PDF.</string>
     <string name="open_file_gone">Este archivo ya no se puede abrir: puede que se haya eliminado o movido.</string>
     <string name="not_saved">El documento está listo, pero no se ha podido guardar.</string>
     <string name="not_saved_elsewhere">No se ha podido guardar en el lugar elegido. El archivo guardado antes sigue ahí.</string>
@@ -172,4 +173,61 @@
     <string name="password_user_label">Contraseña de apertura</string>
     <string name="password_show">Mostrar la contraseña</string>
     <string name="password_hide">Ocultar la contraseña</string>
+
+    <!-- L'accueil et l'écran d'un document. -->
+    <string name="home_tab_documents">Inicio</string>
+    <string name="home_tab_tools">Herramientas</string>
+    <string name="home_open">Abrir un PDF</string>
+    <string name="home_resume">Continuar</string>
+    <string name="home_favorites">Favoritos</string>
+    <string name="home_recents">Recientes</string>
+    <string name="home_empty">Todavía no hay documentos. Abra un PDF: lo encontrará aquí, junto con todo lo que PDF Tech guarda.</string>
+    <string name="home_menu">Más opciones</string>
+    <string name="search_documents">Buscar un documento</string>
+    <string name="search_tools">Buscar una herramienta</string>
+    <string name="search_clear">Borrar la búsqueda</string>
+    <string name="search_nothing">Sin resultados.</string>
+    <string name="theme_title">Tema</string>
+    <string name="theme_system">Sistema</string>
+    <string name="theme_light">Claro</string>
+    <string name="theme_dark">Oscuro</string>
+    <string name="setting_not_written">No se ha podido guardar el ajuste. Inténtelo de nuevo.</string>
+    <string name="document_title">Documento</string>
+    <string name="document_tools">¿Qué desea hacer?</string>
+    <string name="document_open_elsewhere">Abrir con otra aplicación</string>
+    <string name="document_more">Opciones de «%1$s»</string>
+    <string name="document_favorite">Favorito</string>
+    <string name="document_favorite_named">Favorito: %1$s</string>
+    <string name="document_missing">No encontrado: eliminado, movido o en una tarjeta retirada.</string>
+    <string name="document_access_lost">PDF Tech ya no tiene acceso a él. Ábralo de nuevo con «Abrir un PDF».</string>
+    <string name="document_still_private">Este documento sigue en el espacio privado de PDF Tech. Muévalo primero desde la página principal de la aplicación.</string>
+    <string name="recent_forget">Quitar de la lista</string>
+    <string name="recent_forgotten">Quitado de la lista. El archivo no se ha eliminado.</string>
+    <string name="recents_not_written">No se ha podido modificar la lista. Inténtelo de nuevo.</string>
+    <string name="favorites_full">Ya tiene %1$d favoritos. Quite uno primero.</string>
+    <string name="favorite_not_kept">PDF Tech no podría volver a abrir este documento otro día: no puede ser un favorito.</string>
+
+    <!-- Les fichiers du téléphone, et l'accès à tous les fichiers. -->
+    <string name="files_phone">PDF del teléfono</string>
+    <string name="files_browse">Explorar el almacenamiento</string>
+    <string name="files_folder">Elegir una carpeta</string>
+    <string name="files_folder_limits">Android no permite elegir Descargas ni todo el almacenamiento. Abra un PDF directamente o active «Acceso a todos los archivos» en el menú.</string>
+    <string name="files_folder_limits_browse">Android no permite elegir Descargas ni todo el almacenamiento. Use «Explorar el almacenamiento».</string>
+    <string name="files_folder_last">Última carpeta elegida</string>
+    <string name="folder_unnamed">Carpeta sin nombre</string>
+    <string name="browse_loading">Buscando documentos…</string>
+    <string name="browse_gone">No se encuentra esta carpeta: eliminada, movida o en una tarjeta retirada.</string>
+    <string name="browse_closed">Android no da a PDF Tech acceso a esta carpeta.</string>
+    <string name="browse_failed">No se ha podido leer esta lista. Vuelva atrás e inténtelo de nuevo.</string>
+    <string name="browse_permission">Para mostrar los PDF del teléfono, PDF Tech debe leer su almacenamiento. Si no ocurre nada, permítalo en los ajustes de Android.</string>
+    <string name="browse_only_ours">Aquí solo se muestran los documentos guardados por PDF Tech. Para los demás, vuelva a la página principal de la aplicación: abra un PDF o elija una carpeta.</string>
+    <string name="browse_only_ours_yet">Aquí solo se muestran los documentos guardados por PDF Tech. Para verlos todos, active «Acceso a todos los archivos» en el menú de la página principal de la aplicación.</string>
+    <string name="browse_empty">No hay ningún PDF aquí.</string>
+    <string name="browse_sort_name">Ordenar por nombre</string>
+    <string name="browse_sort_date">Ordenar por fecha</string>
+    <string name="full_title">Acceso a todos los archivos</string>
+    <string name="full_text">Con este acceso, PDF Tech muestra los PDF del teléfono y explora sus carpetas. No los envía a ninguna parte: no tiene acceso a Internet. Es Android quien concede este acceso, y usted puede retirarlo en cualquier momento en sus ajustes.</string>
+    <string name="full_off">Dejar de usarlo</string>
+    <string name="full_refused">Android no ha concedido el acceso a todos los archivos.</string>
+    <string name="full_withdrawn">El acceso a todos los archivos se ha retirado en los ajustes de Android.</string>
 </resources>

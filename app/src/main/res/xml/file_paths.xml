@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Ce que notre fournisseur peut servir (D-063, F6) : les sorties publiées sous Android 8 et 9, et rien d'autre. Depuis
-     Android 10, une sortie a l'URI de MediaStore, et ce fournisseur ne sert plus. Jamais un dossier privé de l'appli. -->
+<!-- Ce que notre fournisseur peut servir : les fichiers que l'utilisateur range, sur le téléphone ou sur une carte (D-069, 7).
+     Une carte n'a pas de nom ici : ce dossier contient tous les volumes, et la vraie borne est dans lentAddressOf
+     (data/files/ProviderFiles.kt), le seul code qui prête une adresse. Aucun dossier interne de l'appli n'y est. -->
 <paths>
-    <external-path
-        name="outputs"
-        path="Documents/PDF Tech/" />
+    <root-path
+        name="volumes"
+        path="storage/" />
 </paths>

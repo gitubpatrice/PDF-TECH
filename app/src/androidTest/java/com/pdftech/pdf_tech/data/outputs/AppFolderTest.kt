@@ -10,6 +10,7 @@ import androidx.test.filters.SdkSuppress
 import com.google.common.truth.Truth.assertThat
 import com.pdftech.pdf_tech.testing.PublicFiles
 import com.pdftech.pdf_tech.testing.allowSharedStorage
+import com.pdftech.pdf_tech.testing.newClaims
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -63,18 +64,24 @@ class AppFolderTest {
         assertThat(bytesOf(second.uri)).isEqualTo("autre".toByteArray())
     }
 
-    /** Effacés par un explorateur, les fichiers laissent dans MediaStore leurs lignes, auxquelles leurs noms se heurtent. */
+    /**
+     * Effacés par un explorateur, les fichiers laissent dans MediaStore leurs lignes, auxquelles leurs noms se heurtent : toujours
+     * sous Android 10. Depuis Android 11, il peut remarquer l'effacement, selon l'état du téléphone : les noms sont alors libres.
+     */
     @Test
     @SdkSuppress(minSdkVersion = Build.VERSION_CODES.Q)
     fun aNameWhoseFileWasErasedBehindOurBackGetsTheDate() {
         val erased = List(2) { publish("Contrat.pdf", PDF) }
         onDisk.eraseBehindMediaStore()
+        val left = erased.count { pathOf(it.uri) != null }
 
         val names = List(2) { publish("Contrat.pdf", PDF).name }
 
-        assertThat(names).containsExactly(DATED, "Contrat 2026-12-26 17-05-03 (1).pdf").inOrder()
+        assertThat(left).isAnyOf(erased.size, if (Build.VERSION.SDK_INT > Build.VERSION_CODES.Q) 0 else erased.size)
+        val first = if (left == 0) "Contrat.pdf" else DATED
+        assertThat(names).containsExactly(first, first.replace(".pdf", " (1).pdf")).inOrder()
         assertThat(onDisk.names()).containsExactlyElementsIn(names)
-        assertThat(erased.map { pathOf(it.uri) }).doesNotContain(null)
+        assertThat(erased.count { pathOf(it.uri) != null }).isEqualTo(left)
     }
 
     /** MediaStore renonce après « (31) », ou « (32) » sous Android 10 : la date prend la suite, au lieu d'un échec. */
@@ -113,7 +120,7 @@ class AppFolderTest {
     fun aRowLeftPendingIsRemovedAtTheNextStart() = runBlocking {
         val kept = publish("Fini.pdf", PDF)
         draft("Coupé.pdf", PDF)
-        val interrupted = InterruptedPublications(context, Dispatchers.IO, DocumentClaims())
+        val interrupted = InterruptedPublications(context, Dispatchers.IO, newClaims(context))
 
         val leftovers = interrupted.survey()
         assertThat(leftovers.pendingRows).hasSize(1)
@@ -130,7 +137,7 @@ class AppFolderTest {
     fun aWorkingFileLeftIsRemovedAtTheNextStart() = runBlocking {
         val kept = publish("Fini.pdf", PDF)
         draft("Coupé.pdf", PDF)
-        val interrupted = InterruptedPublications(context, Dispatchers.IO, DocumentClaims())
+        val interrupted = InterruptedPublications(context, Dispatchers.IO, newClaims(context))
 
         interrupted.settle(interrupted.survey())
 
@@ -139,7 +146,7 @@ class AppFolderTest {
     }
 
     private fun draft(name: String, mimeType: String): Draft {
-        val target = PublishTargets(context, DocumentClaims(), suspended = {}) { NOW }
+        val target = PublishTargets(context, newClaims(context), suspended = {}) { NOW }
             .open(Destination.AppFolder(folder), 1, CancellationSignal())
         return target.create(name, mimeType).also {
             drafts += it
@@ -153,8 +160,7 @@ class AppFolderTest {
 
     private fun pathOf(uri: Uri): String? =
         resolver.query(uri, arrayOf(MediaStore.MediaColumns.RELATIVE_PATH), null, null, null)?.use {
-            it.moveToFirst()
-            it.getString(0)
+            if (it.moveToFirst()) it.getString(0) else null
         }
 
     private companion object {

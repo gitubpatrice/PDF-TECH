@@ -8,13 +8,13 @@ import com.pdftech.pdf_tech.R
 import com.pdftech.pdf_tech.core.StartupGate
 import com.pdftech.pdf_tech.core.uiText
 import com.pdftech.pdf_tech.data.outputs.ChosenDocuments
-import com.pdftech.pdf_tech.data.outputs.DocumentClaims
 import com.pdftech.pdf_tech.data.outputs.InterruptedPublications
 import com.pdftech.pdf_tech.data.outputs.InterruptedReplacements
 import com.pdftech.pdf_tech.data.outputs.OutputPublisher
 import com.pdftech.pdf_tech.data.outputs.PublishTargets
 import com.pdftech.pdf_tech.testing.FickleDocuments
 import com.pdftech.pdf_tech.testing.LegacyRoom
+import com.pdftech.pdf_tech.testing.newClaims
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -112,7 +112,7 @@ class HomeViewModelTest {
     }
 
     private fun modelOn(io: CoroutineDispatcher, local: Set<String>): HomeViewModel {
-        val claims = DocumentClaims()
+        val claims = newClaims(context)
         val chosen = ChosenDocuments(context, local)
         val replacements = InterruptedReplacements(context, io, claims, chosen)
         if (io == Dispatchers.IO) runBlocking { replacements.settle(replacements.survey()) }

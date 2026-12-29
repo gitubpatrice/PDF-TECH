@@ -30,6 +30,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import com.pdftech.pdf_tech.R
 import com.pdftech.pdf_tech.core.UiText
 import com.pdftech.pdf_tech.core.resolve
+import com.pdftech.pdf_tech.core.uiText
+import com.pdftech.pdf_tech.data.files.DocumentRef
 import com.pdftech.pdf_tech.data.outputs.Destination
 import com.pdftech.pdf_tech.engine.contract.Consequence
 import com.pdftech.pdf_tech.engine.contract.Notice
@@ -40,9 +42,7 @@ import com.pdftech.pdf_tech.ui.theme.Spacing
 internal fun DocumentCard(document: ChosenDocument, onChange: () -> Unit) = Card(Modifier.fillMaxWidth()) {
     Row(Modifier.padding(Spacing.gap), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            val unknown = if (document.info == null) R.string.document_loading else R.string.document_unnamed
-            val name = document.info?.name ?: stringResource(unknown)
-            Text(name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(titleOf(document.info), style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
             document.info?.size?.let { Text(UiText.Size(it).resolve(), style = MaterialTheme.typography.bodySmall) }
         }
         TextButton(onClick = onChange) { Text(stringResource(R.string.document_change)) }
@@ -99,10 +99,16 @@ internal fun WorkingPanel(state: ToolState.Working, onCancel: () -> Unit) {
 
 /** La sortie est faite : où elle est, ce qui a pu manquer, et ce qu'on peut en faire. */
 @Composable
-internal fun FinishedPanel(state: ToolState.Finished, onRetry: () -> Unit, onSaveAs: () -> Unit, onRestart: () -> Unit) {
+internal fun FinishedPanel(
+    state: ToolState.Finished,
+    onOpen: (DocumentRef) -> Unit,
+    onRetry: () -> Unit,
+    onSaveAs: () -> Unit,
+    onRestart: () -> Unit,
+) {
     val problem = state.problemTexts()
     if (problem.isNotEmpty()) ProblemCard(problem)
-    state.saved?.let { SavedFiles(it) }
+    state.saved?.let { SavedFiles(it, onOpen) }
     if (state.saved == null) {
         Button(onClick = afterAskingSharedStorage(onRetry), modifier = Modifier.fillMaxWidth()) {
             Text(stringResource(R.string.action_retry))
@@ -115,18 +121,19 @@ internal fun FinishedPanel(state: ToolState.Finished, onRetry: () -> Unit, onSav
 }
 
 @Composable
-private fun SavedFiles(saved: Saved) {
+private fun SavedFiles(saved: Saved, onOpen: (DocumentRef) -> Unit) {
     val context = LocalContext.current
-    var refusal by remember(saved) { mutableStateOf<UiText?>(null) }
+    var isGone by remember(saved) { mutableStateOf(false) }
     val file = saved.files.first()
     Title(stringResource(R.string.saved_title))
     Text(file.name, style = MaterialTheme.typography.bodyLarge)
     if (saved.destination is Destination.AppFolder) Text(stringResource(R.string.saved_in_app_folder))
-    refusal?.let { ProblemCard(listOf(it)) }
-    Button(onClick = { refusal = context.openElsewhere(file) }, modifier = Modifier.fillMaxWidth()) {
+    if (isGone) ProblemCard(listOf(uiText(R.string.open_file_gone)))
+    Button(onClick = { onOpen(file.ref) }, modifier = Modifier.fillMaxWidth()) {
         Text(stringResource(R.string.action_open))
     }
-    OutlinedButton(onClick = { refusal = context.share(file) }, modifier = Modifier.fillMaxWidth()) {
+    // Notre sortie : seule une disparue, supprimée depuis dans une autre appli, ne se prête plus.
+    OutlinedButton(onClick = { isGone = !context.share(file.uri) }, modifier = Modifier.fillMaxWidth()) {
         Text(stringResource(R.string.action_share))
     }
 }

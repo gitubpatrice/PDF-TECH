@@ -35,6 +35,16 @@ class SettingsEntriesTest {
         assertThat(SettingsEntries.of(preferences)).isEqualTo(chosen)
     }
 
+    @Test
+    fun `a chosen theme changes nothing else`() {
+        val preferences = mutablePreferencesOf()
+        SettingsEntries.complete(preferences, older)
+
+        SettingsEntries.put(preferences, ThemeChoice.Light)
+
+        assertThat(SettingsEntries.of(preferences)).isEqualTo(older.copy(theme = ThemeChoice.Light))
+    }
+
     /** Ces mots sont dans les données des utilisateurs : en renommer un leur ferait perdre leur thème. */
     @Test
     fun `the written words do not change`() {

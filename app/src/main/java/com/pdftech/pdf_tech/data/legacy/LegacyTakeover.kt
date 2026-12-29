@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import com.pdftech.pdf_tech.BuildConfig
 import com.pdftech.pdf_tech.core.IoDispatcher
 import com.pdftech.pdf_tech.core.loadOrFailure
+import com.pdftech.pdf_tech.data.files.DocumentInfo
 import com.pdftech.pdf_tech.data.files.DocumentRef
 import com.pdftech.pdf_tech.data.recents.RecentDocument
 import com.pdftech.pdf_tech.data.recents.RecentsEntry
@@ -105,8 +106,7 @@ class LegacyTakeover internal constructor(
 
     private fun located(recent: LegacyRecent) = RecentDocument(
         ref = DocumentRef.Local(copies.locate(recent.path)),
-        name = recent.name,
-        sizeBytes = recent.sizeBytes,
+        info = DocumentInfo(recent.name, recent.sizeBytes),
         openedAt = recent.openedAt.atZone(ZoneId.systemDefault()).toInstant(),
         isFavorite = recent.isFavorite,
         page = recent.page,

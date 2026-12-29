@@ -1,5 +1,7 @@
 package com.pdftech.pdf_tech.ui.navigation
 
+import android.app.Activity
+import androidx.activity.compose.LocalActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.remember
@@ -17,21 +19,36 @@ import androidx.navigation.compose.composable
  * même écran.
  */
 @Stable
-class ScreenNavigation(private val controller: NavHostController, private val entry: NavBackStackEntry) {
+class ScreenNavigation(
+    private val controller: NavHostController,
+    private val entry: NavBackStackEntry,
+    private val activity: Activity?,
+) {
     fun open(route: String) {
         if (isOnTop()) controller.navigate(route)
     }
 
+    /** Sans écran dessous, comme un document reçu au lancement, l'activité se ferme : le dernier retiré, elle serait blanche. */
     fun back() {
-        if (isOnTop()) controller.popBackStack()
+        if (!isOnTop()) return
+        if (controller.previousBackStackEntry == null) activity?.finish() else controller.popBackStack()
     }
 
     private fun isOnTop(): Boolean = controller.currentBackStackEntry?.id == entry.id
 }
 
-/** Une destination dont l'écran se déplace par sa propre [ScreenNavigation], jamais par [controller] lui-même. */
-fun NavGraphBuilder.screen(controller: NavHostController, route: String, content: @Composable ScreenNavigation.() -> Unit) {
-    composable(route) { entry ->
-        remember(controller, entry) { ScreenNavigation(controller, entry) }.content()
+/**
+ * Une destination dont l'écran se déplace par sa propre [ScreenNavigation], jamais par [controller] lui-même. Il reçoit [argument],
+ * si sa route le porte.
+ */
+internal fun NavGraphBuilder.screen(
+    controller: NavHostController,
+    route: String,
+    argument: TextArgument<*>? = null,
+    content: @Composable ScreenNavigation.() -> Unit,
+) {
+    composable(argument?.patternOf(route) ?: route, listOfNotNull(argument?.declared)) { entry ->
+        val activity = LocalActivity.current
+        remember(controller, entry, activity) { ScreenNavigation(controller, entry, activity) }.content()
     }
 }

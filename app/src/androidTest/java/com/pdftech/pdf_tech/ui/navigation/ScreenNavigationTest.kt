@@ -1,17 +1,19 @@
 package com.pdftech.pdf_tech.ui.navigation
 
+import androidx.activity.ComponentActivity
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.rememberNavController
+import com.google.common.truth.Truth.assertThat
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -24,7 +26,7 @@ import org.junit.Test
  */
 class ScreenNavigationTest {
     @get:Rule
-    val compose = createComposeRule()
+    val compose = createAndroidComposeRule<ComponentActivity>()
 
     private lateinit var controller: NavHostController
 
@@ -69,6 +71,16 @@ class ScreenNavigationTest {
         compose.runOnIdle { controller.navigate(CLOSES_ITSELF) }
 
         compose.onNodeWithTag(HOME).assertIsDisplayed()
+    }
+
+    /** Un document reçu au lancement n'a rien dessous : retiré, il laisserait une fenêtre blanche (D-068, 4). */
+    @Test
+    fun theLastScreenClosesTheActivity() {
+        compose.runOnIdle { controller.navigate(DETAIL) { popUpTo(HOME) { inclusive = true } } }
+
+        compose.onNodeWithTag(DETAIL).performClick()
+
+        assertThat(compose.activity.isFinishing).isTrue()
     }
 
     private fun tapTwice(tag: String) {

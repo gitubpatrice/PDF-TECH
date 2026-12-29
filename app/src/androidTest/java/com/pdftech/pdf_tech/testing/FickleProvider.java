@@ -1,8 +1,11 @@
 package com.pdftech.pdf_tech.testing;
 
+import android.content.ContentResolver;
 import android.content.Context;
 import android.database.Cursor;
 import android.database.MatrixCursor;
+import android.net.Uri;
+import android.os.Bundle;
 import android.os.CancellationSignal;
 import android.os.Handler;
 import android.os.HandlerThread;
@@ -28,7 +31,8 @@ import java.util.Set;
 
 /**
  * Un fournisseur de documents d'essai (D-063, G.3), dans l'APK de test, donc sous une autre identité que l'appli : elle n'y
- * accède que par les permissions qu'il lui donne, comme chez un vrai. Un document vit dans un fichier de son nom.
+ * accède que par les permissions qu'il lui donne, comme chez un vrai. Un document vit dans un fichier de son nom, qui peut
+ * porter un dossier : « Reçus/a.pdf ». Seul « .pdf », en minuscules, dit son type : un vrai fournisseur ne sait pas tout.
  *
  * <p>Le test lui dicte son caprice ({@link Mood}) par {@link FickleControls}.
  *
@@ -40,6 +44,7 @@ public final class FickleProvider extends DocumentsProvider {
     static final int CAPACITY = 100_000;
     private static final int CHUNK_BYTES = 8192;
     private static final long POLL_MILLIS = 20;
+    private static final long LOADING_MILLIS = 500;
     private static final Set<Mood> SMALL_DISKS = EnumSet.of(Mood.FullAfterAWhile, Mood.KeepsWhatItHas, Mood.LosesTheEnd);
     private static final String[] COLUMNS = {
         Document.COLUMN_DOCUMENT_ID,
@@ -52,6 +57,9 @@ public final class FickleProvider extends DocumentsProvider {
     static volatile Mood mood = Mood.Obliging;
 
     private Handler proxies;
+
+    /** Voir {@link #keepAppFuse()}. */
+    private ParcelFileDescriptor anchor;
 
     public enum Mood {
         Obliging,
@@ -75,6 +83,24 @@ public final class FickleProvider extends DocumentsProvider {
 
         /** Un fournisseur en ligne qui attend le réseau : rien ne s'ouvre, jusqu'à ce que l'appli renonce. */
         NeverAnswers,
+
+        /** De même, mais c'est du nom et de la taille qu'il ne dit rien, et il n'apprend pas que l'appli renonce. */
+        NeverDescribes,
+
+        /** D'un document, il ne dit rien, pas même qu'il manque ; il l'ouvre quand même. */
+        SaysNothing,
+
+        /** Il montre deux fois ce que contient un dossier. */
+        RepeatsItself,
+
+        /** Il échoue à lire un dossier. */
+        BreaksWhileListing,
+
+        /** Un fournisseur en ligne : le dossier est d'abord vide, et il dit chercher encore ; puis il prévient. */
+        LoadsThenTells,
+
+        /** De même, et il oublie de prévenir. */
+        LoadsThenForgets,
     }
 
     static File folderOf(Context context) {
@@ -98,8 +124,9 @@ public final class FickleProvider extends DocumentsProvider {
 
     @Override
     public Cursor queryDocument(String documentId, String[] projection) throws FileNotFoundException {
+        while (mood == Mood.NeverDescribes) SystemClock.sleep(POLL_MILLIS);
         MatrixCursor rows = new MatrixCursor(projection == null ? COLUMNS : projection);
-        addRow(rows, documentId);
+        if (mood != Mood.SaysNothing) addRow(rows, documentId);
         return rows;
     }
 
@@ -107,8 +134,30 @@ public final class FickleProvider extends DocumentsProvider {
     public Cursor queryChildDocuments(String parentDocumentId, String[] projection, String sortOrder)
             throws FileNotFoundException {
         MatrixCursor rows = new MatrixCursor(projection == null ? COLUMNS : projection);
-        String[] names = folderOf(getContext()).list();
-        for (String name : names == null ? new String[0] : names) addRow(rows, name);
+        if (mood == Mood.BreaksWhileListing) throw new IllegalStateException("panne");
+        if (mood == Mood.LoadsThenTells || mood == Mood.LoadsThenForgets) return stillLoading(rows, parentDocumentId);
+        boolean isRoot = parentDocumentId.equals(ROOT);
+        String[] names = (isRoot ? folderOf(getContext()) : fileOf(parentDocumentId)).list();
+        if (names == null) throw new FileNotFoundException("dossier absent");
+        for (int turn = mood == Mood.RepeatsItself ? 2 : 1; turn > 0; turn--) {
+            for (String name : names) addRow(rows, isRoot ? name : parentDocumentId + "/" + name);
+        }
+        return rows;
+    }
+
+    /** {@code rows}, vides, et bientôt périmées : le dossier sera là un instant plus tard. */
+    private Cursor stillLoading(MatrixCursor rows, String folder) {
+        Uri address = DocumentsContract.buildChildDocumentsUri(getContext().getPackageName() + ".documents", folder);
+        ContentResolver resolver = getContext().getContentResolver();
+        boolean tells = mood == Mood.LoadsThenTells;
+        Bundle state = new Bundle();
+        state.putBoolean(DocumentsContract.EXTRA_LOADING, true);
+        rows.setExtras(state);
+        rows.setNotificationUri(resolver, address);
+        proxies.postDelayed(() -> {
+            mood = Mood.Obliging;
+            if (tells) resolver.notifyChange(address, null);
+        }, LOADING_MILLIS);
         return rows;
     }
 
@@ -154,6 +203,7 @@ public final class FickleProvider extends DocumentsProvider {
 
     /** Un disque qui se remplit au bout de {@link #CAPACITY} octets : l'écriture reçoit alors ENOSPC, comme sur un vrai. */
     private ParcelFileDescriptor smallDisk(File file) throws IOException {
+        keepAppFuse();
         Files.write(file.toPath(), new byte[0]);
         ProxyFileDescriptorCallback callback = new ProxyFileDescriptorCallback() {
             @Override
@@ -185,6 +235,31 @@ public final class FickleProvider extends DocumentsProvider {
                 // Rien à rendre.
             }
         };
+        return proxyTo(callback);
+    }
+
+    /**
+     * Un descripteur ouvert pour toute la vie du processus. Quand le dernier se ferme, Android démonte AppFuse, et une
+     * ouverture qui tombe pendant ce démontage ne revient jamais (« Tried to add a mount to a closed bridge ») : la remise
+     * d'un original, qui rouvre aussitôt le document qu'elle vient de fermer, y tombait parfois, et `vold` avec elle.
+     */
+    private synchronized void keepAppFuse() throws IOException {
+        if (anchor != null) return;
+        anchor = proxyTo(new ProxyFileDescriptorCallback() {
+            /** Demandée dès l'ouverture. */
+            @Override
+            public long onGetSize() {
+                return 0;
+            }
+
+            @Override
+            public void onRelease() {
+                // Rien à rendre.
+            }
+        });
+    }
+
+    private ParcelFileDescriptor proxyTo(ProxyFileDescriptorCallback callback) throws IOException {
         return getContext().getSystemService(StorageManager.class)
             .openProxyFileDescriptor(ParcelFileDescriptor.MODE_WRITE_ONLY, callback, proxies);
     }
@@ -231,11 +306,15 @@ public final class FickleProvider extends DocumentsProvider {
         if (!isRoot && !file.exists()) throw new FileNotFoundException("document absent");
         rows.newRow()
             .add(Document.COLUMN_DOCUMENT_ID, documentId)
-            .add(Document.COLUMN_DISPLAY_NAME, documentId)
+            .add(Document.COLUMN_DISPLAY_NAME, file.getName())
             // Faux exprès : rien ne doit dépendre de la taille qu'un fournisseur annonce.
             .add(Document.COLUMN_SIZE, mood == Mood.LiesAboutSizes ? 0 : file.length())
-            .add(Document.COLUMN_MIME_TYPE, isRoot ? Document.MIME_TYPE_DIR : "application/pdf")
+            .add(Document.COLUMN_MIME_TYPE, isRoot || file.isDirectory() ? Document.MIME_TYPE_DIR : typeOf(documentId))
             .add(Document.COLUMN_FLAGS, Document.FLAG_SUPPORTS_WRITE | Document.FLAG_SUPPORTS_DELETE);
+    }
+
+    private static String typeOf(String documentId) {
+        return documentId.endsWith(".pdf") ? "application/pdf" : "application/octet-stream";
     }
 
     private File fileOf(String documentId) {

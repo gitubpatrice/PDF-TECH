@@ -1,26 +1,25 @@
 package com.pdftech.pdf_tech.ui.common
 
+import android.app.Activity
 import android.app.Instrumentation
-import android.content.ActivityNotFoundException
-import android.content.ContextWrapper
+import android.content.ComponentName
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.CancellationSignal
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.core.content.IntentCompat
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.common.truth.Truth.assertThat
-import com.pdftech.pdf_tech.R
-import com.pdftech.pdf_tech.core.uiText
+import com.pdftech.pdf_tech.MainActivity
 import com.pdftech.pdf_tech.data.files.PDF_TYPE
 import com.pdftech.pdf_tech.data.outputs.Destination
-import com.pdftech.pdf_tech.data.outputs.DocumentClaims
 import com.pdftech.pdf_tech.data.outputs.PublishTargets
-import com.pdftech.pdf_tech.data.outputs.PublishedFile
 import com.pdftech.pdf_tech.testing.PublicFiles
 import com.pdftech.pdf_tech.testing.allowSharedStorage
+import com.pdftech.pdf_tech.testing.newClaims
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
@@ -54,35 +53,54 @@ class HandoffTest {
      */
     @Test
     @SdkSuppress(minSdkVersion = Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
-    fun aFileThatIsGoneIsSaidGone() {
-        val draft = PublishTargets(compose.activity, DocumentClaims(), suspended = {})
+    fun whatAndroidRefusesToLendIsSaidSo() {
+        val draft = PublishTargets(compose.activity, newClaims(compose.activity), suspended = {})
             .open(Destination.AppFolder(), count = 1, CancellationSignal())
             .create("$name.pdf", PDF_TYPE)
         draft.write(source)
         val file = draft.finish()
         assertThat(draft.remove()).isTrue()
 
-        // Avec un seul lecteur : le choix entre plusieurs est au système, qui prête alors le fichier à notre place.
-        val onlyFakeReader = object : ContextWrapper(compose.activity) {
-            override fun startActivity(intent: Intent) =
-                super.startActivity(intent.setPackage(instrumentation.context.packageName))
-        }
-        assertThat(compose.runOnUiThread { onlyFakeReader.openElsewhere(file) }).isEqualTo(uiText(R.string.open_file_gone))
+        assertThat(compose.runOnUiThread { compose.activity.openElsewhere(file.uri) }).isFalse()
     }
 
+    /** Le choix de l'appli revient à l'utilisateur à chaque fois, et ce n'est pas nous : nous l'ouvrir de nouveau tournerait en rond. */
     @Test
-    fun aPhoneWithoutAViewerSaysSo() {
-        val nobody = object : Instrumentation.ActivityMonitor() {
-            override fun onStartActivity(intent: Intent): Instrumentation.ActivityResult? =
-                if (intent.action == Intent.ACTION_VIEW) throw ActivityNotFoundException() else null
+    fun theChoiceIsTheUsers_withoutUs_andToReadOnly() {
+        val asked = mutableListOf<Intent>()
+        val choosing = object : Instrumentation.ActivityMonitor() {
+            override fun onStartActivity(intent: Intent): Instrumentation.ActivityResult {
+                asked += intent
+                return Instrumentation.ActivityResult(Activity.RESULT_CANCELED, null)
+            }
         }
-        instrumentation.addMonitor(nobody)
+        val document = Uri.parse("content://essai/a.pdf")
+        instrumentation.addMonitor(choosing)
         try {
-            val file = PublishedFile(Uri.parse("content://essai/a.pdf"), "a.pdf")
-
-            assertThat(compose.runOnUiThread { compose.activity.openElsewhere(file) }).isEqualTo(uiText(R.string.open_no_app))
+            compose.runOnUiThread {
+                assertThat(compose.activity.openElsewhere(document)).isTrue()
+                assertThat(compose.activity.share(document)).isTrue()
+            }
         } finally {
-            instrumentation.removeMonitor(nobody)
+            instrumentation.removeMonitor(choosing)
         }
+
+        assertThat(asked.map { it.action }).containsExactly(Intent.ACTION_CHOOSER, Intent.ACTION_CHOOSER)
+        asked.forEach { chooser ->
+            val excluded = IntentCompat.getParcelableArrayExtra(chooser, Intent.EXTRA_EXCLUDE_COMPONENTS, ComponentName::class.java)
+            assertThat(excluded).asList().containsExactly(ComponentName(compose.activity, MainActivity::class.java))
+        }
+        val (view, send) = asked.map {
+            checkNotNull(IntentCompat.getParcelableExtra(it, Intent.EXTRA_INTENT, Intent::class.java))
+        }
+        assertThat(listOf(view.action, view.data, view.type)).containsExactly(Intent.ACTION_VIEW, document, PDF_TYPE).inOrder()
+        assertThat(listOf(send.action, IntentCompat.getParcelableExtra(send, Intent.EXTRA_STREAM, Uri::class.java), send.type))
+            .containsExactly(Intent.ACTION_SEND, document, PDF_TYPE).inOrder()
+        listOf(view, send).forEach { assertThat(it.flags and RIGHTS).isEqualTo(Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+    }
+
+    private companion object {
+        const val RIGHTS = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+            Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
     }
 }

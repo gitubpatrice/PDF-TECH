@@ -12,8 +12,8 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="remove" />
 
     <!--
-        Publier dans Documents/PDF Tech/ sous Android 8 et 9 (D-063, E3) ; demandées à la première publication, et
-        refusées, « Enregistrer sous… » reste. Android 8.0 veut les deux (ui/common/SharedStorage.kt). Depuis
+        Publier dans Documents/PDF Tech/ et montrer les PDF du téléphone sous Android 8 et 9 (D-063, E3 ; D-066, E) ;
+        demandées au moment où l'un ou l'autre en a besoin, et refusées, « Enregistrer sous… » et le sélecteur restent. Android 8.0 veut les deux (ui/common/SharedStorage.kt). Depuis
         Android 10, MediaStore n'en demande aucune.
     -->
     <uses-permission
@@ -22,6 +22,15 @@
     <uses-permission
         android:name="android.permission.WRITE_EXTERNAL_STORAGE"
         android:maxSdkVersion="28" />
+
+    <!--
+        Voir tous les PDF du téléphone et parcourir ses dossiers, depuis Android 11 (D-066, E4 ; D-069) : facultatif, éteint
+        d'origine, et accordé dans une page d'Android. Sans lui, le sélecteur de documents et celui de dossiers restent.
+        L'appli n'est pas sur Google Play, dont ScopedStorage rappelle la règle.
+    -->
+    <uses-permission
+        android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
+        tools:ignore="ScopedStorage" />
 
     <!--
         allowBackup, fullBackupContent, dataExtractionRules : comme la 1.13.7. Aucune donnée de l'appli ne part
@@ -42,23 +51,37 @@
         <!--
             Le nom COMPLET com.pdftech.pdf_tech.MainActivity est celui de la 1.13.7 (D-014) : le lanceur retient
             l'icône épinglée par ce nom. taskAffinity vide, comme la 1.13.7 : une autre appli qui déclarerait
-            l'affinité du nom de paquet ne peut pas glisser sa propre activité dans cette tâche. Les filtres
-            « ouvrir un PDF » (VIEW) et « recevoir un partage » (SEND) arrivent avec l'ouverture des documents.
+            l'affinité du nom de paquet ne peut pas glisser sa propre activité dans cette tâche.
+
+            « Ouvrir » (VIEW) et « recevoir » (SEND) un PDF, comme la 1.13.7, mais par une adresse content: seulement
+            (D-066, B) : aucune appli à jour n'envoie plus de file:. singleTop : reçu pendant qu'un outil travaille, un
+            document s'ouvre par-dessus lui.
         -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:launchMode="singleTop"
             android:taskAffinity=""
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" android:mimeType="application/pdf" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/pdf" />
+            </intent-filter>
         </activity>
 
         <!--
-            Les sorties publiées sous Android 8 et 9, prêtées une à une à l'appli qui les ouvre (D-063, F6). L'autorité
-            est celle de la 1.13.7 (D-014) ; res/xml/file_paths.xml borne ce qu'il peut servir.
+            Les fichiers de l'utilisateur, prêtés un à un à l'appli qui les ouvre (D-063, F6 ; D-069, 7). L'autorité est
+            celle de la 1.13.7 (D-014) ; data/files/ProviderFiles.kt borne ce qui se prête.
         -->
         <provider
             android:name="androidx.core.content.FileProvider"

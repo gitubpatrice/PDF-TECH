@@ -11,6 +11,8 @@ import com.pdftech.pdf_tech.engine.contract.OutputKind
 import com.pdftech.pdf_tech.engine.contract.WorkspaceRef
 import com.pdftech.pdf_tech.testing.FickleDocuments
 import com.pdftech.pdf_tech.testing.FickleProvider.Mood
+import com.pdftech.pdf_tech.testing.giveBackAllAccess
+import com.pdftech.pdf_tech.testing.newClaims
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancelAndJoin
@@ -32,7 +34,7 @@ class ChosenTargetTest {
     private val resolver = context.contentResolver
     private val documents = FickleDocuments(resolver)
     private val recovery = PublishTargets.recoveryFolder(context)
-    private val claims = DocumentClaims()
+    private val claims = newClaims(context)
     private val source = File(context.cacheDir, "source.pdf")
     private val publisher = OutputPublisher(
         gate = StartupGate().apply { open() },
@@ -54,7 +56,7 @@ class ChosenTargetTest {
         documents.clear()
         recovery.deleteRecursively()
         source.delete()
-        DocumentLease.giveBackForgotten(resolver, DocumentClaims())
+        giveBackAllAccess(context)
     }
 
     @Test
@@ -236,11 +238,11 @@ class ChosenTargetTest {
     }
 
     private suspend fun nextStart() =
-        InterruptedPublications(context, Dispatchers.IO, DocumentClaims()).also { it.settle(it.survey()) }
+        InterruptedPublications(context, Dispatchers.IO, newClaims(context)).also { it.settle(it.survey()) }
 
     /** Ouvre la destination comme la porte, sans jamais la fermer : ce que laisse une mort. */
     private fun open(destination: Destination, count: Int) =
-        PublishTargets(context, DocumentClaims(), suspended = {}).open(destination, count, CancellationSignal())
+        PublishTargets(context, newClaims(context), suspended = {}).open(destination, count, CancellationSignal())
 
     private fun publishNow(destination: Destination, vararg names: String) = runBlocking { publish(destination, *names) }
 

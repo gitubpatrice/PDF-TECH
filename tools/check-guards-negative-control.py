@@ -101,6 +101,7 @@ SHARED_STORAGE = "".join(
     f'    <uses-permission android:name="android.permission.{access}_EXTERNAL_STORAGE" android:maxSdkVersion="28" />\n'
     for access in ("READ", "WRITE")
 )
+ALL_FILES = '    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />\n'
 
 
 def manifest(package: str) -> str:
@@ -112,7 +113,7 @@ def manifest(package: str) -> str:
         f'    package="{package}">\n'
         '    <uses-permission\n'
         f'        android:name="{package}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION" />\n'
-        f'{SHARED_STORAGE}'
+        f'{SHARED_STORAGE}{ALL_FILES}'
         '    <application android:label="PDF Tech" />\n'
         '</manifest>\n'
     )
@@ -488,9 +489,8 @@ def permission_cases(work: str) -> list[tuple]:
         ("permissions: shared storage asked on every Android version", MANIFEST_CHECK, [],
          lambda: manifest_case(work, MANIFEST_OK.replace(' android:maxSdkVersion="28"', "")),
          1, "WRITE_EXTERNAL_STORAGE: maxSdkVersion is None, expected '28'"),
-        ("permissions: all-files access before its phase (D-018, phase 4)", MANIFEST_CHECK, [],
-         lambda: manifest_case(work, with_before_application(
-             MANIFEST_OK, permission("android.permission.MANAGE_EXTERNAL_STORAGE"))), 1, "outside the reviewed list"),
+        ("permissions: all-files access lost (D-066 E4)", MANIFEST_CHECK, [],
+         lambda: manifest_case(work, MANIFEST_OK.replace(ALL_FILES, "")), 1, "absent from the manifest"),
         ("permissions: no permission at all", MANIFEST_CHECK, [],
          lambda: manifest_case(work, MANIFEST_OK.split("    <uses-permission")[0]
                                + '    <application android:label="x" />\n</manifest>\n'),

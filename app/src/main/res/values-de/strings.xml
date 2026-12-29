@@ -12,6 +12,8 @@
     <string name="action_save_as">Speichern unter…</string>
     <string name="action_back_to_settings">Zurück zu den Einstellungen</string>
     <string name="action_understood">Verstanden</string>
+    <string name="action_allow">Erlauben</string>
+    <string name="action_close">Schließen</string>
 
     <!-- Pivoter. -->
     <string name="tool_rotate_title">Drehen</string>
@@ -42,7 +44,6 @@
     <string name="leave_stay">Bleiben</string>
     <string name="saved_title">Dokument gespeichert</string>
     <string name="saved_in_app_folder">Im Ordner Documents/PDF Tech des Telefons.</string>
-    <string name="open_no_app">Keine App auf diesem Telefon öffnet PDF-Dateien.</string>
     <string name="open_file_gone">Diese Datei lässt sich nicht mehr öffnen: Sie wurde möglicherweise gelöscht oder verschoben.</string>
     <string name="not_saved">Das Dokument ist fertig, konnte aber nicht gespeichert werden.</string>
     <string name="not_saved_elsewhere">Am gewählten Ort konnte nicht gespeichert werden. Die zuvor gespeicherte Datei ist noch vorhanden.</string>
@@ -168,4 +169,61 @@
     <string name="password_user_label">Passwort zum Öffnen</string>
     <string name="password_show">Passwort anzeigen</string>
     <string name="password_hide">Passwort verbergen</string>
+
+    <!-- L'accueil et l'écran d'un document. -->
+    <string name="home_tab_documents">Start</string>
+    <string name="home_tab_tools">Werkzeuge</string>
+    <string name="home_open">PDF öffnen</string>
+    <string name="home_resume">Fortsetzen</string>
+    <string name="home_favorites">Favoriten</string>
+    <string name="home_recents">Zuletzt verwendet</string>
+    <string name="home_empty">Noch kein Dokument. Öffnen Sie eine PDF-Datei: Sie finden sie hier wieder, zusammen mit allem, was PDF Tech speichert.</string>
+    <string name="home_menu">Weitere Optionen</string>
+    <string name="search_documents">Dokument suchen</string>
+    <string name="search_tools">Werkzeug suchen</string>
+    <string name="search_clear">Suche löschen</string>
+    <string name="search_nothing">Keine Ergebnisse.</string>
+    <string name="theme_title">Design</string>
+    <string name="theme_system">System</string>
+    <string name="theme_light">Hell</string>
+    <string name="theme_dark">Dunkel</string>
+    <string name="setting_not_written">Die Einstellung konnte nicht gespeichert werden. Versuchen Sie es erneut.</string>
+    <string name="document_title">Dokument</string>
+    <string name="document_tools">Was möchten Sie tun?</string>
+    <string name="document_open_elsewhere">Mit einer anderen App öffnen</string>
+    <string name="document_more">Optionen für „%1$s“</string>
+    <string name="document_favorite">Favorit</string>
+    <string name="document_favorite_named">Favorit: %1$s</string>
+    <string name="document_missing">Nicht gefunden: gelöscht, verschoben oder auf einer entfernten Karte.</string>
+    <string name="document_access_lost">PDF Tech hat keinen Zugriff mehr darauf. Öffnen Sie es erneut mit „PDF öffnen“.</string>
+    <string name="document_still_private">Dieses Dokument liegt noch im privaten Speicher von PDF Tech. Verschieben Sie es zuerst über die Startseite.</string>
+    <string name="recent_forget">Aus der Liste entfernen</string>
+    <string name="recent_forgotten">Aus der Liste entfernt. Die Datei selbst wurde nicht gelöscht.</string>
+    <string name="recents_not_written">Die Liste konnte nicht geändert werden. Versuchen Sie es erneut.</string>
+    <string name="favorites_full">Sie haben bereits %1$d Favoriten. Entfernen Sie zuerst einen.</string>
+    <string name="favorite_not_kept">PDF Tech könnte dieses Dokument an einem anderen Tag nicht wieder öffnen: Es kann kein Favorit sein.</string>
+
+    <!-- Les fichiers du téléphone, et l'accès à tous les fichiers. -->
+    <string name="files_phone">PDFs auf dem Telefon</string>
+    <string name="files_browse">Speicher durchsuchen</string>
+    <string name="files_folder">Ordner auswählen</string>
+    <string name="files_folder_limits">Android lässt weder „Downloads“ noch den gesamten Speicher auswählen. Öffnen Sie eine PDF-Datei direkt, oder schalten Sie im Menü „Zugriff auf alle Dateien“ ein.</string>
+    <string name="files_folder_limits_browse">Android lässt weder „Downloads“ noch den gesamten Speicher auswählen. Nutzen Sie „Speicher durchsuchen“.</string>
+    <string name="files_folder_last">Zuletzt gewählter Ordner</string>
+    <string name="folder_unnamed">Ordner ohne Namen</string>
+    <string name="browse_loading">Dokumente werden gesucht…</string>
+    <string name="browse_gone">Dieser Ordner wurde nicht gefunden: gelöscht, verschoben oder auf einer entfernten Karte.</string>
+    <string name="browse_closed">Android gibt PDF Tech keinen Zugriff auf diesen Ordner.</string>
+    <string name="browse_failed">Diese Liste konnte nicht gelesen werden. Gehen Sie zurück und versuchen Sie es erneut.</string>
+    <string name="browse_permission">Um die PDFs auf dem Telefon anzuzeigen, muss PDF Tech dessen Speicher lesen. Wenn nichts geschieht, erlauben Sie es in den Android-Einstellungen.</string>
+    <string name="browse_only_ours">Hier werden nur die von PDF Tech gespeicherten Dokumente angezeigt. Für die anderen gehen Sie zurück zur Startseite: Öffnen Sie eine PDF-Datei oder wählen Sie einen Ordner aus.</string>
+    <string name="browse_only_ours_yet">Hier werden nur die von PDF Tech gespeicherten Dokumente angezeigt. Um alle zu sehen, schalten Sie im Menü der Startseite „Zugriff auf alle Dateien“ ein.</string>
+    <string name="browse_empty">Keine PDF-Datei hier.</string>
+    <string name="browse_sort_name">Nach Namen sortieren</string>
+    <string name="browse_sort_date">Nach Datum sortieren</string>
+    <string name="full_title">Zugriff auf alle Dateien</string>
+    <string name="full_text">Mit diesem Zugriff zeigt PDF Tech die PDFs auf dem Telefon an und durchsucht seine Ordner. Die App sendet sie nirgendwohin: Sie hat keinen Internetzugriff. Android gewährt diesen Zugriff, und Sie können ihn jederzeit in dessen Einstellungen widerrufen.</string>
+    <string name="full_off">Nicht mehr verwenden</string>
+    <string name="full_refused">Android hat den Zugriff auf alle Dateien nicht gewährt.</string>
+    <string name="full_withdrawn">Der Zugriff auf alle Dateien wurde in den Android-Einstellungen widerrufen.</string>
 </resources>

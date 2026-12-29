@@ -85,7 +85,8 @@ class AppArchitectureTest {
                 "" to setOf("core", "data.settings", "startup", "ui.navigation", "ui.theme"),
                 "core" to emptySet(),
                 "di" to data + setOf("core", "startup", CONTRACT, CLIENT),
-                "startup" to setOf("core", "data.legacy", "data.outputs", "data.settings", "data.work", CLIENT),
+                "startup" to setOf("core", "data.legacy", "data.outputs", "data.recents", "data.settings", "data.work", CLIENT),
+                "data.browse" to setOf("core", "data.files", "data.settings"),
                 "data.files" to setOf("core", CONTRACT, CLIENT),
                 "data.legacy" to setOf("core", "data.files", "data.outputs", "data.recents", "data.settings"),
                 "data.outputs" to setOf("core", "data.files", "data.work", CONTRACT),
@@ -93,10 +94,23 @@ class AppArchitectureTest {
                 "data.settings" to setOf("core"),
                 "data.work" to setOf("core", CONTRACT),
                 "ui.theme" to setOf("core"),
-                "ui.common" to screen - "ui.common",
-                "ui.home" to screen + "data.legacy",
+                "ui.browse" to screen + "data.browse",
+                "ui.common" to screen - "ui.common" + "data.recents",
+                "ui.document" to screen + "data.recents",
+                "ui.home" to screen + setOf("data.browse", "data.legacy", "data.recents", "data.settings"),
                 "ui.legacy" to screen + "data.legacy",
-                "ui.navigation" to setOf("core", "ui.common", "ui.home", "ui.legacy", "ui.theme", "ui.tools.rotate"),
+                "ui.navigation" to setOf(
+                    "core",
+                    "data.browse",
+                    "data.files",
+                    "ui.browse",
+                    "ui.common",
+                    "ui.document",
+                    "ui.home",
+                    "ui.legacy",
+                    "ui.theme",
+                    "ui.tools.rotate",
+                ),
                 "ui.tools.rotate" to screen,
             ),
         )
@@ -152,7 +166,14 @@ class AppArchitectureTest {
                     "android.provider.DocumentsContract.copyDocument",
                     "android.provider.DocumentsContract.removeDocument",
                 ),
-                exceptions = mapOf(
+                exceptions = listOf("browse.PhoneDocuments", "files.OwnOutputsKt").associate { name ->
+                    "$ROOT.data.$name" to
+                        Exemption("les PDF du téléphone, en lecture seule (D-069, D-070)", "android.provider.MediaStore")
+                } + mapOf(
+                    "$ROOT.data.files.Documents" to Exemption(
+                        "un document de nos listes, en lecture seule (D-066, A1)",
+                        "android.os.ParcelFileDescriptor.open",
+                    ),
                     "$ROOT.data.legacy.LegacyCopies" to Exemption(
                         "les copies privées de la 1.x, déplacées du cache aux fichiers de l'appli",
                         "java.nio.file.Files.move",
@@ -165,6 +186,22 @@ class AppArchitectureTest {
                 outside = setOf("$ROOT.data.files", "$ROOT.data.outputs", "$ROOT.data.work"),
                 classes = listOf("android.content.ContentProviderClient", "android.provider.DocumentsContract"),
                 members = listOf("*.openFileDescriptor"),
+                exceptions = listOf("Place", "ProviderFolders").associate { name ->
+                    "$ROOT.data.browse.$name" to
+                        Exemption("un dossier confié, en lecture seule (D-069)", "android.provider.DocumentsContract")
+                },
+            ),
+            // Rendue ailleurs, la permission d'un document serait perdue pour qui la tient encore (D-066, C3).
+            Rule(
+                id = "R-27",
+                outside = setOf("$ROOT.data.files.DocumentAccess"),
+                members = listOf("*.takePersistableUriPermission", "*.releasePersistableUriPermission"),
+            ),
+            // La borne de ce qui se prête est là, et nulle part ailleurs (D-069, 7).
+            Rule(
+                id = "R-28",
+                outside = setOf("$ROOT.data.files.ProviderFilesKt"),
+                classes = listOf("androidx.core.content.FileProvider"),
             ),
             CommonRules.logs(
                 exceptions = mapOf(
@@ -177,6 +214,7 @@ class AppArchitectureTest {
         /** R-22 : par fichier, le nombre de `catch` larges ; la raison de chacun est à sa place, et dans l'architecture §7. */
         val WIDE_CATCHES = mapOf(
             "core/LoadOrFailure.kt" to 1,
+            "data/browse/Browser.kt" to 1,
             "data/legacy/LegacyDocuments.kt" to 1,
             "data/outputs/MediaStoreTarget.kt" to 1,
             "ui/common/ToolRun.kt" to 1,
@@ -184,12 +222,26 @@ class AppArchitectureTest {
 
         /** R-24 : des clés, des routes, et ce que dit une erreur de programmation. */
         val INVISIBLE_LITERALS = mapOf(
+            "ui/browse/BrowseScreen.kt" to listOf("", ""),
+            "ui/browse/BrowseViewModel.kt" to listOf("place", "un écran de fichiers sans lieu", ""),
             "ui/common/DocumentTool.kt" to listOf("document"),
             "ui/common/EngineTexts.kt" to listOf("CyclomaticComplexMethod"),
             "ui/common/PasswordEntry.kt" to listOf("", ""),
+            "ui/common/SearchField.kt" to listOf(""),
             "ui/common/ToolRun.kt" to
                 listOf("un accord demandé sans essai", "un accord demandé sans plan", "enregistrer avant d'exécuter"),
-            "ui/navigation/AppNavigation.kt" to listOf("home", "legacy", "tool/\$name"),
+            "ui/document/DocumentViewModel.kt" to listOf("un écran de document sans document"),
+            "ui/home/DocumentsTab.kt" to listOf("", "\$title \${it.recent.ref}"),
+            "ui/home/ToolsTab.kt" to listOf(""),
+            "ui/navigation/AppNavigation.kt" to listOf("home", "legacy", "document", "browse", "tool/\$name"),
+            "ui/navigation/DocumentArgument.kt" to listOf("provider:", "local:"),
+            "ui/navigation/PlaceArgument.kt" to listOf("phone", "volumes", "disk:", "tree:"),
+            "ui/navigation/ReceivedDocuments.kt" to listOf("received"),
+            "ui/navigation/TextArgument.kt" to listOf(
+                "\$route?\$key={\$key}",
+                "\$route?\$key=\${serializeAsValue(value)}",
+                "un argument absent ne s'écrit pas dans une route",
+            ),
             "ui/tools/rotate/RotateViewModel.kt" to listOf("rotation"),
         )
     }

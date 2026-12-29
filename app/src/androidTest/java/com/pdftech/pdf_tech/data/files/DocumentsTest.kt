@@ -3,6 +3,7 @@ package com.pdftech.pdf_tech.data.files
 import android.content.Context
 import android.net.Uri
 import android.os.CancellationSignal
+import android.os.Environment
 import android.os.OperationCanceledException
 import android.os.ParcelFileDescriptor
 import androidx.test.core.app.ApplicationProvider
@@ -26,19 +27,21 @@ class DocumentsTest {
     private val context: Context = ApplicationProvider.getApplicationContext()
     private val fickle = FickleDocuments(context.contentResolver)
     private val documents = Documents(context, Dispatchers.IO)
+    private val local = File(context.filesDir, "Relevé.pdf")
 
     @Before
     @After
-    fun clean() = fickle.clear()
+    fun clean() {
+        fickle.clear()
+        local.delete()
+    }
 
     @Test
     fun aDocumentIsDescribedAndOpened() {
         val uri = fickle.document("Contrat.pdf", "contenu".toByteArray())
 
-        assertThat(runBlocking { documents.describe(uri) }).isEqualTo(DocumentInfo("Contrat.pdf", size = 7))
-        val opened = open(uri) as InputOpening.Opened
-        assertThat(ParcelFileDescriptor.AutoCloseInputStream(opened.descriptor).use { it.readBytes() })
-            .isEqualTo("contenu".toByteArray())
+        assertThat(describe(DocumentRef.Provider(uri))).isEqualTo(DocumentInfo("Contrat.pdf", size = 7))
+        assertThat(contentOf(open(uri))).isEqualTo("contenu")
     }
 
     @Test
@@ -47,7 +50,29 @@ class DocumentsTest {
         fickle.clear()
 
         assertThat(open(uri)).isEqualTo(InputOpening.Unavailable(InputProblem.NOT_FOUND))
-        assertThat(runBlocking { documents.describe(uri) }).isEqualTo(DocumentInfo(name = null, size = null))
+        assertThat(describe(DocumentRef.Provider(uri))).isEqualTo(DocumentInfo(name = null, size = null))
+    }
+
+    /** Un document de la 1.x n'a pas de fournisseur : l'appli l'ouvre par son chemin (D-066, A1). */
+    @Test
+    fun aFileOfOurListsIsDescribedAndOpenedByItsPath() {
+        val ref = DocumentRef.Local(local.apply { writeText("contenu") }.path)
+
+        assertThat(describe(ref)).isEqualTo(DocumentInfo("Relevé.pdf", size = 7))
+        assertThat(contentOf(open(ref))).isEqualTo("contenu")
+    }
+
+    /** L'accès complet éteint n'est pas un document perdu : l'écran ne le dit pas introuvable. */
+    @Test
+    fun aFileThatIsGoneIsNotAFileThatIsClosed() {
+        val ref = DocumentRef.Local(local.path)
+        assertThat(open(ref)).isEqualTo(InputOpening.Unavailable(InputProblem.NOT_FOUND))
+        assertThat(describe(ref)).isEqualTo(DocumentInfo(name = null, size = null))
+
+        local.writeText("contenu")
+        check(local.setReadable(false))
+
+        assertThat(open(ref)).isEqualTo(InputOpening.Unavailable(InputProblem.ACCESS_LOST))
     }
 
     /** Un fournisseur en ligne qui attend le réseau : l'annulation va jusqu'à lui, et l'ouverture cesse. */
@@ -89,13 +114,60 @@ class DocumentsTest {
 
         for (uri in hostile) {
             assertThat(open(uri)).isEqualTo(InputOpening.Unavailable(InputProblem.OPEN_FAILED))
+            assertThat(documents.received(uri)).isNull()
+            assertThat(lend(DocumentRef.Provider(uri))).isNull()
         }
         secret.delete()
     }
 
-    private fun open(uri: Uri, signal: CancellationSignal = CancellationSignal()): InputOpening {
+    /** Prêté : ce qui est à un autre, et nos sorties. Un document de la 1.x encore privé ne sort pas ainsi (D-066, F4). */
+    @Test
+    fun onlyWhatIsAlreadyOutsideIsLent() {
+        val foreign = Uri.parse("content://essai/document/a.pdf")
+
+        @Suppress("DEPRECATION") // Le chemin réel que l'accès complet montre.
+        val storage = Environment.getExternalStorageDirectory()
+        val shared = File(storage, "Download/a b.pdf")
+
+        assertThat(lend(DocumentRef.Provider(foreign))).isEqualTo(foreign)
+        val volume = storage.canonicalPath.removePrefix("/storage/")
+        assertThat(lend(DocumentRef.Local(shared.path)))
+            .isEqualTo(Uri.parse("content://${context.packageName}.fileprovider/volumes/$volume/Download/a%20b.pdf"))
+        assertThat(lend(DocumentRef.Local(local.path))).isNull()
+    }
+
+    /** Ni les données d'une autre appli, ni ce qu'un chemin détourné ferait passer pour un fichier rangé (D-069, 7). */
+    @Test
+    fun whatAndroidReservesIsNeverLent() {
+        @Suppress("DEPRECATION") // Le chemin réel que l'accès complet montre.
+        val storage = Environment.getExternalStorageDirectory()
+        val hidden = listOf(
+            "$storage/Android/data/com.example/files/a.pdf",
+            "$storage/android/OBB/com.example/a.pdf",
+            "$storage/Download/../Android/data/com.example/a.pdf",
+            "$storage/../../..${local.path}",
+            "/storage/emulated",
+            "${storage}bis/a.pdf",
+        )
+
+        for (path in hidden) assertThat(lend(DocumentRef.Local(path))).isNull()
+    }
+
+    private fun lend(ref: DocumentRef): Uri? = runBlocking { documents.lend(ref) }
+
+    private fun describe(ref: DocumentRef): DocumentInfo = runBlocking { documents.describe(ref) }
+
+    private fun open(uri: Uri, signal: CancellationSignal = CancellationSignal()): InputOpening =
+        open(DocumentRef.Provider(uri), signal)
+
+    private fun open(ref: DocumentRef, signal: CancellationSignal = CancellationSignal()): InputOpening {
         val input = InputRef(0)
-        return documents.opener(mapOf(input to uri)).open(input, signal)
+        return documents.opener(mapOf(input to ref)).open(input, signal)
+    }
+
+    private fun contentOf(opening: InputOpening): String {
+        val descriptor = (opening as InputOpening.Opened).descriptor
+        return ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { it.readBytes().decodeToString() }
     }
 
     private companion object {

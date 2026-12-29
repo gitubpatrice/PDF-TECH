@@ -3,12 +3,14 @@ package com.pdftech.pdf_tech.ui.common
 import android.net.Uri
 import androidx.lifecycle.SavedStateHandle
 import com.pdftech.pdf_tech.data.files.DocumentInfo
+import com.pdftech.pdf_tech.data.files.DocumentRef
 import com.pdftech.pdf_tech.data.files.Documents
 import com.pdftech.pdf_tech.data.files.FileNames
 import com.pdftech.pdf_tech.data.outputs.Destination
 import com.pdftech.pdf_tech.data.outputs.InterruptedPublications
 import com.pdftech.pdf_tech.data.outputs.NamedOutput
-import com.pdftech.pdf_tech.data.outputs.OutputPublisher
+import com.pdftech.pdf_tech.data.recents.ListedDocument
+import com.pdftech.pdf_tech.data.recents.RecentDocuments
 import com.pdftech.pdf_tech.data.work.WorkFolders
 import com.pdftech.pdf_tech.engine.client.Engine
 import com.pdftech.pdf_tech.engine.contract.DocumentRequest
@@ -16,25 +18,32 @@ import com.pdftech.pdf_tech.engine.contract.InputRef
 import com.pdftech.pdf_tech.engine.contract.Passwords
 import com.pdftech.pdf_tech.engine.contract.WorkspaceRef
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
+/** Sous quel nom un écran reçoit et garde son document : l'argument de sa route, et la clé de son état sauvegardé. */
+const val DOCUMENT_ARGUMENT = "document"
+
 /** Le document choisi ; [info] est nul tant que son fournisseur n'a pas répondu. */
-data class ChosenDocument(val uri: Uri, val info: DocumentInfo?)
+data class ChosenDocument(val ref: DocumentRef, val info: DocumentInfo?)
 
 /**
  * Ce qu'ont en commun les outils qui modifient un document (D-063, F8) : le document choisi, gardé dans [saved] si l'appli
- * meurt en arrière-plan, sa description, et la suite de l'outil ([run]). Le ViewModel d'un outil n'y ajoute que ses options
- * et sa demande. [abandon] efface un document que le sélecteur a créé, et où il n'y a plus rien à mettre.
+ * meurt en arrière-plan, ou reçu de l'écran d'avant, sa description, son entrée dans les récents, et la suite de l'outil
+ * ([run]). Le ViewModel d'un outil n'y ajoute que ses options et sa demande. [abandon] efface un document que le sélecteur a
+ * créé, et où il n'y a plus rien à mettre.
  */
 class DocumentTool(
     private val scope: CoroutineScope,
     private val saved: SavedStateHandle,
     private val documents: Documents,
+    private val recents: RecentDocuments,
     val run: ToolRun,
     private val abandon: suspend (Uri) -> Unit,
 ) : AutoCloseable by run {
@@ -48,18 +57,24 @@ class DocumentTool(
 
     val document: StateFlow<ChosenDocument?> = chosen.asStateFlow()
 
+    /** Ceux qu'on propose tant qu'aucun n'est choisi. */
+    val offered: Flow<List<ListedDocument>> = recents.watch(checks = emptyFlow())
+
     init {
         scope.launch {
-            saved.getStateFlow<Uri?>(DOCUMENT, null).collectLatest { uri ->
-                chosen.value = uri?.let { ChosenDocument(it, info = null) }
-                if (uri != null) chosen.value = ChosenDocument(uri, documents.describe(uri))
+            saved.getStateFlow<DocumentRef?>(DOCUMENT_ARGUMENT, null).collectLatest { ref ->
+                chosen.value = ref?.let { ChosenDocument(it, info = null) }
+                if (ref != null) {
+                    recents.add(ref)
+                    chosen.value = ChosenDocument(ref, documents.describe(ref))
+                }
             }
         }
     }
 
-    /** Prend [uri], et oublie ce que l'essai précédent a donné. */
-    fun choose(uri: Uri) {
-        saved[DOCUMENT] = uri
+    /** Prend [ref], et oublie ce que l'essai précédent a donné. */
+    fun choose(ref: DocumentRef) {
+        saved[DOCUMENT_ARGUMENT] = ref
         passwords = Passwords()
         answered = null
         run.restart()
@@ -76,10 +91,10 @@ class DocumentTool(
 
     /** Traite le document choisi : [request] fait la demande, la sortie prend son nom suivi de [suffix]. */
     fun start(suffix: String, request: (InputRef, WorkspaceRef, Passwords) -> DocumentRequest) {
-        val uri = saved.get<Uri>(DOCUMENT) ?: return
+        val ref = saved.get<DocumentRef>(DOCUMENT_ARGUMENT) ?: return
         val given = passwords
         val task = ToolTask(
-            inputs = documents.opener(mapOf(INPUT to uri)),
+            inputs = documents.opener(mapOf(INPUT to ref)),
             request = { workspace -> request(INPUT, workspace, given) },
             names = { outputs ->
                 val name = FileNames.output(chosen.value?.info?.name, suffix)
@@ -100,7 +115,6 @@ class DocumentTool(
     }
 
     private companion object {
-        const val DOCUMENT = "document"
         val INPUT = InputRef(0)
     }
 }
@@ -109,10 +123,18 @@ class DocumentTool(
 class DocumentTools @Inject constructor(
     private val engine: Engine,
     private val work: WorkFolders,
-    private val publisher: OutputPublisher,
+    private val publisher: NotedPublisher,
     private val documents: Documents,
+    private val recents: RecentDocuments,
     private val interrupted: InterruptedPublications,
 ) {
     fun create(scope: CoroutineScope, saved: SavedStateHandle): DocumentTool =
-        DocumentTool(scope, saved, documents, ToolRun(scope, engine, work::lease, publisher::publish), interrupted::abandon)
+        DocumentTool(
+            scope = scope,
+            saved = saved,
+            documents = documents,
+            recents = recents,
+            run = ToolRun(scope, engine, work::lease, publisher::publish),
+            abandon = interrupted::abandon,
+        )
 }

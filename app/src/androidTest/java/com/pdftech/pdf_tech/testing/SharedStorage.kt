@@ -17,12 +17,29 @@ fun allowSharedStorage() {
 }
 
 /**
+ * Un test qui a besoin de l'accès à tous les fichiers ([allowAllFiles]). Le retirer tue l'appli, donc le test : il reste, et
+ * changerait ce que voient les autres. Ceux-ci se jouent donc à part, après eux (`appareils.sh`), ou un par un (le banc).
+ */
+@Target(AnnotationTarget.FUNCTION)
+annotation class NeedsAllFiles
+
+/** L'accès à tous les fichiers, tel qu'Android le donne. Sans objet sous Android 10. Seulement pour [NeedsAllFiles]. */
+fun allowAllFiles() {
+    allowSharedStorage()
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+    val app = InstrumentationRegistry.getInstrumentation().targetContext.packageName
+    shell("appops set $app MANAGE_EXTERNAL_STORAGE allow")
+}
+
+/**
  * Ce que l'utilisateur trouve pour de vrai dans [folder], sous `Documents/`. Par le shell : Android 10 refuse à l'appli les
  * chemins du stockage partagé, même ceux de ses propres fichiers.
  */
 class PublicFiles(private val folder: String) {
     @Suppress("DEPRECATION") // Le chemin réel, que l'utilisateur voit dans son explorateur.
     private val root = File(Environment.getExternalStorageDirectory(), Environment.DIRECTORY_DOCUMENTS).path
+
+    val directory = File(root, folder)
 
     /** Les noms des fichiers de [folder], fichiers de travail compris. */
     fun names(): List<String> = shell("find $root -type f").lines()
@@ -68,7 +85,7 @@ class PublicFiles(private val folder: String) {
 }
 
 /** Ce que rend la commande [command], jouée sous l'identité du shell. */
-private fun shell(command: String): String {
+internal fun shell(command: String): String {
     val output = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command)
     return ParcelFileDescriptor.AutoCloseInputStream(output).use { it.readBytes().decodeToString() }
 }

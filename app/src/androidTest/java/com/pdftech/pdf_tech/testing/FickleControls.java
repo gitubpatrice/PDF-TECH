@@ -6,9 +6,11 @@ import android.content.Intent;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.Bundle;
+import android.provider.MediaStore;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.OutputStream;
 import java.nio.file.Files;
 
 /**
@@ -17,8 +19,9 @@ import java.nio.file.Files;
  * documents tant qu'aucune permission ne lui en a été donnée. En Java pour la même raison que lui.
  */
 public final class FickleControls extends ContentProvider {
-    private static final int GRANTED = Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-        | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION | Intent.FLAG_GRANT_PREFIX_URI_PERMISSION;
+    private static final int READ = Intent.FLAG_GRANT_READ_URI_PERMISSION;
+    private static final int READ_AND_WRITE = READ | Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
+    private static final int LASTING = Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION | Intent.FLAG_GRANT_PREFIX_URI_PERMISSION;
 
     @Override
     public boolean onCreate() {
@@ -42,23 +45,56 @@ public final class FickleControls extends ContentProvider {
                 FickleProvider.mood = FickleProvider.Mood.valueOf(arg);
                 break;
             case "clear":
-                File[] files = folder.listFiles();
-                for (File file : files == null ? new File[0] : files) Files.delete(file.toPath());
+                empty(folder);
                 break;
             case "put":
-                Files.write(new File(folder, arg).toPath(), extras.getByteArray("bytes"));
+                File target = new File(folder, arg);
+                target.getParentFile().mkdirs();
+                Files.write(target.toPath(), extras.getByteArray("bytes"));
                 break;
             case "read":
                 File file = new File(folder, arg);
                 if (file.exists()) answer.putByteArray("bytes", Files.readAllBytes(file.toPath()));
                 break;
             case "grant":
-                getContext().grantUriPermission(getCallingPackage(), Uri.parse(arg), GRANTED);
+                getContext().grantUriPermission(getCallingPackage(), Uri.parse(arg), READ_AND_WRITE | LASTING);
+                break;
+            case "grantRead":
+                // Ce qu'un test a offert avant reste offert, même rendu : la lecture seule ne le serait pas.
+                getContext().revokeUriPermission(Uri.parse(arg), READ_AND_WRITE);
+                getContext().grantUriPermission(getCallingPackage(), Uri.parse(arg), READ | LASTING);
+                break;
+            case "share":
+                // Comme une appli qui a mis un PDF dans les téléchargements, et ne nous le prête que pour cette fois.
+                Uri shared = getContext().getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, pdfNamed(arg));
+                try (OutputStream content = getContext().getContentResolver().openOutputStream(shared)) {
+                    content.write(extras.getByteArray("bytes"));
+                }
+                getContext().grantUriPermission(getCallingPackage(), shared, READ);
+                answer.putParcelable("document", shared);
+                break;
+            case "unshare":
+                getContext().getContentResolver().delete(Uri.parse(arg), null, null);
                 break;
             default:
                 throw new IllegalArgumentException("commande inconnue : " + method);
         }
         return answer;
+    }
+
+    private static void empty(File folder) throws IOException {
+        File[] files = folder.listFiles();
+        for (File file : files == null ? new File[0] : files) {
+            if (file.isDirectory()) empty(file);
+            Files.delete(file.toPath());
+        }
+    }
+
+    private static ContentValues pdfNamed(String name) {
+        ContentValues values = new ContentValues();
+        values.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
+        values.put(MediaStore.MediaColumns.MIME_TYPE, "application/pdf");
+        return values;
     }
 
     @Override

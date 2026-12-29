@@ -82,5 +82,5 @@ internal fun LegacyDocumentCard(document: LegacyDocument, enabled: Boolean, acti
 private fun detailOf(document: LegacyDocument): String {
     val format = DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_YEAR or DateUtils.FORMAT_ABBREV_MONTH
     val date = DateUtils.formatDateTime(LocalContext.current, document.writtenAt.toEpochMilli(), format)
-    return stringResource(R.string.legacy_detail, UiText.Size(document.sizeBytes).resolve(), date)
+    return stringResource(R.string.document_details, UiText.Size(document.sizeBytes).resolve(), date)
 }

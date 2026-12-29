@@ -15,6 +15,7 @@ object FileNames {
     private const val ATTEMPTS = 32
 
     private const val MAX_EXTENSION = 10
+    private const val PDF_ENDING = ".pdf"
     private const val REPLACEMENT = '_'
 
     /** Refusés par les systèmes de fichiers d'une carte SD, donc par Android pour tout le stockage partagé. */
@@ -44,6 +45,9 @@ object FileNames {
         return cut(stem, MAX_BYTES - extension.toByteArray().size) + extension
     }
 
+    /** Vrai si [name] est celui d'un PDF : d'un document, beaucoup de fournisseurs ne savent pas dire le type. */
+    fun isPdf(name: String): Boolean = name.endsWith(PDF_ENDING, ignoreCase = true)
+
     /** Le nom d'une sortie PDF : « nom de l'entrée – [suffix].pdf », ou « [suffix].pdf » si [input] ne donne pas de nom. */
     fun output(input: String?, suffix: String): String {
         val stem = input?.let(::safe)?.let(::withoutPdf).orEmpty()
@@ -69,8 +73,7 @@ object FileNames {
         else -> true
     }
 
-    private fun withoutPdf(name: String): String =
-        if (name.endsWith(".pdf", ignoreCase = true)) name.dropLast(".pdf".length) else name
+    private fun withoutPdf(name: String): String = if (isPdf(name)) name.dropLast(PDF_ENDING.length) else name
 
     /** [name] et son extension, point compris ; vide si ce qui suit le dernier point n'en a pas l'air. */
     private fun split(name: String): Pair<String, String> {

@@ -8,6 +8,7 @@ import android.net.Uri
 import android.os.Environment
 import android.provider.DocumentsContract
 import android.provider.MediaStore
+import androidx.core.content.FileProvider
 import com.pdftech.pdf_tech.engine.client.IEngineService
 import com.pdftech.pdf_tech.engine.client.IInputSource
 import com.pdftech.pdf_tech.engine.client.IJobListener
@@ -59,4 +60,17 @@ internal class R18 {
         DocumentsContract.copyDocument(resolver, uri, uri),
         DocumentsContract.removeDocument(resolver, uri, uri),
     )
+}
+
+/** Une permission durable prise ou rendue ailleurs que dans sa classe (R-27). */
+internal class R27 {
+    fun faults(resolver: ContentResolver, uri: Uri) = listOf(
+        resolver.takePersistableUriPermission(uri, 1),
+        resolver.releasePersistableUriPermission(uri, 1),
+    )
+}
+
+/** Un fichier prêté sans passer par la borne de ce qui se prête (R-28). */
+internal class R28 {
+    fun faults(context: Context, file: File) = FileProvider.getUriForFile(context, "faute", file)
 }

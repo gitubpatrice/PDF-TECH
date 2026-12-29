@@ -5,16 +5,15 @@ import android.os.CancellationSignal
 import com.pdftech.pdf_tech.core.StartupGate
 import com.pdftech.pdf_tech.core.cancelling
 import com.pdftech.pdf_tech.core.loadOrFailure
+import com.pdftech.pdf_tech.core.toTheEnd
 import com.pdftech.pdf_tech.data.files.PDF_TYPE
 import com.pdftech.pdf_tech.engine.contract.FileFingerprint
 import com.pdftech.pdf_tech.engine.contract.OutputFile
 import com.pdftech.pdf_tech.engine.contract.OutputKind
 import com.pdftech.pdf_tech.engine.contract.WorkspaceRef
 import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
 import kotlin.coroutines.CoroutineContext
@@ -61,16 +60,14 @@ class OutputPublisher internal constructor(
         gate.await()
         val caller = currentCoroutineContext()
         return cancelling { cancellation ->
-            withContext(NonCancellable) {
-                withContext(io) {
-                    loadOrFailure { targetOf(destination, sources.size, cancellation) }.fold(
-                        onSuccess = { target -> target.use { publishTo(it, sources, isLast, caller) } },
-                        onFailure = { failure ->
-                            caller.ensureActive()
-                            PublishResult.NotPublished(problemOf(failure), left = emptyList())
-                        },
-                    )
-                }
+            toTheEnd(io) {
+                loadOrFailure { targetOf(destination, sources.size, cancellation) }.fold(
+                    onSuccess = { target -> target.use { publishTo(it, sources, isLast, caller) } },
+                    onFailure = { failure ->
+                        caller.ensureActive()
+                        PublishResult.NotPublished(problemOf(failure), left = emptyList())
+                    },
+                )
             }
         }
     }

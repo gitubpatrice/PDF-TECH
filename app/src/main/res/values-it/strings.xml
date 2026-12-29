@@ -12,6 +12,8 @@
     <string name="action_save_as">Salva con nome…</string>
     <string name="action_back_to_settings">Torna alle impostazioni</string>
     <string name="action_understood">Ho capito</string>
+    <string name="action_allow">Consenti</string>
+    <string name="action_close">Chiudi</string>
 
     <!-- Pivoter. -->
     <string name="tool_rotate_title">Ruota</string>
@@ -42,7 +44,6 @@
     <string name="leave_stay">Resta</string>
     <string name="saved_title">Documento salvato</string>
     <string name="saved_in_app_folder">Nella cartella Documents/PDF Tech del telefono.</string>
-    <string name="open_no_app">Nessuna app di questo telefono apre i PDF.</string>
     <string name="open_file_gone">Questo file non si apre più: potrebbe essere stato eliminato o spostato.</string>
     <string name="not_saved">Il documento è pronto, ma non è stato possibile salvarlo.</string>
     <string name="not_saved_elsewhere">Non è stato possibile salvare nella posizione scelta. Il file salvato in precedenza c’è ancora.</string>
@@ -72,18 +73,18 @@
     <string name="legacy_title">Documenti della versione precedente</string>
     <string name="legacy_see">Vedi</string>
     <string name="legacy_later">Più tardi</string>
-    <string name="legacy_explained">La versione precedente conservava questi documenti nelle proprie cartelle: disinstallare PDF Tech li cancellerebbe. Spostali in Documents/PDF Tech per ritrovarli tra i tuoi file.</string>
+    <string name="legacy_explained">La versione precedente conservava questi documenti nelle proprie cartelle: disinstallare PDF Tech li cancellerebbe. Li sposti in Documents/PDF Tech per ritrovarli tra i suoi file.</string>
     <string name="legacy_none">Non resta alcun documento della versione precedente.</string>
     <string name="legacy_move_all">Sposta tutto</string>
     <string name="legacy_move">Sposta</string>
     <string name="legacy_progress">%1$d di %2$d</string>
     <string name="legacy_decrypted">Questo documento si apre senza password, mentre l’originale ne aveva una. «Sposta tutto» lo lascia qui.</string>
     <string name="legacy_decrypted_title">Spostare questo documento senza password?</string>
-    <string name="legacy_decrypted_text">Qualsiasi app che ha accesso ai tuoi file potrà leggerlo.</string>
+    <string name="legacy_decrypted_text">Qualsiasi app che ha accesso ai suoi file potrà leggerlo.</string>
     <string name="legacy_delete_title">Eliminare «%1$s»?</string>
     <string name="legacy_delete_text">Potrebbe essere l’unica copia di questo documento.</string>
     <string name="legacy_not_deleted">Non è stato possibile eliminare completamente questo documento.</string>
-    <string name="legacy_allow_storage">Consenti a PDF Tech l’accesso alla memoria nelle impostazioni di Android, poi riprova.</string>
+    <string name="legacy_allow_storage">Consenta a PDF Tech l’accesso alla memoria nelle impostazioni di Android, poi riprovi.</string>
     <plurals name="legacy_count">
         <item quantity="one">%1$d documento (%2$s)</item>
         <item quantity="many">%1$d di documenti (%2$s)</item>
@@ -172,4 +173,61 @@
     <string name="password_user_label">Password di apertura</string>
     <string name="password_show">Mostra la password</string>
     <string name="password_hide">Nascondi la password</string>
+
+    <!-- L'accueil et l'écran d'un document. -->
+    <string name="home_tab_documents">Home</string>
+    <string name="home_tab_tools">Strumenti</string>
+    <string name="home_open">Apri un PDF</string>
+    <string name="home_resume">Riprendi</string>
+    <string name="home_favorites">Preferiti</string>
+    <string name="home_recents">Recenti</string>
+    <string name="home_empty">Ancora nessun documento. Apra un PDF: lo ritroverà qui, insieme a tutto ciò che PDF Tech salva.</string>
+    <string name="home_menu">Altre opzioni</string>
+    <string name="search_documents">Cerca un documento</string>
+    <string name="search_tools">Cerca uno strumento</string>
+    <string name="search_clear">Cancella la ricerca</string>
+    <string name="search_nothing">Nessun risultato.</string>
+    <string name="theme_title">Tema</string>
+    <string name="theme_system">Sistema</string>
+    <string name="theme_light">Chiaro</string>
+    <string name="theme_dark">Scuro</string>
+    <string name="setting_not_written">Non è stato possibile salvare l’impostazione. Riprovi.</string>
+    <string name="document_title">Documento</string>
+    <string name="document_tools">Che cosa desidera fare?</string>
+    <string name="document_open_elsewhere">Apri con un’altra app</string>
+    <string name="document_more">Opzioni di «%1$s»</string>
+    <string name="document_favorite">Preferito</string>
+    <string name="document_favorite_named">Preferito: %1$s</string>
+    <string name="document_missing">Non trovato: eliminato, spostato o su una scheda rimossa.</string>
+    <string name="document_access_lost">PDF Tech non vi ha più accesso. Lo apra di nuovo con «Apri un PDF».</string>
+    <string name="document_still_private">Questo documento è ancora nello spazio privato di PDF Tech. Lo sposti prima, dalla pagina iniziale dell’app.</string>
+    <string name="recent_forget">Rimuovi dall’elenco</string>
+    <string name="recent_forgotten">Rimosso dall’elenco. Il file non è stato eliminato.</string>
+    <string name="recents_not_written">Non è stato possibile modificare l’elenco. Riprovi.</string>
+    <string name="favorites_full">Ha già %1$d preferiti. Ne rimuova prima uno.</string>
+    <string name="favorite_not_kept">PDF Tech non potrebbe riaprire questo documento un altro giorno: non può essere un preferito.</string>
+
+    <!-- Les fichiers du téléphone, et l'accès à tous les fichiers. -->
+    <string name="files_phone">PDF del telefono</string>
+    <string name="files_browse">Sfoglia la memoria</string>
+    <string name="files_folder">Scegli una cartella</string>
+    <string name="files_folder_limits">Android non permette di scegliere Download né l’intera memoria. Apra direttamente un PDF, oppure attivi «Accesso a tutti i file» nel menu.</string>
+    <string name="files_folder_limits_browse">Android non permette di scegliere Download né l’intera memoria. Usi «Sfoglia la memoria».</string>
+    <string name="files_folder_last">Ultima cartella scelta</string>
+    <string name="folder_unnamed">Cartella senza nome</string>
+    <string name="browse_loading">Ricerca dei documenti…</string>
+    <string name="browse_gone">Cartella non trovata: eliminata, spostata o su una scheda rimossa.</string>
+    <string name="browse_closed">Android non dà a PDF Tech l’accesso a questa cartella.</string>
+    <string name="browse_failed">Non è stato possibile leggere questo elenco. Torni indietro e riprovi.</string>
+    <string name="browse_permission">Per mostrare i PDF del telefono, PDF Tech deve leggerne la memoria. Se non succede nulla, lo consenta nelle impostazioni di Android.</string>
+    <string name="browse_only_ours">Qui sono mostrati solo i documenti salvati da PDF Tech. Per gli altri, torni alla pagina iniziale dell’app: apra un PDF o scelga una cartella.</string>
+    <string name="browse_only_ours_yet">Qui sono mostrati solo i documenti salvati da PDF Tech. Per vederli tutti, attivi «Accesso a tutti i file» nel menu della pagina iniziale dell’app.</string>
+    <string name="browse_empty">Nessun PDF qui.</string>
+    <string name="browse_sort_name">Ordina per nome</string>
+    <string name="browse_sort_date">Ordina per data</string>
+    <string name="full_title">Accesso a tutti i file</string>
+    <string name="full_text">Con questo accesso PDF Tech mostra i PDF del telefono e ne sfoglia le cartelle. Non li invia da nessuna parte: non ha accesso a Internet. È Android a concedere questo accesso, e Lei può revocarlo in qualsiasi momento nelle sue impostazioni.</string>
+    <string name="full_off">Non usarlo più</string>
+    <string name="full_refused">Android non ha concesso l’accesso a tutti i file.</string>
+    <string name="full_withdrawn">L’accesso a tutti i file è stato revocato nelle impostazioni di Android.</string>
 </resources>

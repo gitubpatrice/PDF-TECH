@@ -1,6 +1,7 @@
 package com.pdftech.pdf_tech.data.recents
 
 import com.google.common.truth.Truth.assertThat
+import com.pdftech.pdf_tech.data.files.DocumentInfo
 import com.pdftech.pdf_tech.data.files.DocumentRef
 import org.junit.jupiter.api.Test
 import java.time.Instant
@@ -18,14 +19,42 @@ class RecentDocumentTest {
 
     @Test
     fun `the oldest give way, never a favorite`() {
-        val favorite = recent(0, openedAt = 0, isFavorite = true)
-        val others = (1..MAX_RECENTS).map { recent(it, openedAt = it.toLong()) }
+        val favorites = listOf(recent(0, openedAt = 0, isFavorite = true), recent(99, openedAt = 1_000, isFavorite = true))
+        val others = (1..MAX_RECENTS + 1).map { recent(it, openedAt = it.toLong()) }
 
-        val completed = emptyList<RecentDocument>().completedBy(others + favorite)
+        val completed = emptyList<RecentDocument>().completedBy(others + favorites)
 
-        assertThat(completed).hasSize(MAX_RECENTS)
-        assertThat(completed).contains(favorite)
-        assertThat(completed).doesNotContain(others.first())
+        assertThat(completed).containsExactlyElementsIn(others.drop(1) + favorites)
+    }
+
+    @Test
+    fun `a document opened again comes first, with its star, its page and what is still known of it`() {
+        val list = listOf(recent(1, openedAt = 3), recent(2, openedAt = 2, page = 4, isFavorite = true))
+
+        val opened = list.opened(ref(2), DocumentInfo(name = null, size = 20), Instant.ofEpochMilli(9))
+
+        assertThat(opened)
+            .containsExactly(list[1].copy(info = DocumentInfo("2.pdf", 20), openedAt = Instant.ofEpochMilli(9)), list[0]).inOrder()
+    }
+
+    @Test
+    fun `one more favorite than allowed is refused, the others may still change`() {
+        val favorites = (1..MAX_FAVORITES).map { recent(it, openedAt = it.toLong(), isFavorite = true) }
+        val list = favorites + recent(99, openedAt = 0)
+
+        assertThat(list.favored(ref(99), isFavorite = true)).isNull()
+        assertThat(list.favored(ref(1), isFavorite = true)).isEqualTo(list)
+        val freed = checkNotNull(list.favored(ref(1), isFavorite = false))
+        assertThat(freed.favored(ref(99), isFavorite = true)?.last()?.isFavorite).isTrue()
+    }
+
+    /** Sans son étoile, il n'est plus qu'un récent comme les autres, à sa date. */
+    @Test
+    fun `an old favorite that loses its star leaves a full list`() {
+        val old = recent(0, openedAt = 0, isFavorite = true)
+        val recents = (MAX_RECENTS downTo 1).map { recent(it, openedAt = it.toLong()) }
+
+        assertThat((recents + old).favored(old.ref, isFavorite = false)).isEqualTo(recents)
     }
 
     @Test
@@ -58,5 +87,5 @@ class RecentDocumentTest {
     private fun ref(id: Int) = DocumentRef.Local("/documents/$id.pdf")
 
     private fun recent(id: Int, openedAt: Long, page: Int = 0, isFavorite: Boolean = false) =
-        RecentDocument(ref(id), "$id.pdf", sizeBytes = 10, Instant.ofEpochMilli(openedAt), isFavorite, page)
+        RecentDocument(ref(id), DocumentInfo("$id.pdf", size = 10), Instant.ofEpochMilli(openedAt), isFavorite, page)
 }

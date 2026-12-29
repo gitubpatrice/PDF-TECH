@@ -2,7 +2,7 @@
 <!-- Anglais : la langue de repli d'un téléphone dans une autre langue (docs/03-ARCHITECTURE.md §10). Le texte source,
      qui fait foi, est le français de values-fr/ (D-009). Sept langues ; tools/check-translations.py vérifie leur
      parité. -->
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <!-- La marque, la même dans toutes les langues. -->
     <string name="app_name" translatable="false">PDF Tech</string>
     <!-- Actions. -->
@@ -16,6 +16,8 @@
     <string name="action_save_as">Save as…</string>
     <string name="action_back_to_settings">Back to the settings</string>
     <string name="action_understood">Got it</string>
+    <string name="action_allow">Allow</string>
+    <string name="action_close">Close</string>
 
     <!-- Pivoter. -->
     <string name="tool_rotate_title">Rotate</string>
@@ -46,7 +48,6 @@
     <string name="leave_stay">Stay</string>
     <string name="saved_title">Document saved</string>
     <string name="saved_in_app_folder">In the phone’s Documents/PDF Tech folder.</string>
-    <string name="open_no_app">No app on this phone opens PDF files.</string>
     <string name="open_file_gone">This file can no longer be opened: it may have been deleted or moved.</string>
     <string name="not_saved">The document is ready, but it could not be saved.</string>
     <string name="not_saved_elsewhere">It could not be saved in the place you chose. The file saved earlier is still there.</string>
@@ -88,8 +89,6 @@
     <string name="legacy_delete_text">It may be the only copy of this document.</string>
     <string name="legacy_not_deleted">This document could not be fully deleted.</string>
     <string name="legacy_allow_storage">Allow storage access for PDF Tech in Android settings, then try again.</string>
-    <!-- Une taille et une date : rien à traduire. -->
-    <string name="legacy_detail" translatable="false">%1$s · %2$s</string>
     <plurals name="legacy_count">
         <item quantity="one">%1$d document (%2$s)</item>
         <item quantity="other">%1$d documents (%2$s)</item>
@@ -174,4 +173,64 @@
     <string name="password_user_label">Password that opens the document</string>
     <string name="password_show">Show the password</string>
     <string name="password_hide">Hide the password</string>
+
+    <!-- L'accueil et l'écran d'un document. -->
+    <string name="home_tab_documents">Home</string>
+    <string name="home_tab_tools">Tools</string>
+    <string name="home_open">Open a PDF</string>
+    <string name="home_resume">Resume</string>
+    <string name="home_favorites">Favorites</string>
+    <string name="home_recents">Recent</string>
+    <string name="home_empty">No document yet. Open a PDF: you will find it here, along with everything PDF Tech saves.</string>
+    <string name="home_menu">More options</string>
+    <string name="search_documents">Search for a document</string>
+    <string name="search_tools">Search for a tool</string>
+    <string name="search_clear">Clear the search</string>
+    <string name="search_nothing">No results.</string>
+    <string name="theme_title">Theme</string>
+    <string name="theme_system">System</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_dark">Dark</string>
+    <string name="setting_not_written">The setting could not be saved. Try again.</string>
+    <string name="document_title">Document</string>
+    <string name="document_tools">What would you like to do?</string>
+    <string name="document_open_elsewhere">Open with another app</string>
+    <!-- Une taille et une date : rien à traduire. -->
+    <string name="document_details" translatable="false">%1$s · %2$s</string>
+    <string name="document_more">Options for “%1$s”</string>
+    <string name="document_favorite">Favorite</string>
+    <string name="document_favorite_named">Favorite: %1$s</string>
+    <string name="document_missing">Not found: deleted, moved, or on a card that was removed.</string>
+    <string name="document_access_lost">PDF Tech no longer has access to it. Open it again with “Open a PDF”.</string>
+    <string name="document_still_private">This document is still in PDF Tech’s private storage. Move it first, from the app’s main page.</string>
+    <string name="recent_forget">Remove from the list</string>
+    <string name="recent_forgotten">Removed from the list. The file itself has not been deleted.</string>
+    <string name="recents_not_written">The list could not be changed. Try again.</string>
+    <!-- Always the same number, 50: no plural to choose. -->
+    <string name="favorites_full" tools:ignore="PluralsCandidate">You already have %1$d favorites. Remove one first.</string>
+    <string name="favorite_not_kept">PDF Tech would not be able to open this document again another day, so it cannot be a favorite.</string>
+
+    <!-- Les fichiers du téléphone, et l'accès à tous les fichiers. -->
+    <string name="files_phone">PDFs on this phone</string>
+    <string name="files_browse">Browse storage</string>
+    <string name="files_folder">Choose a folder</string>
+    <string name="files_folder_limits">Android does not allow choosing Downloads or the whole storage. Open a PDF directly, or turn on “All files access” in the menu.</string>
+    <string name="files_folder_limits_browse">Android does not allow choosing Downloads or the whole storage. Use “Browse storage”.</string>
+    <string name="files_folder_last">Last chosen folder</string>
+    <string name="folder_unnamed">Unnamed folder</string>
+    <string name="browse_loading">Looking for documents…</string>
+    <string name="browse_gone">This folder cannot be found: deleted, moved, or on a card that was removed.</string>
+    <string name="browse_closed">Android does not give PDF Tech access to this folder.</string>
+    <string name="browse_failed">This list could not be read. Go back, then try again.</string>
+    <string name="browse_permission">To show the PDFs on this phone, PDF Tech needs to read its storage. If nothing happens, allow it in Android settings.</string>
+    <string name="browse_only_ours">Only the documents saved by PDF Tech are shown here. For the others, go back to the main page: open a PDF, or choose a folder.</string>
+    <string name="browse_only_ours_yet">Only the documents saved by PDF Tech are shown here. To see them all, turn on “All files access” in the menu of the main page.</string>
+    <string name="browse_empty">No PDF here.</string>
+    <string name="browse_sort_name">Sort by name</string>
+    <string name="browse_sort_date">Sort by date</string>
+    <string name="full_title">All files access</string>
+    <string name="full_text">With this access, PDF Tech shows the PDFs on this phone and browses its folders. It sends them nowhere: it has no Internet access. Android grants this access, and you can withdraw it at any time in its settings.</string>
+    <string name="full_off">Stop using it</string>
+    <string name="full_refused">Android has not granted access to all files.</string>
+    <string name="full_withdrawn">Access to all files was withdrawn in Android settings.</string>
 </resources>
