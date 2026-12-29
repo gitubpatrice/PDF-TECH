@@ -23,11 +23,11 @@ import com.pdftech.pdf_tech.core.UiText
 import com.pdftech.pdf_tech.core.resolve
 import com.pdftech.pdf_tech.core.uiText
 import com.pdftech.pdf_tech.data.files.DocumentRef
-import com.pdftech.pdf_tech.ui.common.ActionMessages
 import com.pdftech.pdf_tech.ui.common.BackTopBar
 import com.pdftech.pdf_tech.ui.common.DocumentActions
 import com.pdftech.pdf_tech.ui.common.FavoriteToggle
 import com.pdftech.pdf_tech.ui.common.ProblemCard
+import com.pdftech.pdf_tech.ui.common.ScreenMessages
 import com.pdftech.pdf_tech.ui.common.SectionTitle
 import com.pdftech.pdf_tech.ui.common.ToolCard
 import com.pdftech.pdf_tech.ui.common.ToolCatalog
@@ -52,7 +52,7 @@ fun DocumentScreen(
                 FavoriteToggle(details.isFavorite, onChange = { actions.favor(model.ref, it) })
             }
         },
-        snackbarHost = { ActionMessages(actions) },
+        snackbarHost = { ScreenMessages(actions.message, actions::messageRead) },
     ) { insets ->
         Column(
             modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(insets).padding(Spacing.screen),

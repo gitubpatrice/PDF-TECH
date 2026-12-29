@@ -59,13 +59,9 @@ class Documents @Inject constructor(
      * L'adresse où une autre appli lira [ref], si on la lui prête ; nul s'il ne se prête pas : un document de la 1.x encore
      * privé, qui se déplace d'abord (D-066, F4).
      */
-    fun lend(ref: DocumentRef): Uri? = when (ref) {
+    suspend fun lend(ref: DocumentRef): Uri? = when (ref) {
         is DocumentRef.Provider -> ref.address
-        is DocumentRef.Local -> try {
-            context.lentAddressOf(File(ref.path))
-        } catch (expected: IllegalArgumentException) {
-            null
-        }
+        is DocumentRef.Local -> withContext(io) { context.lentAddressOf(File(ref.path)) }
     }
 
     private suspend fun describeForeign(uri: Uri): DocumentInfo? {

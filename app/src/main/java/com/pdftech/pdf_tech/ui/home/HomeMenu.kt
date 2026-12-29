@@ -30,14 +30,18 @@ import androidx.compose.ui.semantics.Role
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pdftech.pdf_tech.R
+import com.pdftech.pdf_tech.data.browse.FullAccess
 import com.pdftech.pdf_tech.data.settings.ThemeChoice
 
 /** Ce qui ne sert pas tous les jours. */
 @Composable
-internal fun HomeMenu(model: HomeMenuViewModel = hiltViewModel()) {
+internal fun HomeMenu(storage: StorageViewModel, model: HomeMenuViewModel = hiltViewModel()) {
     var open by remember { mutableStateOf(false) }
     var choosing by rememberSaveable { mutableStateOf(false) }
+    var granting by rememberSaveable { mutableStateOf(false) }
     val settings by model.settings.collectAsStateWithLifecycle()
+    val full by storage.fullAccess.collectAsStateWithLifecycle()
+    val askFullAccess = askingFullAccess(storage)
     IconButton(onClick = { open = true }) {
         Icon(Icons.Outlined.MoreVert, contentDescription = stringResource(R.string.home_menu))
     }
@@ -49,8 +53,25 @@ internal fun HomeMenu(model: HomeMenuViewModel = hiltViewModel()) {
                 choosing = true
             },
         )
+        if (full != FullAccess.Unsupported) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.full_title)) },
+                onClick = {
+                    open = false
+                    granting = true
+                },
+            )
+        }
     }
     if (choosing) ThemeDialog(settings?.theme, onChoose = model::choose, onClose = { choosing = false })
+    if (granting) {
+        FullAccessDialog(
+            isOn = full == FullAccess.On,
+            onAsk = askFullAccess,
+            onTurnOff = storage::turnOff,
+            onClose = { granting = false },
+        )
+    }
 }
 
 /** Le choix se voit aussitôt derrière la fenêtre, qui reste ouverte pour en changer. */

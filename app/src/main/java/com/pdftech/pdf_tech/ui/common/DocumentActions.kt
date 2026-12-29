@@ -1,18 +1,10 @@
 package com.pdftech.pdf_tech.ui.common
 
 import android.net.Uri
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.pdftech.pdf_tech.R
 import com.pdftech.pdf_tech.core.UiText
-import com.pdftech.pdf_tech.core.resolve
 import com.pdftech.pdf_tech.core.uiText
 import com.pdftech.pdf_tech.data.files.DocumentRef
 import com.pdftech.pdf_tech.data.files.DocumentState
@@ -74,19 +66,4 @@ class DocumentActions @Inject constructor(
     private fun act(gesture: suspend () -> UiText?) {
         viewModelScope.launch { said.value = gesture() }
     }
-}
-
-/** Montre ce que [actions] a à dire, une fois. */
-@Composable
-fun ActionMessages(actions: DocumentActions) {
-    val message by actions.message.collectAsStateWithLifecycle()
-    val shown = remember { SnackbarHostState() }
-    val text = message?.resolve()
-    LaunchedEffect(text) {
-        if (text != null) {
-            shown.showSnackbar(text)
-            actions.messageRead()
-        }
-    }
-    SnackbarHost(shown)
 }

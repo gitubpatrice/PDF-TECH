@@ -45,11 +45,12 @@ public final class FickleControls extends ContentProvider {
                 FickleProvider.mood = FickleProvider.Mood.valueOf(arg);
                 break;
             case "clear":
-                File[] files = folder.listFiles();
-                for (File file : files == null ? new File[0] : files) Files.delete(file.toPath());
+                empty(folder);
                 break;
             case "put":
-                Files.write(new File(folder, arg).toPath(), extras.getByteArray("bytes"));
+                File target = new File(folder, arg);
+                target.getParentFile().mkdirs();
+                Files.write(target.toPath(), extras.getByteArray("bytes"));
                 break;
             case "read":
                 File file = new File(folder, arg);
@@ -66,8 +67,8 @@ public final class FickleControls extends ContentProvider {
             case "share":
                 // Comme une appli qui a mis un PDF dans les téléchargements, et ne nous le prête que pour cette fois.
                 Uri shared = getContext().getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, pdfNamed(arg));
-                try (OutputStream target = getContext().getContentResolver().openOutputStream(shared)) {
-                    target.write(extras.getByteArray("bytes"));
+                try (OutputStream content = getContext().getContentResolver().openOutputStream(shared)) {
+                    content.write(extras.getByteArray("bytes"));
                 }
                 getContext().grantUriPermission(getCallingPackage(), shared, READ);
                 answer.putParcelable("document", shared);
@@ -79,6 +80,14 @@ public final class FickleControls extends ContentProvider {
                 throw new IllegalArgumentException("commande inconnue : " + method);
         }
         return answer;
+    }
+
+    private static void empty(File folder) throws IOException {
+        File[] files = folder.listFiles();
+        for (File file : files == null ? new File[0] : files) {
+            if (file.isDirectory()) empty(file);
+            Files.delete(file.toPath());
+        }
     }
 
     private static ContentValues pdfNamed(String name) {

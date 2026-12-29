@@ -21,6 +21,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pdftech.pdf_tech.R
+import com.pdftech.pdf_tech.data.browse.Place
 import com.pdftech.pdf_tech.data.files.DocumentRef
 import com.pdftech.pdf_tech.data.files.PDF_TYPE
 import com.pdftech.pdf_tech.data.legacy.LegacyOffer
@@ -31,11 +32,13 @@ import com.pdftech.pdf_tech.ui.common.SearchField
 import com.pdftech.pdf_tech.ui.common.SectionTitle
 import com.pdftech.pdf_tech.ui.theme.Spacing
 
-/** L'accueil, de haut en bas (D-066, D2) : ce qui attend une réponse, le dernier document, ouvrir, favoris, récents. */
+/** L'accueil, de haut en bas (D-066, D2) : ce qui attend une réponse, où ouvrir un PDF, le dernier document, favoris, récents. */
 @Composable
 internal fun DocumentsTab(
     actions: DocumentActions,
+    storage: StorageViewModel,
     onOpenDocument: (DocumentRef) -> Unit,
+    onOpenPlace: (Place) -> Unit,
     onOpenLegacy: () -> Unit,
     modifier: Modifier,
     pending: HomeViewModel = hiltViewModel(),
@@ -65,6 +68,7 @@ internal fun DocumentsTab(
                 Text(stringResource(R.string.home_open))
             }
         }
+        item { FileWays(storage, onOpenPlace) }
         documents?.let { listed ->
             if (listed.isEmpty()) {
                 item { Text(stringResource(R.string.home_empty)) }

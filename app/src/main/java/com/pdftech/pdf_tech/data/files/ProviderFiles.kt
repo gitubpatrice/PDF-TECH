@@ -23,8 +23,12 @@ data class DocumentInfo(
     val size: Long?,
 )
 
-/** L'adresse de [file] chez notre fournisseur, pour une autre appli. Lève s'il n'est pas de ceux que `file_paths.xml` sert. */
-internal fun Context.lentAddressOf(file: File): Uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+/**
+ * L'adresse de [file] chez notre fournisseur, pour une autre appli ; nul s'il n'est pas de ceux que l'utilisateur range. Le seul
+ * endroit où une adresse se prête, donc la seule borne : `file_paths.xml` ne sait pas nommer une carte SD (D-069, 7).
+ */
+internal fun Context.lentAddressOf(file: File): Uri? =
+    if (sharedVolumes().holds(file)) FileProvider.getUriForFile(this, "$packageName.fileprovider", file) else null
 
 /** Ce que dit de [uri] son fournisseur, le seul endroit où un nom reçu se lit (D-063, C3) ; nul s'il n'en dit rien. */
 internal fun Context.describeProviderFile(uri: Uri, cancellation: CancellationSignal): DocumentInfo? {

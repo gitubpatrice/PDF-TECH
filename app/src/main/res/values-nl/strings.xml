@@ -13,6 +13,7 @@
     <string name="action_save_as">Opslaan als…</string>
     <string name="action_back_to_settings">Terug naar de instellingen</string>
     <string name="action_understood">Begrepen</string>
+    <string name="action_allow">Toestaan</string>
     <string name="action_close">Sluiten</string>
 
     <!-- Pivoter. -->
@@ -201,4 +202,26 @@
     <string name="recent_not_forgotten">De lijst kon niet worden gewijzigd. Probeer het opnieuw.</string>
     <string name="favorites_full">U hebt al %1$d favorieten. Haal er eerst een weg.</string>
     <string name="favorite_not_kept">PDF Tech zou dit document op een andere dag niet opnieuw kunnen openen: het kan geen favoriet zijn.</string>
+
+    <!-- Les fichiers du téléphone, et l'accès à tous les fichiers. -->
+    <string name="files_phone">Pdf’s op de telefoon</string>
+    <string name="files_browse">Door de opslag bladeren</string>
+    <string name="files_folder">Een map kiezen</string>
+    <string name="files_folder_limits">Android laat Downloads en de volledige opslag niet kiezen. Open een pdf rechtstreeks, of zet ‘Toegang tot alle bestanden’ aan in het menu.</string>
+    <string name="files_folder_last">Laatst gekozen map</string>
+    <string name="folder_unnamed">Map zonder naam</string>
+    <string name="browse_loading">Documenten zoeken…</string>
+    <string name="browse_gone">Deze map is niet gevonden: verwijderd, verplaatst of op een kaart die is uitgenomen.</string>
+    <string name="browse_closed">Android geeft PDF Tech geen toegang tot deze map.</string>
+    <string name="browse_permission">Om de pdf’s op de telefoon te tonen, moet PDF Tech de opslag lezen. Gebeurt er niets, sta het dan toe in de instellingen van Android.</string>
+    <string name="browse_only_ours">Android toont hier alleen de documenten die PDF Tech heeft opgeslagen. Ga voor de andere terug naar het startscherm: open een pdf of kies een map.</string>
+    <string name="browse_only_ours_yet">Android toont hier alleen de documenten die PDF Tech heeft opgeslagen. Zet ‘Toegang tot alle bestanden’ aan in het menu van het startscherm om ze allemaal te zien.</string>
+    <string name="browse_empty">Geen pdf’s hier.</string>
+    <string name="browse_sort_name">Sorteren op naam</string>
+    <string name="browse_sort_date">Sorteren op datum</string>
+    <string name="full_title">Toegang tot alle bestanden</string>
+    <string name="full_text">PDF Tech kan dan alle pdf’s op de telefoon tonen en door de mappen bladeren. De app stuurt ze nergens heen: hij heeft geen internettoegang. Android verleent deze toegang, en u kunt die op elk moment intrekken in de instellingen.</string>
+    <string name="full_off">Niet meer gebruiken</string>
+    <string name="full_refused">Android heeft geen toegang tot alle bestanden verleend.</string>
+    <string name="full_withdrawn">De toegang tot alle bestanden is ingetrokken in de instellingen van Android.</string>
 </resources>

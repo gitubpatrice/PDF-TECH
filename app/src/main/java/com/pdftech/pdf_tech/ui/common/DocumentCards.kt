@@ -12,21 +12,28 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import com.pdftech.pdf_tech.R
 
-// Ce que l'accueil et l'écran d'un document montrent tous les deux.
+// Ce que montrent à la fois l'accueil, l'écran d'un document et celui des fichiers.
+
+/** Un chemin que l'écran propose : un outil, un dossier, une liste. */
+@Composable
+fun ChoiceCard(title: String, icon: ImageVector, onOpen: () -> Unit, summary: String? = null) =
+    Card(onClick = onOpen, modifier = Modifier.fillMaxWidth()) {
+        ListItem(
+            headlineContent = { Text(title) },
+            supportingContent = summary?.let { { Text(it) } },
+            // Décorative : le titre dit déjà où l'on va.
+            leadingContent = { Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+        )
+    }
 
 /** Un outil du catalogue, à ouvrir. */
 @Composable
-fun ToolCard(tool: ToolCatalog, onOpen: () -> Unit) = Card(onClick = onOpen, modifier = Modifier.fillMaxWidth()) {
-    ListItem(
-        headlineContent = { Text(stringResource(tool.title)) },
-        supportingContent = { Text(stringResource(tool.summary)) },
-        // Décorative : le titre dit déjà l'outil.
-        leadingContent = { Icon(tool.icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
-    )
-}
+fun ToolCard(tool: ToolCatalog, onOpen: () -> Unit) =
+    ChoiceCard(stringResource(tool.title), tool.icon, onOpen, summary = stringResource(tool.summary))
 
 /** L'étoile d'un document ; TalkBack dit « coché » ou non, le nom du geste ne change donc pas. */
 @Composable

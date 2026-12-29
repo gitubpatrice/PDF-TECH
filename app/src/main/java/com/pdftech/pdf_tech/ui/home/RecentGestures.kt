@@ -36,7 +36,7 @@ internal fun RecentGestures(recent: RecentDocument, actions: DocumentActions) = 
     FavoriteToggle(recent.isFavorite, onChange = { actions.favor(recent.ref, it) })
     Box {
         IconButton(onClick = { open = true }) {
-            Icon(Icons.Outlined.MoreVert, contentDescription = stringResource(R.string.document_more, nameOf(recent)))
+            Icon(Icons.Outlined.MoreVert, contentDescription = stringResource(R.string.document_more, nameOf(recent.info)))
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             DropdownMenuItem(

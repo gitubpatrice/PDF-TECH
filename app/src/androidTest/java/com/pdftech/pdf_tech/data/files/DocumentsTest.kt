@@ -124,14 +124,35 @@ class DocumentsTest {
     fun onlyWhatIsAlreadyOutsideIsLent() {
         val foreign = Uri.parse("content://essai/document/a.pdf")
 
-        @Suppress("DEPRECATION") // Le chemin réel des sorties sous Android 8 et 9.
-        val shared = File(Environment.getExternalStorageDirectory(), "Documents/PDF Tech/a.pdf")
+        @Suppress("DEPRECATION") // Le chemin réel que l'accès complet montre.
+        val storage = Environment.getExternalStorageDirectory()
+        val shared = File(storage, "Download/a b.pdf")
 
-        assertThat(documents.lend(DocumentRef.Provider(foreign))).isEqualTo(foreign)
-        assertThat(documents.lend(DocumentRef.Local(shared.path)))
-            .isEqualTo(Uri.parse("content://${context.packageName}.fileprovider/outputs/a.pdf"))
-        assertThat(documents.lend(DocumentRef.Local(local.path))).isNull()
+        assertThat(lend(DocumentRef.Provider(foreign))).isEqualTo(foreign)
+        val volume = storage.canonicalPath.removePrefix("/storage/")
+        assertThat(lend(DocumentRef.Local(shared.path)))
+            .isEqualTo(Uri.parse("content://${context.packageName}.fileprovider/volumes/$volume/Download/a%20b.pdf"))
+        assertThat(lend(DocumentRef.Local(local.path))).isNull()
     }
+
+    /** Ni les données d'une autre appli, ni ce qu'un chemin détourné ferait passer pour un fichier rangé (D-069, 7). */
+    @Test
+    fun whatAndroidReservesIsNeverLent() {
+        @Suppress("DEPRECATION") // Le chemin réel que l'accès complet montre.
+        val storage = Environment.getExternalStorageDirectory()
+        val hidden = listOf(
+            "$storage/Android/data/com.example/files/a.pdf",
+            "$storage/android/OBB/com.example/a.pdf",
+            "$storage/Download/../Android/data/com.example/a.pdf",
+            "$storage/../../..${local.path}",
+            "/storage/emulated",
+            "${storage}bis/a.pdf",
+        )
+
+        for (path in hidden) assertThat(lend(DocumentRef.Local(path))).isNull()
+    }
+
+    private fun lend(ref: DocumentRef): Uri? = runBlocking { documents.lend(ref) }
 
     private fun describe(ref: DocumentRef): DocumentInfo = runBlocking { documents.describe(ref) }
 

@@ -28,7 +28,8 @@ import java.util.Set;
 
 /**
  * Un fournisseur de documents d'essai (D-063, G.3), dans l'APK de test, donc sous une autre identité que l'appli : elle n'y
- * accède que par les permissions qu'il lui donne, comme chez un vrai. Un document vit dans un fichier de son nom.
+ * accède que par les permissions qu'il lui donne, comme chez un vrai. Un document vit dans un fichier de son nom, qui peut
+ * porter un dossier : « Reçus/a.pdf ». Seul « .pdf », en minuscules, dit son type : un vrai fournisseur ne sait pas tout.
  *
  * <p>Le test lui dicte son caprice ({@link Mood}) par {@link FickleControls}.
  *
@@ -114,8 +115,10 @@ public final class FickleProvider extends DocumentsProvider {
     public Cursor queryChildDocuments(String parentDocumentId, String[] projection, String sortOrder)
             throws FileNotFoundException {
         MatrixCursor rows = new MatrixCursor(projection == null ? COLUMNS : projection);
-        String[] names = folderOf(getContext()).list();
-        for (String name : names == null ? new String[0] : names) addRow(rows, name);
+        boolean isRoot = parentDocumentId.equals(ROOT);
+        String[] names = (isRoot ? folderOf(getContext()) : fileOf(parentDocumentId)).list();
+        if (names == null) throw new FileNotFoundException("dossier absent");
+        for (String name : names) addRow(rows, isRoot ? name : parentDocumentId + "/" + name);
         return rows;
     }
 
@@ -264,11 +267,15 @@ public final class FickleProvider extends DocumentsProvider {
         if (!isRoot && !file.exists()) throw new FileNotFoundException("document absent");
         rows.newRow()
             .add(Document.COLUMN_DOCUMENT_ID, documentId)
-            .add(Document.COLUMN_DISPLAY_NAME, documentId)
+            .add(Document.COLUMN_DISPLAY_NAME, file.getName())
             // Faux exprès : rien ne doit dépendre de la taille qu'un fournisseur annonce.
             .add(Document.COLUMN_SIZE, mood == Mood.LiesAboutSizes ? 0 : file.length())
-            .add(Document.COLUMN_MIME_TYPE, isRoot ? Document.MIME_TYPE_DIR : "application/pdf")
+            .add(Document.COLUMN_MIME_TYPE, isRoot || file.isDirectory() ? Document.MIME_TYPE_DIR : typeOf(documentId))
             .add(Document.COLUMN_FLAGS, Document.FLAG_SUPPORTS_WRITE | Document.FLAG_SUPPORTS_DELETE);
+    }
+
+    private static String typeOf(String documentId) {
+        return documentId.endsWith(".pdf") ? "application/pdf" : "application/octet-stream";
     }
 
     private File fileOf(String documentId) {

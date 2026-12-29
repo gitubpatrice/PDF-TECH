@@ -13,6 +13,7 @@
     <string name="action_save_as">Enregistrer sous…</string>
     <string name="action_back_to_settings">Revenir aux réglages</string>
     <string name="action_understood">J’ai compris</string>
+    <string name="action_allow">Autoriser</string>
     <string name="action_close">Fermer</string>
 
     <!-- Pivoter. -->
@@ -205,4 +206,26 @@
     <string name="recent_not_forgotten">La liste n’a pas pu être modifiée. Réessayez.</string>
     <string name="favorites_full">Vous avez déjà %1$d favoris. Retirez-en un d’abord.</string>
     <string name="favorite_not_kept">PDF Tech ne pourrait pas rouvrir ce document un autre jour : il ne peut pas être un favori.</string>
+
+    <!-- Les fichiers du téléphone, et l'accès à tous les fichiers. -->
+    <string name="files_phone">PDF du téléphone</string>
+    <string name="files_browse">Parcourir le stockage</string>
+    <string name="files_folder">Choisir un dossier</string>
+    <string name="files_folder_limits">Android ne laisse choisir ni Téléchargements, ni tout le stockage. Ouvrez un PDF directement, ou allumez « Accès à tous les fichiers » dans le menu.</string>
+    <string name="files_folder_last">Dernier dossier choisi</string>
+    <string name="folder_unnamed">Dossier sans nom</string>
+    <string name="browse_loading">Recherche des documents…</string>
+    <string name="browse_gone">Ce dossier est introuvable : supprimé, déplacé, ou sur une carte retirée.</string>
+    <string name="browse_closed">Android ne donne pas à PDF Tech l’accès à ce dossier.</string>
+    <string name="browse_permission">Pour montrer les PDF du téléphone, PDF Tech doit lire son stockage. Si rien ne se passe, autorisez-le dans les réglages d’Android.</string>
+    <string name="browse_only_ours">Android ne montre ici que les documents enregistrés par PDF Tech. Pour les autres, revenez à l’accueil : ouvrez un PDF, ou choisissez un dossier.</string>
+    <string name="browse_only_ours_yet">Android ne montre ici que les documents enregistrés par PDF Tech. Pour les voir tous, allumez « Accès à tous les fichiers » dans le menu de l’accueil.</string>
+    <string name="browse_empty">Aucun PDF ici.</string>
+    <string name="browse_sort_name">Trier par nom</string>
+    <string name="browse_sort_date">Trier par date</string>
+    <string name="full_title">Accès à tous les fichiers</string>
+    <string name="full_text">PDF Tech pourra montrer tous les PDF du téléphone et parcourir ses dossiers. Il ne les envoie nulle part : il n’a pas accès à Internet. C’est Android qui accorde cet accès, et vous pouvez le retirer à tout moment dans ses réglages.</string>
+    <string name="full_off">Ne plus l’utiliser</string>
+    <string name="full_refused">Android n’a pas accordé l’accès à tous les fichiers.</string>
+    <string name="full_withdrawn">L’accès à tous les fichiers a été retiré dans les réglages d’Android.</string>
 </resources>

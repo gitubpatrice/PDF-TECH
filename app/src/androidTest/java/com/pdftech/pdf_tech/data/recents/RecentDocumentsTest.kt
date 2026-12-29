@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.byteArrayPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
+import com.pdftech.pdf_tech.data.browse.Place
 import com.pdftech.pdf_tech.data.files.DocumentAccess
 import com.pdftech.pdf_tech.data.files.DocumentInfo
 import com.pdftech.pdf_tech.data.files.DocumentRef
@@ -174,6 +175,58 @@ class RecentDocumentsTest {
 
         assertThat(shelf.forget(recent.ref)).isTrue()
         assertThat(granted()).isEmpty()
+    }
+
+    /** Le dernier dossier confié se garde, sans que son nom se lise, et tient sa permission jusqu'au suivant (D-069, 6). */
+    @Test
+    fun theLastFolderIsKeptUntilTheNext() = runBlocking<Unit> {
+        documents.document("a.pdf")
+        val folder = DocumentRef.Provider(Place.Tree.chosen(documents.grantTree()).uri)
+        val other = DocumentRef.Provider(documents.document("autre.pdf"))
+        val shelf = shelf()
+
+        shelf.choose(folder).join()
+
+        assertThat(shelf().folder.filterNotNull().first()).isEqualTo(ChosenFolder(folder, "racine"))
+        assertThat(String(store.file.readBytes(), Charsets.ISO_8859_1)).doesNotContain("racine")
+        // Ni un récent qui s'en va, ni le démarrage suivant ne la rendent.
+        shelf.add(other).join()
+        assertThat(shelf.forget(other)).isTrue()
+        shelf().giveBackForgottenAccess()
+        assertThat(granted()).containsExactly(documents.tree)
+
+        // Un autre : jusqu'à Android 10, une permission rendue ne se reprend pas.
+        val next = DocumentRef.Provider(documents.document("suivant.pdf"))
+        shelf.choose(next).join()
+        assertThat(granted()).containsExactly(next.address)
+    }
+
+    /** Un document du dossier est dans les récents : la permission du dossier, qui est la sienne, reste. */
+    @Test
+    fun aRecentOfAnOldFolderKeepsItsAccess() = runBlocking<Unit> {
+        documents.document("a.pdf")
+        val folder = Place.Tree.chosen(documents.grantTree())
+        val inside = DocumentRef.Provider(DocumentsContract.buildDocumentUriUsingTree(folder.address, "a.pdf"))
+        val other = DocumentRef.Provider(documents.document("autre.pdf"))
+        val shelf = shelf()
+        shelf.choose(DocumentRef.Provider(folder.uri)).join()
+        shelf.add(inside).join()
+
+        shelf.choose(other).join()
+
+        assertThat(granted()).containsExactly(documents.tree, other.address)
+        assertThat(shown(shelf).map(RecentDocument::ref)).containsExactly(inside)
+    }
+
+    /** Scellé par la même clé, le dossier ne passe pas pour les récents. */
+    @Test
+    fun whatIsSealedForOneUseIsNotReadForAnother() = runBlocking<Unit> {
+        data.edit { RecentsEntry().putFolder(it, ChosenFolder(DocumentRef.Provider("content://essai"), "Reçus")) }
+
+        data.edit { it[byteArrayPreferencesKey("recents")] = checkNotNull(it[byteArrayPreferencesKey("folder")]) }
+
+        assertThat(shown()).isEmpty()
+        assertThat(shelf().forget(recents[0].ref)).isTrue()
     }
 
     /** Illisibles, les récents tiennent peut-être tout : rien ne se rend, et rien ne se rendra non plus après une publication. */

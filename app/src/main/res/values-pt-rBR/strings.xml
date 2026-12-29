@@ -13,6 +13,7 @@
     <string name="action_save_as">Salvar como…</string>
     <string name="action_back_to_settings">Voltar às configurações</string>
     <string name="action_understood">Entendi</string>
+    <string name="action_allow">Permitir</string>
     <string name="action_close">Fechar</string>
 
     <!-- Pivoter. -->
@@ -205,4 +206,26 @@
     <string name="recent_not_forgotten">Não foi possível alterar a lista. Tente novamente.</string>
     <string name="favorites_full">Você já tem %1$d favoritos. Remova um primeiro.</string>
     <string name="favorite_not_kept">O PDF Tech não conseguiria abrir este documento novamente em outro dia: ele não pode ser um favorito.</string>
+
+    <!-- Les fichiers du téléphone, et l'accès à tous les fichiers. -->
+    <string name="files_phone">PDFs do telefone</string>
+    <string name="files_browse">Explorar o armazenamento</string>
+    <string name="files_folder">Escolher uma pasta</string>
+    <string name="files_folder_limits">O Android não permite escolher Downloads nem todo o armazenamento. Abra um PDF diretamente ou ative “Acesso a todos os arquivos” no menu.</string>
+    <string name="files_folder_last">Última pasta escolhida</string>
+    <string name="folder_unnamed">Pasta sem nome</string>
+    <string name="browse_loading">Procurando documentos…</string>
+    <string name="browse_gone">Esta pasta não foi encontrada: excluída, movida ou em um cartão removido.</string>
+    <string name="browse_closed">O Android não dá ao PDF Tech acesso a esta pasta.</string>
+    <string name="browse_permission">Para mostrar os PDFs do telefone, o PDF Tech precisa ler o armazenamento. Se nada acontecer, permita nas configurações do Android.</string>
+    <string name="browse_only_ours">O Android só mostra aqui os documentos salvos pelo PDF Tech. Para os outros, volte à tela inicial: abra um PDF ou escolha uma pasta.</string>
+    <string name="browse_only_ours_yet">O Android só mostra aqui os documentos salvos pelo PDF Tech. Para ver todos, ative “Acesso a todos os arquivos” no menu da tela inicial.</string>
+    <string name="browse_empty">Nenhum PDF aqui.</string>
+    <string name="browse_sort_name">Ordenar por nome</string>
+    <string name="browse_sort_date">Ordenar por data</string>
+    <string name="full_title">Acesso a todos os arquivos</string>
+    <string name="full_text">O PDF Tech poderá mostrar todos os PDFs do telefone e explorar suas pastas. Ele não os envia para lugar nenhum: não tem acesso à Internet. É o Android que concede esse acesso, e você pode retirá-lo a qualquer momento nas configurações dele.</string>
+    <string name="full_off">Parar de usar</string>
+    <string name="full_refused">O Android não concedeu o acesso a todos os arquivos.</string>
+    <string name="full_withdrawn">O acesso a todos os arquivos foi retirado nas configurações do Android.</string>
 </resources>

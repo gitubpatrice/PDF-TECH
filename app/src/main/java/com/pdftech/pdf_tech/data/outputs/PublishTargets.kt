@@ -53,7 +53,7 @@ internal class PublishTargets(
                 folder = folder?.let { File(sharedFolder(), it) } ?: sharedFolder(),
                 cancellation = cancellation,
                 now = now,
-                uriOf = context::lentAddressOf,
+                uriOf = { checkNotNull(context.lentAddressOf(it)) { "une sortie hors du stockage partagé" } },
                 published = { MediaScannerConnection.scanFile(context, arrayOf(it.path), null, null) },
             )
         }

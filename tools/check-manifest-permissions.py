@@ -82,10 +82,8 @@ def allowed_for(package: str) -> set[str]:
         f"{package}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION",
         "android.permission.READ_EXTERNAL_STORAGE",
         "android.permission.WRITE_EXTERNAL_STORAGE",
-        # The full explorer mode (docs D-018, phase 4), as Read Files Tech 3.0: shared storage — read up to
-        # Android 12, write up to Android 10 (MAX_SDK then becomes 32 and 29), all-files access from Android 11.
-        # Added with that phase, not before:
-        #   "android.permission.MANAGE_EXTERNAL_STORAGE",
+        # Optional, off by default: every PDF of the phone, and its folders, from Android 11 (docs D-066 E4, D-069).
+        "android.permission.MANAGE_EXTERNAL_STORAGE",
     }
 
 

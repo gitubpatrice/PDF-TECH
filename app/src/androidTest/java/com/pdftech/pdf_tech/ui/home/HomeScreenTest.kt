@@ -10,12 +10,15 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.common.truth.Truth.assertThat
@@ -73,9 +76,13 @@ class HomeScreenTest {
 
         back()
         back()
-        // « Reprendre » ne montre que ce qui se rouvre : sa permission tient. Il est aussi dans les récents.
+        // « Reprendre » ne montre que ce qui se rouvre : sa permission tient.
         waitFor(text(R.string.home_resume))
-        compose.waitUntil(WAIT_MILLIS) { shown(name) == 2 }
+        waitFor(name)
+        // Il est aussi dans les récents : une recherche ne garde que les listes.
+        search(name.inPlainCapitals())
+        waitFor(text(R.string.home_recents))
+        waitFor(name)
     }
 
     /** L'étoile de l'écran d'un document est celle de l'accueil ; retiré de la liste, il n'y est plus, et le fichier reste. */
@@ -103,7 +110,7 @@ class HomeScreenTest {
         open()
         back()
 
-        search(name.uppercase().replace('É', 'E'))
+        search(name.inPlainCapitals())
         waitFor(name)
         compose.onNodeWithContentDescription(text(R.string.search_clear)).performClick()
         search("aucun document ne porte ce nom")
@@ -165,12 +172,18 @@ class HomeScreenTest {
         button(R.string.search_documents).performTextInput(searched)
     }
 
+    private fun String.inPlainCapitals(): String = uppercase().replace('É', 'E')
+
     private fun back() = compose.onNodeWithContentDescription(text(R.string.action_back)).performClick()
 
+    /** Quitte à faire défiler la liste : un petit écran ne montre pas tout l'accueil. */
     private fun waitFor(text: String) {
-        compose.waitUntil(WAIT_MILLIS) { shown(text) > 0 }
+        compose.waitUntil(WAIT_MILLIS) { shown(text) > 0 || isReachedByScrolling(text) }
         compose.onAllNodesWithText(text).onFirst().assertExists()
     }
+
+    private fun isReachedByScrolling(text: String): Boolean =
+        runCatching { compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(text)) }.isSuccess
 
     private fun shown(text: String): Int = compose.onAllNodesWithText(text).fetchSemanticsNodes().size
 

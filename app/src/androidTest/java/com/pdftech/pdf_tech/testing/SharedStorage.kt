@@ -17,6 +17,21 @@ fun allowSharedStorage() {
 }
 
 /**
+ * Un test qui a besoin de l'accès à tous les fichiers ([allowAllFiles]). Le retirer tue l'appli, donc le test : il reste, et
+ * changerait ce que voient les autres. Ceux-ci se jouent donc à part, après eux (`appareils.sh`), ou un par un (le banc).
+ */
+@Target(AnnotationTarget.FUNCTION)
+annotation class NeedsAllFiles
+
+/** L'accès à tous les fichiers, tel qu'Android le donne. Sans objet sous Android 10. Seulement pour [NeedsAllFiles]. */
+fun allowAllFiles() {
+    allowSharedStorage()
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+    val app = InstrumentationRegistry.getInstrumentation().targetContext.packageName
+    shell("appops set $app MANAGE_EXTERNAL_STORAGE allow")
+}
+
+/**
  * Ce que l'utilisateur trouve pour de vrai dans [folder], sous `Documents/`. Par le shell : Android 10 refuse à l'appli les
  * chemins du stockage partagé, même ceux de ses propres fichiers.
  */

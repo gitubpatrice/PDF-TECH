@@ -95,13 +95,18 @@ Suites :
     purge ; `:pdf` qui ne purge rien ; un espace par bail, effacé à sa fermeture, repris s'il a résisté.
   - `recevoir` : un document d'une autre appli (D-066, B ; D-068 ; `ReceivedDocumentsTest`) : ouvert une seule fois, à sa
     place dans le retour, noté par un geste seulement ; notre fournisseur et les fichiers refusés ;
+  - `fichiers` : les fichiers du téléphone (D-066, E ; D-069) : ce qui s'y voit avec et sans l'accès complet, chacun à
+    l'adresse que les récents lui donnent, et ce qu'Android réserve jamais montré ni prêté (`BrowserTest`,
+    `DocumentsTest`) ; le dossier confié, gardé jusqu'au suivant (`RecentDocumentsTest`) ; l'accès qu'Android retire
+    (`StorageViewModelTest`) ; le parcours à l'écran (`BrowseScreenTest`, `FoundFilesTest`, `TextArgumentTest`). À jouer
+    sur les API 34, 29 et 26 : chacune a sa façon de donner le stockage ;
   - `outil` : la suite commune des outils et son écran (D-063, F ; `ToolRunTest`, `ScreenNavigationTest`,
     `RotateEndToEndTest`) : rien d'exécuté sans avoir montré ce que cela coûte, un seul essai à la fois, une annulation
     qui attend la fin du travail, une sortie jamais perdue ; Pivoter de l'accueil au fichier.
   - `accueil` : l'accueil, l'écran d'un document et ce qui les nourrit (D-066, C, D et F ; D-067) : un document entre
     dans les récents sans faire attendre personne, à sa place, s'il se rouvrira, sa permission tenue jusque-là
     (`RecentDocumentsTest`, `NotedPublisherTest`) ; ce qu'il est devenu, sans déranger son fournisseur
-    (`DocumentStatesTest`) ; il traverse la navigation entier (`DocumentRefTypeTest`) ; ses gestes disent ce qu'ils
+    (`DocumentStatesTest`) ; il traverse la navigation entier (`TextArgumentTest`) ; ses gestes disent ce qu'ils
     ont donné (`DocumentActionsTest`) ; l'accueil et la recherche (`HomeScreenTest`, `ListedDocumentsTest`,
     `TextSearchTest`). À jouer sur l'API 34, et l'API 26 ou 29 pour les permissions qui ne se reprennent pas ;
   - `porte` : les entrées et la porte de publication de l'appli (D-063, C, D, E1 à E4 ; `FileNamesTest`,
@@ -202,7 +207,11 @@ APP_TESTS = {
     "ReceivedIntentTest": ("ui.navigation.ReceivedIntentTest", INSTRUMENTED),
     "ReceivedDocumentsTest": ("ui.navigation.ReceivedDocumentsTest", INSTRUMENTED),
     "ScreenNavigationTest": ("ui.navigation.ScreenNavigationTest", INSTRUMENTED),
-    "DocumentRefTypeTest": ("ui.navigation.DocumentRefTypeTest", INSTRUMENTED),
+    "TextArgumentTest": ("ui.navigation.TextArgumentTest", INSTRUMENTED),
+    "BrowserTest": ("data.browse.BrowserTest", INSTRUMENTED),
+    "BrowseScreenTest": ("ui.browse.BrowseScreenTest", INSTRUMENTED),
+    "FoundFilesTest": ("ui.browse.FoundFilesTest", JVM),
+    "StorageViewModelTest": ("ui.home.StorageViewModelTest", INSTRUMENTED),
     "HomeScreenTest": ("ui.home.HomeScreenTest", INSTRUMENTED),
     "ListedDocumentsTest": ("ui.home.ListedDocumentsTest", JVM),
     "DocumentViewModelTest": ("ui.document.DocumentViewModelTest", INSTRUMENTED),
@@ -5580,7 +5589,7 @@ REGLAGES = [Sabotage(*entry) for entry in [(*entry[:5], APP_SOURCES, *entry[5:])
      "it.copy(ref = to) else it }.distinctBy(RecentDocument::ref)", "it.copy(ref = to) else it }",
      "RecentDocumentTest"),
     ("récents écrits en clair", "data/recents/RecentsEntry.kt",
-     "cipher.seal(array.toString().toByteArray())", "array.toString().toByteArray()",
+     "write(preferences, RECENTS, array.toString())", "preferences.set(RECENTS, array.toString().toByteArray())",
      "RecentDocumentsTest#theFileShowsNoName"),
     ("page oubliée", "data/recents/RecentsEntry.kt",
      "page = json.getInt(PAGE)", "page = 0",
@@ -5857,7 +5866,7 @@ RECENTS = [Sabotage(*entry) for entry in [(*entry[:5], APP_SOURCES, *entry[5:]) 
      "val recents = kept ?: return", "val recents = kept.orEmpty()",
      "RecentDocumentsTest#unreadableRecentsCostNoAccess"),
     ("récents dont la permission n'est pas gardée", "data/recents/RecentDocuments.kt",
-     "access.keep(recents().map(RecentDocument::ref))", "recents().let { access.keep(emptyList()) }",
+     "access.keep(entry.refsIn(data.data.first()))", "access.keep(emptyList())",
      "RecentDocumentsTest#aRecentKeepsItsAccessUntilItLeaves"),
     ("permission prise hors de sa classe", "data/files/Documents.kt",
      "        if (!isForeignContent(uri)) return null" + NL,
@@ -5866,7 +5875,120 @@ RECENTS = [Sabotage(*entry) for entry in [(*entry[:5], APP_SOURCES, *entry[5:]) 
      "AppArchitectureTest#the app follows its rules"),
 ]]]
 
-# L'accueil, l'écran d'un document et ce qui les nourrit (D-066, C, D et F ; D-067).
+# Les fichiers du téléphone (D-066, E ; D-069).
+FICHIERS = [Sabotage(*entry) for entry in [(*entry[:5], APP_SOURCES, *entry[5:]) for entry in [
+    ("notre document sous une autre adresse", "data/browse/PhoneDocuments.kt",
+     "isOurs && id != null ->", "isOurs && id == null ->",
+     "BrowserTest#withFullAccessThePhoneShowsEveryPdf_andOursIsTheOneWePublished"),
+    ("date en millisecondes", "data/browse/PhoneDocuments.kt",
+     "Instant::ofEpochSecond", "Instant::ofEpochMilli",
+     "BrowserTest#withFullAccessThePhoneShowsEveryPdf_andOursIsTheOneWePublished"),
+    ("accès éteint qui montre tout", "data/browse/PhoneDocuments.kt",
+     "access.full == FullAccess.On", "access.isPermitted",
+     "BrowserTest#withoutFullAccessOnlyOursAreShown_andItIsSaid", 0, 30),
+    ("liste partielle qui se dit entière", "data/browse/PhoneDocuments.kt",
+     "isOnlyOurs = !seesAll", "isOnlyOurs = false",
+     "BrowserTest#withoutFullAccessOnlyOursAreShown_andItIsSaid", 0, 29),
+    ("permission de stockage non demandée", "data/browse/PhoneDocuments.kt",
+     "        if (!isScoped && !access.isPermitted) return Listing.PermissionNeeded" + NL, "",
+     "BrowserTest#withoutThePermissionAnOldPhoneAsksForIt", 28),
+    ("fichiers cachés montrés", "data/browse/DiskFolders.kt",
+     "entries.filterNot(File::isHidden)", "entries.toList()",
+     "BrowserTest#aFolderShowsItsPdfsAndItsFolders_andNothingHidden"),
+    ("« .PDF » ignoré", "data/browse/DiskFolders.kt",
+     "endsWith(PDF_ENDING, ignoreCase = true)", "endsWith(PDF_ENDING)",
+     "BrowserTest#aFolderShowsItsPdfsAndItsFolders_andNothingHidden"),
+    ("fichiers d'un autre type montrés", "data/browse/DiskFolders.kt",
+     "files.filter { it.name.isPdfName() }", "files",
+     "BrowserTest#aFolderShowsItsPdfsAndItsFolders_andNothingHidden"),
+    ("dossier supprimé dit fermé", "data/browse/DiskFolders.kt",
+     "directory.exists() -> Listing.Closed", "directory.path.isNotEmpty() -> Listing.Closed",
+     "BrowserTest#aFolderShowsItsPdfsAndItsFolders_andNothingHidden"),
+    ("volume sous son numéro", "data/browse/DiskFolders.kt",
+     "volumes.find { it.directory == directory }?.name ?: directory.name", "directory.name",
+     "BrowserTest#theExplorerStartsFromTheVolumes_andStopsAtWhatAndroidReserves"),
+    ("dossiers réservés montrés", "data/browse/DiskFolders.kt",
+     "folders.filter(volumes::holds)", "folders",
+     "BrowserTest#theExplorerStartsFromTheVolumes_andStopsAtWhatAndroidReserves"),
+    ("dossiers réservés parcourus", "data/browse/DiskFolders.kt",
+     "if (volumes.holds(directory)) directory.listFiles() else null", "directory.listFiles()",
+     "BrowserTest#theExplorerStartsFromTheVolumes_andStopsAtWhatAndroidReserves"),
+    ("dossier lu sans accès complet", "data/browse/DiskFolders.kt",
+     "        val volumes = context.sharedVolumes()" + NL + "        if (access.full != FullAccess.On) return Listing.Closed" + NL,
+     "        val volumes = context.sharedVolumes()" + NL,
+     "BrowserTest#withoutFullAccessNoFolderIsRead"),
+    ("PDF que son fournisseur ne dit pas", "data/browse/ProviderFolders.kt",
+     " || text(Document.COLUMN_DISPLAY_NAME)?.isPdfName() == true", "",
+     "BrowserTest#aChosenFolderAndTheFoldersInsideAreReadFromTheirProvider"),
+    ("sous-dossier pris pour un fichier", "data/browse/ProviderFolders.kt",
+     "row.isFolder() ->", "row.isFolder() && name == null ->",
+     "BrowserTest#aChosenFolderAndTheFoldersInsideAreReadFromTheirProvider"),
+    ("dossier fermé dit introuvable", "data/browse/Browser.kt",
+     "if (it is SecurityException) Listing.Closed else Listing.Gone", "Listing.Gone.also { _ -> it.hashCode() }",
+     "BrowserTest#aFolderNobodyLetsUsReadIsClosed_andAMissingOneIsGone"),
+    ("prêt sans borne", "data/files/ProviderFiles.kt",
+     "if (sharedVolumes().holds(file))", "if (file.path.startsWith(\"/storage/\"))",
+     "DocumentsTest#whatAndroidReservesIsNeverLent"),
+    ("chemin détourné prêté", "data/files/SharedVolume.kt",
+     "val path = file.canonicalPath", "val path = file.absolutePath",
+     "DocumentsTest#whatAndroidReservesIsNeverLent"),
+    ("dossier réservé écrit autrement", "data/files/SharedVolume.kt",
+     "startsWith(\"$folder/\", ignoreCase = true)", "startsWith(\"$folder/\")",
+     "DocumentsTest#whatAndroidReservesIsNeverLent"),
+    ("nom que le catalogue ne dit pas", "data/browse/PhoneDocuments.kt",
+     " ?: row.text(FileColumns.DATA)?.substringAfterLast('/')", "",
+     "BrowserTest#withFullAccessThePhoneShowsEveryPdf_andOursIsTheOneWePublished", 28),
+    ("adresse prêtée hors de sa borne", "data/browse/DiskFolders.kt",
+     "        val directory = File(path).canonicalFile" + NL,
+     "        val directory = File(path).canonicalFile" + NL
+     + "        androidx.core.content.FileProvider.getUriForFile(context, path, directory)" + NL,
+     "AppArchitectureTest#the app follows its rules"),
+    ("dossier dont la permission n'est pas gardée", "data/recents/RecentsEntry.kt",
+     " + listOfNotNull(folderOf(preferences)?.ref)", "",
+     "RecentDocumentsTest#theLastFolderIsKeptUntilTheNext"),
+    ("dossier écrit en clair", "data/recents/RecentsEntry.kt",
+     "write(preferences, FOLDER, JSONObject().put(URI, folder.ref.uri).put(NAME, folder.name).toString())",
+     "preferences.set(FOLDER, folder.name.orEmpty().toByteArray())",
+     "RecentDocumentsTest#theLastFolderIsKeptUntilTheNext"),
+    ("un scellé lu pour un autre", "data/recents/RecentsCipher.kt",
+     "        cipher.updateAAD(purpose.toByteArray())" + NL + "        return try", "        purpose.hashCode()" + NL + "        return try",
+     "RecentDocumentsTest#whatIsWrittenIsReadBack"),
+    ("accès allumé sans la permission", "ui/home/StorageViewModel.kt",
+     "if (access.isPermitted) turn(isOn = true)", "if (access.settingsPages().isNotEmpty()) turn(isOn = true)",
+     "StorageViewModelTest#itTurnsOnOnlyIfAndroidGrantsIt", ),
+    ("accès retiré qui se tait", "ui/home/StorageViewModel.kt",
+     "turn(isOn = false, uiText(R.string.full_withdrawn))", "turn(isOn = false)",
+     "StorageViewModelTest#aWithdrawnAccessIsSaidOnce_andTurnsOff"),
+    ("accès retiré qui reste voulu", "ui/home/StorageViewModel.kt",
+     "turn(isOn = false, uiText(R.string.full_withdrawn))", "said.value = uiText(R.string.full_withdrawn)",
+     "StorageViewModelTest#aWithdrawnAccessIsSaidOnce_andTurnsOff"),
+    ("dossier choisi non retenu", "ui/home/StorageViewModel.kt",
+     "viewModelScope.launch { recents.choose(DocumentRef.Provider(folder.uri)) }", "DocumentRef.Provider(folder.uri).hashCode()",
+     "StorageViewModelTest#aChosenFolderIsKept"),
+    ("dossier du disque pris pour un arbre", "ui/navigation/PlaceArgument.kt",
+     "text.startsWith(DISK) ->", "text.startsWith(DISK + DISK) ->",
+     "TextArgumentTest#aPlaceArrivesAsItLeft"),
+    ("le plus ancien d'abord", "ui/browse/BrowseViewModel.kt",
+     "named.sortedByDescending {", "named.sortedBy {",
+     "FoundFilesTest"),
+    ("accents rangés à la fin", "ui/browse/BrowseViewModel.kt",
+     "compareBy(Collator.getInstance()) { it.info.name.orEmpty() }", "compareBy { it.info.name.orEmpty() }",
+     "FoundFilesTest"),
+    ("document trouvé absent des récents", "ui/browse/BrowseViewModel.kt",
+     "viewModelScope.launch { recents.add(ref) }", "recents.hashCode() + ref.hashCode()",
+     "BrowseScreenTest#aChosenFolderIsWalkedThrough_andFoundAgainAtHome"),
+    ("explorateur offert sans accès", "ui/home/FileWays.kt",
+     "if (full == FullAccess.On)", "if (full != FullAccess.Withdrawn)",
+     "BrowseScreenTest#fullAccessShowsEveryPdf_andOpensTheExplorer"),
+    ("accès complet offert sous Android 10", "ui/home/HomeMenu.kt",
+     "if (full != FullAccess.Unsupported)", "if (full != FullAccess.Withdrawn)",
+     "BrowseScreenTest#androidTenHasNoFullAccess_andSaysWhatItHides", 29, 29),
+    ("liste partielle non dite à l'écran", "ui/browse/BrowseScreen.kt",
+     "if (found.isOnlyOurs) note(", "if (found.isOnlyOurs && searched.isNotEmpty()) note(",
+     "BrowseScreenTest#androidTenHasNoFullAccess_andSaysWhatItHides", 29, 29),
+]]]
+
+# Un document d'une autre appli (D-066, B ; D-068).
 RECEVOIR = [Sabotage(*entry) for entry in [(*entry[:5], APP_SOURCES, *entry[5:]) for entry in [
     ("Ouvrir avec : filtre retiré", "../../../../AndroidManifest.xml",
      '<action android:name="android.intent.action.VIEW" />',
@@ -5946,6 +6068,7 @@ RECEVOIR = [Sabotage(*entry) for entry in [(*entry[:5], APP_SOURCES, *entry[5:])
      "DocumentActionsTest#aDocumentIsNotedOnceItIsLent"),
 ]]]
 
+# L'accueil, l'écran d'un document et ce qui les nourrit (D-066, C, D et F ; D-067).
 ACCUEIL = [Sabotage(*entry) for entry in [(*entry[:5], APP_SOURCES, *entry[5:]) for entry in [
     ("outil qui attend un fournisseur muet", "data/recents/RecentDocuments.kt",
      "        holding.await()" + NL + "        return noting", "        noting.join()" + NL + "        return noting",
@@ -5963,7 +6086,7 @@ ACCUEIL = [Sabotage(*entry) for entry in [(*entry[:5], APP_SOURCES, *entry[5:]) 
      "if (of(listOf(ref))[ref] == DocumentState.Available) documents.describe(ref) else null", "documents.describe(ref)",
      "RecentDocumentsTest#aDocumentThatWillNotReopenIsNeitherNotedNorAFavorite"),
     ("étoile refusée hors de la liste", "data/recents/RecentDocuments.kt",
-     "        if (documents.filterNotNull().first().none { it.ref == ref }) adding(ref).join()" + NL, "",
+     "        if (documents.filterNotNull().first().none { it.ref == ref }) add(ref).join()" + NL, "",
      "RecentDocumentsTest#aFavoriteEntersTheListFirst_untilThereAreTooMany"),
     ("favoris au complet tus", "data/recents/RecentDocuments.kt",
      "favored == null -> FavoriteAnswer.Full", "favored == null -> FavoriteAnswer.Done",
@@ -6001,8 +6124,8 @@ ACCUEIL = [Sabotage(*entry) for entry in [(*entry[:5], APP_SOURCES, *entry[5:]) 
     ("carte retirée qui tue l'appli", "data/files/DocumentStates.kt",
      "catch (expected: IllegalArgumentException)", "catch (expected: IllegalStateException)",
      "DocumentStatesTest#aMediaStoreThatRefusesIsNotADeletedDocument", 0, 29),
-    ("document privé prêté qui tue l'appli", "data/files/Documents.kt",
-     "catch (expected: IllegalArgumentException)", "catch (expected: IllegalStateException)",
+    ("document privé prêté qui tue l'appli", "data/files/ProviderFiles.kt",
+     "if (sharedVolumes().holds(file))", "if (file.path.isNotEmpty())",
      "DocumentsTest#onlyWhatIsAlreadyOutsideIsLent"),
     ("document choisi lâché avant d'être noté", "ui/common/NotedPublisher.kt",
      "chosen?.let(access::hold)", "chosen.hashCode()",
@@ -6013,14 +6136,14 @@ ACCUEIL = [Sabotage(*entry) for entry in [(*entry[:5], APP_SOURCES, *entry[5:]) 
     ("sorties en nombre qui noient la liste", "ui/common/NotedPublisher.kt",
      "files?.singleOrNull()", "files?.firstOrNull()",
      "NotedPublisherTest#severalOutputsDoNotFloodTheList"),
-    ("adresse qui casse la route", "ui/navigation/DocumentRefType.kt",
-     "String = Uri.encode(", "String = requireNotNull(",
-     "DocumentRefTypeTest#aDocumentArrivesAsItLeft"),
-    ("fichier pris pour une adresse", "ui/navigation/DocumentRefType.kt",
-     "if (value.startsWith(LOCAL))", "if (value.startsWith(LOCAL + LOCAL))",
-     "DocumentRefTypeTest#aDocumentArrivesAsItLeft"),
+    ("adresse qui casse la route", "ui/navigation/TextArgument.kt",
+     "        Uri.encode(write(", "        requireNotNull(write(",
+     "TextArgumentTest#aDocumentArrivesAsItLeft"),
+    ("fichier pris pour une adresse", "ui/navigation/DocumentArgument.kt",
+     "if (text.startsWith(LOCAL))", "if (text.startsWith(LOCAL + LOCAL))",
+     "TextArgumentTest#aDocumentArrivesAsItLeft"),
     ("outil ouvert sans le document", "ui/navigation/AppNavigation.kt",
-     "open(routeTo(tool.route, document))", "open(tool.route.also { document.hashCode() })",
+     "open(documentArgument.routeTo(tool.route, document))", "open(tool.route.also { document.hashCode() })",
      "HomeScreenTest#anOpenedDocumentGoesIntoATool_andIsFoundAgainAtHome"),
     ("« Ouvrir » qui n'ouvre rien", "ui/common/ToolScaffold.kt",
      "onOpen = navigation.onOpen,", "onOpen = {},",
@@ -6078,6 +6201,7 @@ ACCUEIL = [Sabotage(*entry) for entry in [(*entry[:5], APP_SOURCES, *entry[5:]) 
 SUITES = {
     "accueil": ("HomeScreenTest", ACCUEIL),
     "recevoir": ("ReceivedDocumentsTest", RECEVOIR),
+    "fichiers": ("BrowserTest", FICHIERS),
     "recents": ("DocumentAccessTest", RECENTS),
     "reglages": ("RecentDocumentTest", REGLAGES),
     "reprise": ("LegacyStartupTest", REPRISE),
@@ -6135,6 +6259,9 @@ COMMAND_SECONDS = 1200
 # Android 9 : le dernier où l'appli demande le stockage partagé.
 LAST_API_ASKING_FOR_STORAGE = 28
 
+# Android 11 : le premier où l'accès à tous les fichiers se donne à part.
+FIRST_API_WITH_ALL_FILES = 30
+
 
 def run(args: list[str], cwd: Path | None = None, seconds: int = COMMAND_SECONDS) -> subprocess.CompletedProcess[str]:
     return subprocess.run(args, cwd=cwd, capture_output=True, text=True, encoding="utf-8", errors="replace",
@@ -6182,6 +6309,9 @@ class Bench:
             for permission in ("READ_EXTERNAL_STORAGE", "WRITE_EXTERNAL_STORAGE"):
                 run([self.adb, "-s", self.serial, "shell", "pm", "revoke", module.test_package.removesuffix(".test"),
                      f"android.permission.{permission}"])
+        if module == APP and self.api >= FIRST_API_WITH_ALL_FILES:
+            run([self.adb, "-s", self.serial, "shell", "appops", "set", module.test_package.removesuffix(".test"),
+                 "MANAGE_EXTERNAL_STORAGE", "default"])
         return True
 
     def instrumented(self, test: Test) -> bool | None:

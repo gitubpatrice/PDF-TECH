@@ -16,6 +16,7 @@
     <string name="action_save_as">Save as…</string>
     <string name="action_back_to_settings">Back to the settings</string>
     <string name="action_understood">Got it</string>
+    <string name="action_allow">Allow</string>
     <string name="action_close">Close</string>
 
     <!-- Pivoter. -->
@@ -207,4 +208,26 @@
     <!-- Always the same number, 50: no plural to choose. -->
     <string name="favorites_full" tools:ignore="PluralsCandidate">You already have %1$d favorites. Remove one first.</string>
     <string name="favorite_not_kept">PDF Tech would not be able to open this document again another day, so it cannot be a favorite.</string>
+
+    <!-- Les fichiers du téléphone, et l'accès à tous les fichiers. -->
+    <string name="files_phone">PDFs on this phone</string>
+    <string name="files_browse">Browse storage</string>
+    <string name="files_folder">Choose a folder</string>
+    <string name="files_folder_limits">Android does not allow choosing Downloads or the whole storage. Open a PDF directly, or turn on “Access to all files” in the menu.</string>
+    <string name="files_folder_last">Last chosen folder</string>
+    <string name="folder_unnamed">Unnamed folder</string>
+    <string name="browse_loading">Looking for documents…</string>
+    <string name="browse_gone">This folder cannot be found: deleted, moved, or on a card that was removed.</string>
+    <string name="browse_closed">Android does not give PDF Tech access to this folder.</string>
+    <string name="browse_permission">To show the PDFs on this phone, PDF Tech needs to read its storage. If nothing happens, allow it in Android settings.</string>
+    <string name="browse_only_ours">Android only shows the documents saved by PDF Tech here. For the others, go back to the main page: open a PDF, or choose a folder.</string>
+    <string name="browse_only_ours_yet">Android only shows the documents saved by PDF Tech here. To see them all, turn on “Access to all files” in the menu of the main page.</string>
+    <string name="browse_empty">No PDF here.</string>
+    <string name="browse_sort_name">Sort by name</string>
+    <string name="browse_sort_date">Sort by date</string>
+    <string name="full_title">Access to all files</string>
+    <string name="full_text">PDF Tech will be able to show every PDF on this phone and browse its folders. It sends them nowhere: it has no Internet access. Android grants this access, and you can withdraw it at any time in its settings.</string>
+    <string name="full_off">Stop using it</string>
+    <string name="full_refused">Android has not granted access to all files.</string>
+    <string name="full_withdrawn">Access to all files was withdrawn in Android settings.</string>
 </resources>

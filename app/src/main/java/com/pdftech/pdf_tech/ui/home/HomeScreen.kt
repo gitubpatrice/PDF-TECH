@@ -1,6 +1,7 @@
 package com.pdftech.pdf_tech.ui.home
 
 import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -22,10 +23,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.pdftech.pdf_tech.R
+import com.pdftech.pdf_tech.data.browse.Place
 import com.pdftech.pdf_tech.data.files.DocumentRef
-import com.pdftech.pdf_tech.ui.common.ActionMessages
 import com.pdftech.pdf_tech.ui.common.DocumentActions
+import com.pdftech.pdf_tech.ui.common.ScreenMessages
 import com.pdftech.pdf_tech.ui.common.ToolCatalog
 
 /** Les deux onglets de l'accueil (D-066, D1). */
@@ -40,12 +43,18 @@ private enum class HomeTab(@param:StringRes val title: Int, val icon: ImageVecto
 fun HomeScreen(
     onOpenTool: (ToolCatalog) -> Unit,
     onOpenDocument: (DocumentRef) -> Unit,
+    onOpenPlace: (Place) -> Unit,
     onOpenLegacy: () -> Unit,
     actions: DocumentActions = hiltViewModel(),
+    storage: StorageViewModel = hiltViewModel(),
 ) {
     var shown by rememberSaveable { mutableStateOf(HomeTab.Documents) }
+    LifecycleResumeEffect(storage) {
+        storage.check()
+        onPauseOrDispose {}
+    }
     Scaffold(
-        topBar = { TopAppBar(title = { Text(stringResource(R.string.app_name)) }, actions = { HomeMenu() }) },
+        topBar = { TopAppBar(title = { Text(stringResource(R.string.app_name)) }, actions = { HomeMenu(storage) }) },
         bottomBar = {
             NavigationBar {
                 HomeTab.entries.forEach { tab ->
@@ -59,11 +68,16 @@ fun HomeScreen(
                 }
             }
         },
-        snackbarHost = { ActionMessages(actions) },
+        snackbarHost = {
+            Column {
+                ScreenMessages(actions.message, actions::messageRead)
+                ScreenMessages(storage.message, storage::messageRead)
+            }
+        },
     ) { insets ->
         val inside = Modifier.fillMaxSize().padding(insets)
         when (shown) {
-            HomeTab.Documents -> DocumentsTab(actions, onOpenDocument, onOpenLegacy, inside)
+            HomeTab.Documents -> DocumentsTab(actions, storage, onOpenDocument, onOpenPlace, onOpenLegacy, inside)
             HomeTab.Tools -> ToolsTab(onOpenTool, inside)
         }
     }

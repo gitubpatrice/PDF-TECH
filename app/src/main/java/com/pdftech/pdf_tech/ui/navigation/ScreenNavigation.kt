@@ -5,7 +5,6 @@ import androidx.activity.compose.LocalActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.remember
-import androidx.navigation.NamedNavArgument
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
@@ -38,14 +37,17 @@ class ScreenNavigation(
     private fun isOnTop(): Boolean = controller.currentBackStackEntry?.id == entry.id
 }
 
-/** Une destination dont l'écran se déplace par sa propre [ScreenNavigation], jamais par [controller] lui-même. */
-fun NavGraphBuilder.screen(
+/**
+ * Une destination dont l'écran se déplace par sa propre [ScreenNavigation], jamais par [controller] lui-même. Il reçoit [argument],
+ * si sa route le porte.
+ */
+internal fun NavGraphBuilder.screen(
     controller: NavHostController,
     route: String,
-    arguments: List<NamedNavArgument> = emptyList(),
+    argument: TextArgument<*>? = null,
     content: @Composable ScreenNavigation.() -> Unit,
 ) {
-    composable(route, arguments) { entry ->
+    composable(argument?.patternOf(route) ?: route, listOfNotNull(argument?.declared)) { entry ->
         val activity = LocalActivity.current
         remember(controller, entry, activity) { ScreenNavigation(controller, entry, activity) }.content()
     }

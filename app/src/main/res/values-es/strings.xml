@@ -12,6 +12,7 @@
     <string name="action_save_as">Guardar como…</string>
     <string name="action_back_to_settings">Volver a los ajustes</string>
     <string name="action_understood">Entendido</string>
+    <string name="action_allow">Permitir</string>
     <string name="action_close">Cerrar</string>
 
     <!-- Pivoter. -->
@@ -204,4 +205,26 @@
     <string name="recent_not_forgotten">No se ha podido modificar la lista. Inténtelo de nuevo.</string>
     <string name="favorites_full">Ya tiene %1$d favoritos. Quite uno primero.</string>
     <string name="favorite_not_kept">PDF Tech no podría volver a abrir este documento otro día: no puede ser un favorito.</string>
+
+    <!-- Les fichiers du téléphone, et l'accès à tous les fichiers. -->
+    <string name="files_phone">PDF del teléfono</string>
+    <string name="files_browse">Explorar el almacenamiento</string>
+    <string name="files_folder">Elegir una carpeta</string>
+    <string name="files_folder_limits">Android no permite elegir Descargas ni todo el almacenamiento. Abra un PDF directamente o active «Acceso a todos los archivos» en el menú.</string>
+    <string name="files_folder_last">Última carpeta elegida</string>
+    <string name="folder_unnamed">Carpeta sin nombre</string>
+    <string name="browse_loading">Buscando documentos…</string>
+    <string name="browse_gone">No se encuentra esta carpeta: eliminada, movida o en una tarjeta retirada.</string>
+    <string name="browse_closed">Android no da a PDF Tech acceso a esta carpeta.</string>
+    <string name="browse_permission">Para mostrar los PDF del teléfono, PDF Tech debe leer su almacenamiento. Si no ocurre nada, permítalo en los ajustes de Android.</string>
+    <string name="browse_only_ours">Android solo muestra aquí los documentos guardados por PDF Tech. Para los demás, vuelva a la pantalla de inicio: abra un PDF o elija una carpeta.</string>
+    <string name="browse_only_ours_yet">Android solo muestra aquí los documentos guardados por PDF Tech. Para verlos todos, active «Acceso a todos los archivos» en el menú de la pantalla de inicio.</string>
+    <string name="browse_empty">No hay ningún PDF aquí.</string>
+    <string name="browse_sort_name">Ordenar por nombre</string>
+    <string name="browse_sort_date">Ordenar por fecha</string>
+    <string name="full_title">Acceso a todos los archivos</string>
+    <string name="full_text">PDF Tech podrá mostrar todos los PDF del teléfono y explorar sus carpetas. No los envía a ninguna parte: no tiene acceso a Internet. Es Android quien concede este acceso, y usted puede retirarlo en cualquier momento en sus ajustes.</string>
+    <string name="full_off">Dejar de usarlo</string>
+    <string name="full_refused">Android no ha concedido el acceso a todos los archivos.</string>
+    <string name="full_withdrawn">El acceso a todos los archivos se ha retirado en los ajustes de Android.</string>
 </resources>
