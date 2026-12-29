@@ -78,6 +78,8 @@ class DocumentActionsTest {
         val (refused, lent) = List(2) { DocumentRef.Provider(fickle.document("prêté-$it.pdf")) }
 
         answerTo { handOver(refused) { uiText(R.string.open_file_gone) } }
+        // Noter prend la permission aussitôt ; la liste, elle, s'écrit plus tard, et ne prouverait rien.
+        assertThat(context.contentResolver.persistedUriPermissions.map { it.uri }).doesNotContain(refused.address)
         InstrumentationRegistry.getInstrumentation().runOnMainSync { actions.handOver(lent) { null } }
 
         val noted = runBlocking { withTimeout(ANSWER_MILLIS) { recents.documents.filterNotNull().first { it.isNotEmpty() } } }

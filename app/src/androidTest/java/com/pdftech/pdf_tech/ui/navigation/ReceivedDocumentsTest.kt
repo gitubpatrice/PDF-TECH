@@ -88,10 +88,11 @@ class ReceivedDocumentsTest {
 
         instrumentation.runOnMainSync { activity.startActivity(opening(document)) }
         waitFor(NAME)
+        // Une seconde activité ramènerait aussi à l'outil, mais l'appli y serait deux fois.
+        assertThat(activity.hasWindowFocus()).isTrue()
         back()
 
         waitFor(text(R.string.document_pick))
-        assertThat(activity.hasWindowFocus()).isTrue()
     }
 
     /** Une mort de l'appli rend à l'activité l'`Intent` entier, qu'elle avait vidé : il ne s'ouvre pas une seconde fois. */
