@@ -198,12 +198,13 @@
     <string name="document_details">%1$s · %2$s</string>
     <string name="document_more">Options de « %1$s »</string>
     <string name="document_favorite">Favori</string>
+    <string name="document_favorite_named">Favori : %1$s</string>
     <string name="document_missing">Introuvable : supprimé, déplacé, ou sur une carte retirée.</string>
     <string name="document_access_lost">PDF Tech n’y a plus accès. Ouvrez-le de nouveau avec « Ouvrir un PDF ».</string>
     <string name="document_still_private">Ce document est encore dans l’espace privé de PDF Tech. Déplacez-le d’abord, depuis l’accueil.</string>
     <string name="recent_forget">Retirer de la liste</string>
     <string name="recent_forgotten">Retiré de la liste. Le fichier, lui, n’est pas supprimé.</string>
-    <string name="recent_not_forgotten">La liste n’a pas pu être modifiée. Réessayez.</string>
+    <string name="recents_not_written">La liste n’a pas pu être modifiée. Réessayez.</string>
     <string name="favorites_full">Vous avez déjà %1$d favoris. Retirez-en un d’abord.</string>
     <string name="favorite_not_kept">PDF Tech ne pourrait pas rouvrir ce document un autre jour : il ne peut pas être un favori.</string>
 
@@ -217,6 +218,7 @@
     <string name="browse_loading">Recherche des documents…</string>
     <string name="browse_gone">Ce dossier est introuvable : supprimé, déplacé, ou sur une carte retirée.</string>
     <string name="browse_closed">Android ne donne pas à PDF Tech l’accès à ce dossier.</string>
+    <string name="browse_failed">Cette liste n’a pas pu être lue. Revenez en arrière, puis réessayez.</string>
     <string name="browse_permission">Pour montrer les PDF du téléphone, PDF Tech doit lire son stockage. Si rien ne se passe, autorisez-le dans les réglages d’Android.</string>
     <string name="browse_only_ours">Android ne montre ici que les documents enregistrés par PDF Tech. Pour les autres, revenez à l’accueil : ouvrez un PDF, ou choisissez un dossier.</string>
     <string name="browse_only_ours_yet">Android ne montre ici que les documents enregistrés par PDF Tech. Pour les voir tous, allumez « Accès à tous les fichiers » dans le menu de l’accueil.</string>

@@ -49,6 +49,8 @@ sealed interface Listing {
         val documents: List<FoundDocument> = emptyList(),
         /** Android ne nous montre que les documents de PDF Tech. */
         val isOnlyOurs: Boolean = false,
+        /** Son fournisseur cherche encore : le reste va venir (D-070, 4). */
+        val isLoading: Boolean = false,
     ) : Listing
 
     /** Supprimé, déplacé, ou sur une carte retirée. */
@@ -56,6 +58,9 @@ sealed interface Listing {
 
     /** Android ne nous le laisse plus. */
     data object Closed : Listing
+
+    /** Une panne : ni vide, ni parti. */
+    data object Failed : Listing
 
     /** Sous Android 8 et 9, rien ne se lit sans la permission de stockage. */
     data object PermissionNeeded : Listing

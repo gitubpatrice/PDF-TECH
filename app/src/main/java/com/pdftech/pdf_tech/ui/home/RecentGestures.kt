@@ -33,7 +33,7 @@ internal fun RecentGestures(recent: RecentDocument, actions: DocumentActions) = 
         open = false
         gesture()
     }
-    FavoriteToggle(recent.isFavorite, onChange = { actions.favor(recent.ref, it) })
+    FavoriteToggle(recent.isFavorite, onChange = { actions.favor(recent.ref, it) }, of = nameOf(recent.info))
     Box {
         IconButton(onClick = { open = true }) {
             Icon(Icons.Outlined.MoreVert, contentDescription = stringResource(R.string.document_more, nameOf(recent.info)))

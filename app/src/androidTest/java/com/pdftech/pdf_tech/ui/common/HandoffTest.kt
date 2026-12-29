@@ -14,8 +14,6 @@ import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.common.truth.Truth.assertThat
 import com.pdftech.pdf_tech.MainActivity
-import com.pdftech.pdf_tech.R
-import com.pdftech.pdf_tech.core.uiText
 import com.pdftech.pdf_tech.data.files.PDF_TYPE
 import com.pdftech.pdf_tech.data.outputs.Destination
 import com.pdftech.pdf_tech.data.outputs.PublishTargets
@@ -55,7 +53,7 @@ class HandoffTest {
      */
     @Test
     @SdkSuppress(minSdkVersion = Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
-    fun aFileThatIsGoneIsSaidGone() {
+    fun whatAndroidRefusesToLendIsSaidSo() {
         val draft = PublishTargets(compose.activity, newClaims(compose.activity), suspended = {})
             .open(Destination.AppFolder(), count = 1, CancellationSignal())
             .create("$name.pdf", PDF_TYPE)
@@ -63,9 +61,7 @@ class HandoffTest {
         val file = draft.finish()
         assertThat(draft.remove()).isTrue()
 
-        val refusal = compose.runOnUiThread { compose.activity.openElsewhere(file.uri) }
-
-        assertThat(refusal).isEqualTo(uiText(R.string.open_file_gone))
+        assertThat(compose.runOnUiThread { compose.activity.openElsewhere(file.uri) }).isFalse()
     }
 
     /** Le choix de l'appli revient à l'utilisateur à chaque fois, et ce n'est pas nous : nous l'ouvrir de nouveau tournerait en rond. */
@@ -82,8 +78,8 @@ class HandoffTest {
         instrumentation.addMonitor(choosing)
         try {
             compose.runOnUiThread {
-                assertThat(compose.activity.openElsewhere(document)).isNull()
-                assertThat(compose.activity.share(document)).isNull()
+                assertThat(compose.activity.openElsewhere(document)).isTrue()
+                assertThat(compose.activity.share(document)).isTrue()
             }
         } finally {
             instrumentation.removeMonitor(choosing)

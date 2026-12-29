@@ -21,7 +21,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pdftech.pdf_tech.R
 import com.pdftech.pdf_tech.core.UiText
 import com.pdftech.pdf_tech.core.resolve
-import com.pdftech.pdf_tech.core.uiText
 import com.pdftech.pdf_tech.data.files.DocumentRef
 import com.pdftech.pdf_tech.ui.common.BackTopBar
 import com.pdftech.pdf_tech.ui.common.DocumentActions
@@ -33,6 +32,7 @@ import com.pdftech.pdf_tech.ui.common.ToolCard
 import com.pdftech.pdf_tech.ui.common.ToolCatalog
 import com.pdftech.pdf_tech.ui.common.openElsewhere
 import com.pdftech.pdf_tech.ui.common.share
+import com.pdftech.pdf_tech.ui.common.text
 import com.pdftech.pdf_tech.ui.theme.Spacing
 
 /** Un document, et ce qu'on peut en faire (D-066, F1). La visionneuse prendra cette place, ses gestes deviendront son menu. */
@@ -58,10 +58,10 @@ fun DocumentScreen(
             modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(insets).padding(Spacing.screen),
             verticalArrangement = Arrangement.spacedBy(Spacing.gap),
         ) {
-            val unknown = if (info == null && !details.isGone) R.string.document_loading else R.string.document_unnamed
+            val unknown = if (info == null) R.string.document_loading else R.string.document_unnamed
             Text(info?.name ?: stringResource(unknown), style = MaterialTheme.typography.headlineSmall)
             info?.size?.let { Text(UiText.Size(it).resolve()) }
-            if (details.isGone) ProblemCard(listOf(uiText(R.string.open_file_gone)))
+            details.problem?.let { ProblemCard(listOf(it.text())) }
             SectionTitle(stringResource(R.string.document_tools))
             ToolCatalog.entries.forEach { tool -> ToolCard(tool, onOpen = { onOpenTool(tool, model.ref) }) }
             OutlinedButton(onClick = { actions.handOver(model.ref, context::share) }, modifier = Modifier.fillMaxWidth()) {

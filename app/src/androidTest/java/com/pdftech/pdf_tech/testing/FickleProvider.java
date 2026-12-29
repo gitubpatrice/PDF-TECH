@@ -1,8 +1,11 @@
 package com.pdftech.pdf_tech.testing;
 
+import android.content.ContentResolver;
 import android.content.Context;
 import android.database.Cursor;
 import android.database.MatrixCursor;
+import android.net.Uri;
+import android.os.Bundle;
 import android.os.CancellationSignal;
 import android.os.Handler;
 import android.os.HandlerThread;
@@ -41,6 +44,7 @@ public final class FickleProvider extends DocumentsProvider {
     static final int CAPACITY = 100_000;
     private static final int CHUNK_BYTES = 8192;
     private static final long POLL_MILLIS = 20;
+    private static final long LOADING_MILLIS = 500;
     private static final Set<Mood> SMALL_DISKS = EnumSet.of(Mood.FullAfterAWhile, Mood.KeepsWhatItHas, Mood.LosesTheEnd);
     private static final String[] COLUMNS = {
         Document.COLUMN_DOCUMENT_ID,
@@ -82,6 +86,21 @@ public final class FickleProvider extends DocumentsProvider {
 
         /** De même, mais c'est du nom et de la taille qu'il ne dit rien, et il n'apprend pas que l'appli renonce. */
         NeverDescribes,
+
+        /** D'un document, il ne dit rien, pas même qu'il manque ; il l'ouvre quand même. */
+        SaysNothing,
+
+        /** Il montre deux fois ce que contient un dossier. */
+        RepeatsItself,
+
+        /** Il échoue à lire un dossier. */
+        BreaksWhileListing,
+
+        /** Un fournisseur en ligne : le dossier est d'abord vide, et il dit chercher encore ; puis il prévient. */
+        LoadsThenTells,
+
+        /** De même, et il oublie de prévenir. */
+        LoadsThenForgets,
     }
 
     static File folderOf(Context context) {
@@ -107,7 +126,7 @@ public final class FickleProvider extends DocumentsProvider {
     public Cursor queryDocument(String documentId, String[] projection) throws FileNotFoundException {
         while (mood == Mood.NeverDescribes) SystemClock.sleep(POLL_MILLIS);
         MatrixCursor rows = new MatrixCursor(projection == null ? COLUMNS : projection);
-        addRow(rows, documentId);
+        if (mood != Mood.SaysNothing) addRow(rows, documentId);
         return rows;
     }
 
@@ -115,10 +134,30 @@ public final class FickleProvider extends DocumentsProvider {
     public Cursor queryChildDocuments(String parentDocumentId, String[] projection, String sortOrder)
             throws FileNotFoundException {
         MatrixCursor rows = new MatrixCursor(projection == null ? COLUMNS : projection);
+        if (mood == Mood.BreaksWhileListing) throw new IllegalStateException("panne");
+        if (mood == Mood.LoadsThenTells || mood == Mood.LoadsThenForgets) return stillLoading(rows, parentDocumentId);
         boolean isRoot = parentDocumentId.equals(ROOT);
         String[] names = (isRoot ? folderOf(getContext()) : fileOf(parentDocumentId)).list();
         if (names == null) throw new FileNotFoundException("dossier absent");
-        for (String name : names) addRow(rows, isRoot ? name : parentDocumentId + "/" + name);
+        for (int turn = mood == Mood.RepeatsItself ? 2 : 1; turn > 0; turn--) {
+            for (String name : names) addRow(rows, isRoot ? name : parentDocumentId + "/" + name);
+        }
+        return rows;
+    }
+
+    /** {@code rows}, vides, et bientôt périmées : le dossier sera là un instant plus tard. */
+    private Cursor stillLoading(MatrixCursor rows, String folder) {
+        Uri address = DocumentsContract.buildChildDocumentsUri(getContext().getPackageName() + ".documents", folder);
+        ContentResolver resolver = getContext().getContentResolver();
+        boolean tells = mood == Mood.LoadsThenTells;
+        Bundle state = new Bundle();
+        state.putBoolean(DocumentsContract.EXTRA_LOADING, true);
+        rows.setExtras(state);
+        rows.setNotificationUri(resolver, address);
+        proxies.postDelayed(() -> {
+            mood = Mood.Obliging;
+            if (tells) resolver.notifyChange(address, null);
+        }, LOADING_MILLIS);
         return rows;
     }
 

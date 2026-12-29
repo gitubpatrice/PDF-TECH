@@ -35,8 +35,13 @@ fun ChoiceCard(title: String, icon: ImageVector, onOpen: () -> Unit, summary: St
 fun ToolCard(tool: ToolCatalog, onOpen: () -> Unit) =
     ChoiceCard(stringResource(tool.title), tool.icon, onOpen, summary = stringResource(tool.summary))
 
-/** L'étoile d'un document ; TalkBack dit « coché » ou non, le nom du geste ne change donc pas. */
+/**
+ * L'étoile d'un document ; TalkBack dit « coché » ou non, le nom du geste ne change donc pas. [of] le nomme, dans une liste où
+ * chaque document a la sienne.
+ */
 @Composable
-fun FavoriteToggle(isFavorite: Boolean, onChange: (Boolean) -> Unit) = IconToggleButton(checked = isFavorite, onCheckedChange = onChange) {
-    Icon(if (isFavorite) Icons.Filled.Star else Icons.Outlined.StarBorder, contentDescription = stringResource(R.string.document_favorite))
-}
+fun FavoriteToggle(isFavorite: Boolean, onChange: (Boolean) -> Unit, of: String? = null) =
+    IconToggleButton(checked = isFavorite, onCheckedChange = onChange) {
+        val said = if (of == null) stringResource(R.string.document_favorite) else stringResource(R.string.document_favorite_named, of)
+        Icon(if (isFavorite) Icons.Filled.Star else Icons.Outlined.StarBorder, contentDescription = said)
+    }

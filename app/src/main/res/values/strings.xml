@@ -199,12 +199,13 @@
     <string name="document_details">%1$s · %2$s</string>
     <string name="document_more">Options for “%1$s”</string>
     <string name="document_favorite">Favorite</string>
+    <string name="document_favorite_named">Favorite: %1$s</string>
     <string name="document_missing">Not found: deleted, moved, or on a card that was removed.</string>
     <string name="document_access_lost">PDF Tech no longer has access to it. Open it again with “Open a PDF”.</string>
     <string name="document_still_private">This document is still in PDF Tech’s private storage. Move it first, from the app’s main page.</string>
     <string name="recent_forget">Remove from the list</string>
     <string name="recent_forgotten">Removed from the list. The file itself has not been deleted.</string>
-    <string name="recent_not_forgotten">The list could not be changed. Try again.</string>
+    <string name="recents_not_written">The list could not be changed. Try again.</string>
     <!-- Always the same number, 50: no plural to choose. -->
     <string name="favorites_full" tools:ignore="PluralsCandidate">You already have %1$d favorites. Remove one first.</string>
     <string name="favorite_not_kept">PDF Tech would not be able to open this document again another day, so it cannot be a favorite.</string>
@@ -219,6 +220,7 @@
     <string name="browse_loading">Looking for documents…</string>
     <string name="browse_gone">This folder cannot be found: deleted, moved, or on a card that was removed.</string>
     <string name="browse_closed">Android does not give PDF Tech access to this folder.</string>
+    <string name="browse_failed">This list could not be read. Go back, then try again.</string>
     <string name="browse_permission">To show the PDFs on this phone, PDF Tech needs to read its storage. If nothing happens, allow it in Android settings.</string>
     <string name="browse_only_ours">Android only shows the documents saved by PDF Tech here. For the others, go back to the main page: open a PDF, or choose a folder.</string>
     <string name="browse_only_ours_yet">Android only shows the documents saved by PDF Tech here. To see them all, turn on “Access to all files” in the menu of the main page.</string>

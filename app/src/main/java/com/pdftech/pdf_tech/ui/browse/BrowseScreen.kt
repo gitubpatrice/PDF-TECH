@@ -18,6 +18,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -46,18 +47,20 @@ fun BrowseScreen(
     onBack: () -> Unit,
     model: BrowseViewModel = hiltViewModel(),
 ) {
-    val listing by model.listing.collectAsStateWithLifecycle()
+    val shown by model.shown.collectAsStateWithLifecycle()
     var searched by rememberSaveable { mutableStateOf("") }
-    var order by rememberSaveable { mutableStateOf(if (model.place == Place.Phone) FileOrder.Newest else FileOrder.Name) }
+    var order by rememberSaveable { mutableStateOf(model.firstOrder) }
     LifecycleResumeEffect(model) {
         model.refresh()
-        onPauseOrDispose {}
+        onPauseOrDispose { model.pause() }
     }
+    LaunchedEffect(model, searched, order) { model.show(searched, order) }
+    val files = shown
     val allow = afterAskingSharedStorage(model::refresh)
     Scaffold(
         topBar = {
-            BackTopBar(titleOf(model.place, listing), onBack) {
-                if ((listing as? Listing.Found)?.documents.orEmpty().size > 1) OrderToggle(order, onChange = { order = it })
+            BackTopBar(titleOf(model.place, files?.listing), onBack) {
+                if ((files?.listing as? Listing.Found)?.documents.orEmpty().size > 1) OrderToggle(order, onChange = { order = it })
             }
         },
     ) { insets ->
@@ -66,20 +69,25 @@ fun BrowseScreen(
             contentPadding = PaddingValues(Spacing.screen),
             verticalArrangement = Arrangement.spacedBy(Spacing.gap),
         ) {
-            when (val found = listing) {
+            when (val listing = files?.listing) {
                 null -> note(R.string.browse_loading)
                 Listing.Gone -> note(R.string.browse_gone)
                 Listing.Closed -> note(R.string.browse_closed)
+                Listing.Failed -> note(R.string.browse_failed)
                 Listing.PermissionNeeded -> {
                     note(R.string.browse_permission)
                     item { Button(onClick = allow) { Text(stringResource(R.string.action_allow)) } }
                 }
                 is Listing.Found -> {
-                    if (found.isOnlyOurs) note(if (model.canSeeAll) R.string.browse_only_ours_yet else R.string.browse_only_ours)
+                    if (listing.isOnlyOurs) note(if (model.canSeeAll) R.string.browse_only_ours_yet else R.string.browse_only_ours)
                     item { SearchField(R.string.search_documents, searched, onSearch = { searched = it }) }
-                    contents(found, searched, order, onOpenPlace) { ref ->
+                    contents(files, onOpenPlace) { ref ->
                         model.opened(ref)
                         onOpenDocument(ref)
+                    }
+                    when {
+                        listing.isLoading -> note(R.string.browse_loading)
+                        files.isEmpty -> note(if (searched.isBlank()) R.string.browse_empty else R.string.search_nothing)
                     }
                 }
             }
@@ -89,21 +97,12 @@ fun BrowseScreen(
 
 private fun LazyListScope.note(@StringRes text: Int) = item { Text(stringResource(text)) }
 
-private fun LazyListScope.contents(
-    found: Listing.Found,
-    searched: String,
-    order: FileOrder,
-    onOpenPlace: (Place) -> Unit,
-    onOpenDocument: (DocumentRef) -> Unit,
-) {
-    val folders = found.folders.shown(searched)
-    val documents = found.documents.shown(searched, order)
-    if (folders.isEmpty() && documents.isEmpty()) note(if (searched.isBlank()) R.string.browse_empty else R.string.search_nothing)
-    items(folders, key = { it.place.toString() }) { folder ->
+private fun LazyListScope.contents(shown: ShownFiles, onOpenPlace: (Place) -> Unit, onOpenDocument: (DocumentRef) -> Unit) {
+    items(shown.folders, key = { it.place.toString() }) { folder ->
         val name = folder.name.ifEmpty { stringResource(R.string.folder_unnamed) }
         ChoiceCard(name, Icons.Outlined.Folder, onOpen = { onOpenPlace(folder.place) })
     }
-    items(documents, key = { it.ref.toString() }) { document ->
+    items(shown.documents, key = { it.ref.toString() }) { document ->
         DocumentRow(document.info, document.modifiedAt, onOpen = { onOpenDocument(document.ref) })
     }
 }
@@ -123,5 +122,9 @@ private fun OrderToggle(order: FileOrder, onChange: (FileOrder) -> Unit) = when 
 private fun titleOf(place: Place, listing: Listing?): String = when (place) {
     Place.Phone -> stringResource(R.string.files_phone)
     Place.Volumes -> stringResource(R.string.files_browse)
-    is Place.Disk, is Place.Tree -> (listing as? Listing.Found)?.name.orEmpty()
+    is Place.Disk, is Place.Tree -> when (listing) {
+        null -> ""
+        is Listing.Found -> listing.name
+        else -> null
+    } ?: stringResource(R.string.folder_unnamed)
 }

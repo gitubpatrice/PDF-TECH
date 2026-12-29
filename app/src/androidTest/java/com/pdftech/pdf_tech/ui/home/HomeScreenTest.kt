@@ -95,6 +95,8 @@ class HomeScreenTest {
         back()
         search(name)
         waitFor(text(R.string.home_favorites))
+        // Dans une liste, chaque étoile dit de quel document (D-070, 13).
+        compose.onNodeWithContentDescription(text(R.string.document_favorite_named, name)).assertIsOn()
 
         more().performClick()
         button(R.string.recent_forget).performClick()

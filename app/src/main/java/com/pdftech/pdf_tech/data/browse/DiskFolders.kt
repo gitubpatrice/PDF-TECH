@@ -29,19 +29,24 @@ internal class DiskFolders(private val context: Context, private val access: Sto
         if (access.full != FullAccess.On) return Listing.Closed
         val entries = if (volumes.holds(directory)) directory.listFiles() else null
         return when {
-            entries != null -> Found(directory, volumes, cancellation).among(entries.filterNot(File::isHidden))
+            entries != null ->
+                Found(volumes, context.ownOutputs(cancellation), cancellation).among(directory, entries.filterNot(File::isHidden))
             directory.exists() -> Listing.Closed
             else -> Listing.Gone
         }
     }
 
     private class Found(
-        private val directory: File,
         private val volumes: List<SharedVolume>,
+        private val ours: Map<String, DocumentRef.Provider>,
         private val cancellation: CancellationSignal,
     ) {
-        fun among(entries: List<File>): Listing {
-            val (folders, files) = entries.onEach { cancellation.throwIfCanceled() }.partition(File::isDirectory)
+        /** L'annulation se regarde à chaque fichier : chacun coûte un accès au disque. */
+        fun among(directory: File, entries: List<File>): Listing {
+            val (folders, files) = entries.partition {
+                cancellation.throwIfCanceled()
+                it.isDirectory
+            }
             return Listing.Found(
                 // Le dossier d'un volume porte un numéro ; l'utilisateur ne connaît que le nom du volume.
                 name = volumes.find { it.directory == directory }?.name ?: directory.name,
@@ -50,10 +55,13 @@ internal class DiskFolders(private val context: Context, private val access: Sto
             )
         }
 
-        private fun documentOf(file: File) = FoundDocument(
-            ref = DocumentRef.Local(file.path),
-            info = DocumentInfo(FileNames.safe(file.name), file.length()),
-            modifiedAt = Instant.ofEpochMilli(file.lastModified()),
-        )
+        private fun documentOf(file: File): FoundDocument {
+            cancellation.throwIfCanceled()
+            return FoundDocument(
+                ref = ours[file.path] ?: DocumentRef.Local(file.path),
+                info = DocumentInfo(FileNames.safe(file.name), file.length()),
+                modifiedAt = Instant.ofEpochMilli(file.lastModified()),
+            )
+        }
     }
 }

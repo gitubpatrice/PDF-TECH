@@ -19,8 +19,6 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.filterNotNull
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -50,7 +48,7 @@ class StorageViewModel @Inject constructor(
     /** Relit la permission : l'utilisateur revient peut-être des réglages d'Android. Retirée, cela se dit une fois. */
     fun check() {
         viewModelScope.launch {
-            settings.settings.filterNotNull().first()
+            access.awaitSettings()
             if (access.full == FullAccess.Withdrawn) turn(isOn = false, uiText(R.string.full_withdrawn))
             full.value = access.full
         }

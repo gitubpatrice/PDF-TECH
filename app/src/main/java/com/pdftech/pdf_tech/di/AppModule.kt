@@ -3,6 +3,7 @@ package com.pdftech.pdf_tech.di
 import android.content.Context
 import android.util.Log
 import com.pdftech.pdf_tech.core.AppScope
+import com.pdftech.pdf_tech.core.ComputeDispatcher
 import com.pdftech.pdf_tech.core.IoDispatcher
 import com.pdftech.pdf_tech.core.StartupGate
 import com.pdftech.pdf_tech.data.work.WorkFolders
@@ -26,6 +27,10 @@ object AppModule {
     @Provides
     @IoDispatcher
     fun io(): CoroutineDispatcher = Dispatchers.IO
+
+    @Provides
+    @ComputeDispatcher
+    fun compute(): CoroutineDispatcher = Dispatchers.Default
 
     /** Une exception que rien n'a prise ne finit que son travail : sans gestionnaire, elle tuerait l'appli entière. */
     @Provides

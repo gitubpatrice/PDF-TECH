@@ -21,6 +21,8 @@ class OwnOutputs(private val context: Context) {
     private val folder = "essai-${System.nanoTime()}"
     private val onDisk = PublicFiles("PDF Tech/$folder")
 
+    val directory: File get() = onDisk.directory
+
     /** Publie [name], et rend l'adresse que les récents en garderaient. */
     fun publish(name: String): DocumentRef {
         allowSharedStorage()

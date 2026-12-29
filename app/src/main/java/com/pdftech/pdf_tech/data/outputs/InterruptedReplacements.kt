@@ -4,9 +4,9 @@ import android.content.Context
 import android.net.Uri
 import com.pdftech.pdf_tech.core.IoDispatcher
 import com.pdftech.pdf_tech.core.loadOrFailure
+import com.pdftech.pdf_tech.core.toTheEnd
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -74,7 +74,7 @@ class InterruptedReplacements internal constructor(
         found.update { it + SuspendedReplacement(replacement.id, replacement.story()?.name) }
 
     /** Remet le document [id] comme il était ; faux si ce n'est pas possible, et rien n'est oublié. */
-    suspend fun restore(id: String): Boolean = toTheEnd {
+    suspend fun restore(id: String): Boolean = toTheEnd(io) {
         val replacement = Replacement.of(folder, id)
         loadOrFailure { replacement.restore(documents) }.onSuccess { close(replacement) }.isSuccess
     }
@@ -96,7 +96,7 @@ class InterruptedReplacements internal constructor(
     }
 
     /** L'utilisateur n'a plus besoin de la copie du document [id]. */
-    suspend fun delete(id: String) = toTheEnd { close(Replacement.of(folder, id)) }
+    suspend fun delete(id: String) = toTheEnd(io) { close(Replacement.of(folder, id)) }
 
     /** Vrai si le document est dans un état connu : le nouveau, l'ancien, ou l'ancien remis parce qu'il était vide. */
     private suspend fun isOver(replacement: Replacement): Boolean = loadOrFailure {
@@ -121,7 +121,4 @@ class InterruptedReplacements internal constructor(
         }
         found.update { all -> all.filterNot { it.id == replacement.id } }
     }
-
-    /** L'écran quitté ou non : une remise coupée laisserait le document à moitié écrit. */
-    private suspend fun <T> toTheEnd(work: suspend () -> T): T = withContext(NonCancellable) { withContext(io) { work() } }
 }

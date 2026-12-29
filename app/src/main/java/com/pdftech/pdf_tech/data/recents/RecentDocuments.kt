@@ -46,8 +46,11 @@ enum class FavoriteAnswer {
     /** Les favoris sont au complet ([MAX_FAVORITES]). */
     Full,
 
-    /** Ce document ne se rouvrirait pas un autre jour, ou rien n'a pu s'écrire. */
+    /** Ce document ne se rouvrirait pas un autre jour. */
     NotKept,
+
+    /** Le Keystore, ou le disque, n'a pas répondu. */
+    NotWritten,
 }
 
 /**
@@ -75,9 +78,12 @@ class RecentDocuments internal constructor(
     /** Un changement après l'autre : le dernier écrit est aussi le dernier à dire ce qui se garde. */
     private val changing = Mutex()
 
-    /** Nul tant qu'ils ne sont pas lus. Vide tant que le Keystore ne répond pas ; la liste gardée, elle, reste intacte. */
+    /**
+     * Nul tant qu'ils ne sont pas lus, ou que le Keystore ne répond pas : une liste vide affirmerait qu'il n'y en a aucun (D-070,
+     * 12). La liste gardée, elle, reste intacte.
+     */
     val documents: StateFlow<List<RecentDocument>?> = data.data
-        .map { preferences -> loadOrFailure { entry.of(preferences) }.getOrDefault(emptyList()) }
+        .map { preferences -> loadOrFailure { entry.of(preferences) }.getOrNull() }
         .flowOn(io)
         .stateIn(scope, SharingStarted.Lazily, null)
 
@@ -121,7 +127,8 @@ class RecentDocuments internal constructor(
 
     /** [ref] devient un favori, ou cesse de l'être ; hors de la liste, il y entre d'abord. */
     suspend fun favor(ref: DocumentRef, isFavorite: Boolean): FavoriteAnswer {
-        if (documents.filterNotNull().first().none { it.ref == ref }) add(ref).join()
+        val known = loadOrFailure { withContext(io) { entry.of(data.data.first()) } }.getOrNull()
+        if (known?.none { it.ref == ref } == true) add(ref).join()
         var answer = FavoriteAnswer.NotKept
         val isWritten = change { recents ->
             val favored = recents.favored(ref, isFavorite)
@@ -132,7 +139,12 @@ class RecentDocuments internal constructor(
             }
             favored ?: recents
         }
-        return if (isWritten) answer else FavoriteAnswer.NotKept
+        return when {
+            !isWritten -> FavoriteAnswer.NotWritten
+            // Il se rouvrirait : c'est son entrée dans la liste qui n'a pas pu s'écrire.
+            answer == FavoriteAnswer.NotKept && states.willReopen(ref) -> FavoriteAnswer.NotWritten
+            else -> answer
+        }
     }
 
     /** Le document [from] est maintenant [to]. Faux si rien n'a pu s'écrire. */

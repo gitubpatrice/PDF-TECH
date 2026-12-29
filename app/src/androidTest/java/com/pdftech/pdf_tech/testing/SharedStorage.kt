@@ -39,6 +39,8 @@ class PublicFiles(private val folder: String) {
     @Suppress("DEPRECATION") // Le chemin réel, que l'utilisateur voit dans son explorateur.
     private val root = File(Environment.getExternalStorageDirectory(), Environment.DIRECTORY_DOCUMENTS).path
 
+    val directory = File(root, folder)
+
     /** Les noms des fichiers de [folder], fichiers de travail compris. */
     fun names(): List<String> = shell("find $root -type f").lines()
         .filter { it.startsWith("$root/$folder/") }

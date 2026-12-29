@@ -14,3 +14,8 @@ annotation class AppScope
 @Qualifier
 @Retention(AnnotationRetention.BINARY)
 annotation class IoDispatcher
+
+/** Le dispatcher de ce qui calcule longtemps : trier des milliers de noms. */
+@Qualifier
+@Retention(AnnotationRetention.BINARY)
+annotation class ComputeDispatcher

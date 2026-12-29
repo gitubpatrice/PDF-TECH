@@ -42,26 +42,38 @@ class Documents @Inject constructor(
         loadOrFailure {
             when (ref) {
                 is DocumentRef.Provider -> describeForeign(ref.address)
-                is DocumentRef.Local -> describeLocal(File(ref.path))
+                is DocumentRef.Local -> File(ref.path).takeIf(File::isFile)?.let { DocumentInfo(FileNames.safe(it.name), it.length()) }
             }
         }.getOrNull() ?: NOTHING_SAID
     }
 
+    /**
+     * Ce qui empêche d'ouvrir [ref] ; nul si rien. Il s'ouvre pour le savoir : seulement quand son fournisseur n'en dit rien, ce qui
+     * ne prouve pas qu'il soit parti (D-070, 2).
+     */
+    suspend fun problemOf(ref: DocumentRef): InputProblem? = withContext(io) {
+        loadOrFailure {
+            when (val opening = cancelling { signal -> open(ref, signal) }) {
+                is InputOpening.Opened -> null.also { opening.descriptor.close() }
+                is InputOpening.Unavailable -> opening.problem
+            }
+        }.getOrElse { InputProblem.OPEN_FAILED }
+    }
+
     /** L'ouvreur que le moteur appelle, pour les entrées [refs] d'une demande. Ce qu'il lève d'autre y devient `OPEN_FAILED`. */
     fun opener(refs: Map<InputRef, DocumentRef>): InputOpener = InputOpener { input, cancellation ->
-        when (val ref = refs.getValue(input)) {
-            is DocumentRef.Provider -> openForeign(ref.address, cancellation)
-            is DocumentRef.Local -> openLocal(File(ref.path))
-        }
+        open(refs.getValue(input), cancellation)
     }
 
     /**
      * L'adresse où une autre appli lira [ref], si on la lui prête ; nul s'il ne se prête pas : un document de la 1.x encore
-     * privé, qui se déplace d'abord (D-066, F4).
+     * privé, qui se déplace d'abord (D-066, F4), ou une adresse de notre fournisseur venue d'ailleurs que de nous (D-070, 9).
      */
-    suspend fun lend(ref: DocumentRef): Uri? = when (ref) {
-        is DocumentRef.Provider -> ref.address
-        is DocumentRef.Local -> withContext(io) { context.lentAddressOf(File(ref.path)) }
+    suspend fun lend(ref: DocumentRef): Uri? = withContext(io) {
+        when (ref) {
+            is DocumentRef.Provider -> ref.address.takeIf(::isForeignContent)
+            is DocumentRef.Local -> context.lentAddressOf(File(ref.path))
+        }
     }
 
     private suspend fun describeForeign(uri: Uri): DocumentInfo? {
@@ -69,8 +81,10 @@ class Documents @Inject constructor(
         return cancelling { signal -> context.describeProviderFile(uri, signal) }
     }
 
-    private fun describeLocal(file: File): DocumentInfo? =
-        if (file.isFile) DocumentInfo(FileNames.safe(file.name), file.length()) else null
+    private fun open(ref: DocumentRef, cancellation: CancellationSignal): InputOpening = when (ref) {
+        is DocumentRef.Provider -> openForeign(ref.address, cancellation)
+        is DocumentRef.Local -> openLocal(File(ref.path))
+    }
 
     private fun openForeign(uri: Uri, cancellation: CancellationSignal): InputOpening = try {
         if (isForeignContent(uri)) {

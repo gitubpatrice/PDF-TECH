@@ -10,6 +10,10 @@ import com.pdftech.pdf_tech.data.files.DocumentInfo
 import com.pdftech.pdf_tech.data.files.DocumentRef
 import com.pdftech.pdf_tech.data.files.FileNames
 import com.pdftech.pdf_tech.data.files.PDF_TYPE
+import com.pdftech.pdf_tech.data.files.isOwnedBy
+import com.pdftech.pdf_tech.data.files.number
+import com.pdftech.pdf_tech.data.files.text
+import java.io.IOException
 import java.time.Instant
 
 /** Tous les volumes ; le nom qu'Android 8 et 9 donnent déjà à leur seul catalogue. */
@@ -29,11 +33,11 @@ internal class PhoneDocuments(private val context: Context, private val access: 
             arrayOf(PDF_TYPE),
             "${FileColumns.DATE_MODIFIED} DESC",
             cancellation,
-        )
-        val found = rows?.use { row ->
+        ) ?: throw IOException("MediaStore ne répond pas")
+        val found = rows.use { row ->
             generateSequence { if (row.moveToNext()) row else null }.mapNotNull { documentAt(it, seesAll) }.toList()
         }
-        return Listing.Found(documents = found.orEmpty(), isOnlyOurs = !seesAll)
+        return Listing.Found(documents = found, isOnlyOurs = !seesAll)
     }
 
     @Suppress("DEPRECATION") // DATA : comme pour [COLUMNS].
@@ -50,10 +54,9 @@ internal class PhoneDocuments(private val context: Context, private val access: 
      * Android 10, celle de leur publication ; pour les autres, leur chemin, que l'appli ne lit que si elle voit tout.
      */
     private fun refAt(row: Cursor, seesAll: Boolean): DocumentRef? {
-        val isOurs = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && row.text(FileColumns.OWNER_PACKAGE_NAME) == context.packageName
         val id = row.number(FileColumns._ID)
         return when {
-            isOurs && id != null -> DocumentRef.Provider(MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY, id))
+            id != null && row.isOwnedBy(context) -> ownOutputAt(id)
             seesAll -> row.text(FileColumns.DATA)?.let(DocumentRef::Local)
             else -> null
         }

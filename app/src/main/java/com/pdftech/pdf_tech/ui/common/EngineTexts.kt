@@ -75,7 +75,7 @@ fun Failure.text(): UiText = when (this) {
     is Failure.InputUnavailable -> problem.text()
 }
 
-private fun InputProblem.text(): UiText = when (this) {
+fun InputProblem.text(): UiText = when (this) {
     InputProblem.NOT_FOUND -> uiText(R.string.input_not_found)
     InputProblem.ACCESS_LOST -> uiText(R.string.input_access_lost)
     InputProblem.OPEN_FAILED, InputProblem.READ_FAILED -> uiText(R.string.input_not_read)

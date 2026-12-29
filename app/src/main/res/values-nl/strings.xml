@@ -194,12 +194,13 @@
     <string name="document_details">%1$s · %2$s</string>
     <string name="document_more">Opties voor ‘%1$s’</string>
     <string name="document_favorite">Favoriet</string>
+    <string name="document_favorite_named">Favoriet: %1$s</string>
     <string name="document_missing">Niet gevonden: verwijderd, verplaatst of op een kaart die is uitgenomen.</string>
     <string name="document_access_lost">PDF Tech heeft er geen toegang meer toe. Open het opnieuw met ‘Een pdf openen’.</string>
     <string name="document_still_private">Dit document staat nog in de privéopslag van PDF Tech. Verplaats het eerst vanaf het startscherm.</string>
     <string name="recent_forget">Uit de lijst halen</string>
     <string name="recent_forgotten">Uit de lijst gehaald. Het bestand zelf is niet verwijderd.</string>
-    <string name="recent_not_forgotten">De lijst kon niet worden gewijzigd. Probeer het opnieuw.</string>
+    <string name="recents_not_written">De lijst kon niet worden gewijzigd. Probeer het opnieuw.</string>
     <string name="favorites_full">U hebt al %1$d favorieten. Haal er eerst een weg.</string>
     <string name="favorite_not_kept">PDF Tech zou dit document op een andere dag niet opnieuw kunnen openen: het kan geen favoriet zijn.</string>
 
@@ -213,6 +214,7 @@
     <string name="browse_loading">Documenten zoeken…</string>
     <string name="browse_gone">Deze map is niet gevonden: verwijderd, verplaatst of op een kaart die is uitgenomen.</string>
     <string name="browse_closed">Android geeft PDF Tech geen toegang tot deze map.</string>
+    <string name="browse_failed">Deze lijst kon niet worden gelezen. Ga terug en probeer het opnieuw.</string>
     <string name="browse_permission">Om de pdf’s op de telefoon te tonen, moet PDF Tech de opslag lezen. Gebeurt er niets, sta het dan toe in de instellingen van Android.</string>
     <string name="browse_only_ours">Android toont hier alleen de documenten die PDF Tech heeft opgeslagen. Ga voor de andere terug naar het startscherm: open een pdf of kies een map.</string>
     <string name="browse_only_ours_yet">Android toont hier alleen de documenten die PDF Tech heeft opgeslagen. Zet ‘Toegang tot alle bestanden’ aan in het menu van het startscherm om ze allemaal te zien.</string>

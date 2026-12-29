@@ -30,6 +30,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import com.pdftech.pdf_tech.R
 import com.pdftech.pdf_tech.core.UiText
 import com.pdftech.pdf_tech.core.resolve
+import com.pdftech.pdf_tech.core.uiText
 import com.pdftech.pdf_tech.data.files.DocumentRef
 import com.pdftech.pdf_tech.data.outputs.Destination
 import com.pdftech.pdf_tech.engine.contract.Consequence
@@ -124,16 +125,17 @@ internal fun FinishedPanel(
 @Composable
 private fun SavedFiles(saved: Saved, onOpen: (DocumentRef) -> Unit) {
     val context = LocalContext.current
-    var refusal by remember(saved) { mutableStateOf<UiText?>(null) }
+    var isGone by remember(saved) { mutableStateOf(false) }
     val file = saved.files.first()
     Title(stringResource(R.string.saved_title))
     Text(file.name, style = MaterialTheme.typography.bodyLarge)
     if (saved.destination is Destination.AppFolder) Text(stringResource(R.string.saved_in_app_folder))
-    refusal?.let { ProblemCard(listOf(it)) }
+    if (isGone) ProblemCard(listOf(uiText(R.string.open_file_gone)))
     Button(onClick = { onOpen(file.ref) }, modifier = Modifier.fillMaxWidth()) {
         Text(stringResource(R.string.action_open))
     }
-    OutlinedButton(onClick = { refusal = context.share(file.uri) }, modifier = Modifier.fillMaxWidth()) {
+    // Notre sortie : seule une disparue, supprimée depuis dans une autre appli, ne se prête plus.
+    OutlinedButton(onClick = { isGone = !context.share(file.uri) }, modifier = Modifier.fillMaxWidth()) {
         Text(stringResource(R.string.action_share))
     }
 }

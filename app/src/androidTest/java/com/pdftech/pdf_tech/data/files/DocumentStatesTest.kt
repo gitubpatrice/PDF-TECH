@@ -1,18 +1,11 @@
 package com.pdftech.pdf_tech.data.files
 
-import android.content.ContentProvider
-import android.content.ContentResolver
-import android.content.ContentValues
 import android.content.Context
-import android.content.ContextWrapper
-import android.content.pm.ProviderInfo
-import android.database.Cursor
-import android.net.Uri
+import android.database.MatrixCursor
 import android.os.Build
 import android.os.CancellationSignal
 import android.provider.DocumentsContract
-import android.provider.MediaStore
-import androidx.annotation.RequiresApi
+import android.provider.MediaStore.MediaColumns
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.filters.SdkSuppress
 import com.google.common.truth.Truth.assertThat
@@ -22,6 +15,7 @@ import com.pdftech.pdf_tech.testing.FickleDocuments
 import com.pdftech.pdf_tech.testing.FickleProvider.Mood
 import com.pdftech.pdf_tech.testing.PublicFiles
 import com.pdftech.pdf_tech.testing.allowSharedStorage
+import com.pdftech.pdf_tech.testing.facingMediaStore
 import com.pdftech.pdf_tech.testing.giveBackAllAccess
 import com.pdftech.pdf_tech.testing.newClaims
 import kotlinx.coroutines.Dispatchers
@@ -102,11 +96,46 @@ class DocumentStatesTest {
     fun aMediaStoreThatRefusesIsNotADeletedDocument() {
         val ref = DocumentRef.Provider("content://media/external/file/1")
 
-        val closed = mediaStoreOf { throw SecurityException("sans permission") }
-        val removed = mediaStoreOf { throw IllegalArgumentException("volume inconnu") }
+        val closed = context.facingMediaStore { throw SecurityException("sans permission") }
+        val removed = context.facingMediaStore { throw IllegalArgumentException("volume inconnu") }
 
         assertThat(stateOf(ref, closed)).isEqualTo(DocumentState.AccessLost)
         assertThat(stateOf(ref, removed)).isEqualTo(DocumentState.Missing)
+    }
+
+    /** Vue par l'accès complet, une ligne qui n'est pas à nous disparaîtrait avec lui (D-070, 3). */
+    @Test
+    @SdkSuppress(minSdkVersion = Build.VERSION_CODES.Q)
+    fun onlyOurOwnRowsWillReopen() {
+        val (ours, other, twisted) = listOf("1", "2", "tordue")
+            .map { DocumentRef.Provider("content://media/external/file/$it") }
+        val full = context.facingMediaStore {
+            MatrixCursor(arrayOf(MediaColumns._ID, MediaColumns.OWNER_PACKAGE_NAME)).apply {
+                addRow(arrayOf<Any>(1L, context.packageName))
+                addRow(arrayOf<Any>(2L, "com.example"))
+            }
+        }
+
+        val states = runBlocking { states(full).of(listOf(ours, other, twisted)) }
+
+        assertThat(states).containsExactly(
+            ours,
+            DocumentState.Available,
+            other,
+            DocumentState.AccessLost,
+            twisted,
+            DocumentState.Missing,
+        )
+    }
+
+    /** Une adresse sans numéro ne désigne rien, et se demanderait à tort ; et une panne n'affirme rien (D-070, 10). */
+    @Test
+    @SdkSuppress(minSdkVersion = Build.VERSION_CODES.Q)
+    fun nothingIsSaidOfWhatCouldNotBeRead() {
+        val mute = context.facingMediaStore { null }
+
+        assertThat(runBlocking { states(mute).of(listOf(DocumentRef.Provider("content://media/external/file/1"))) }).isEmpty()
+        assertThat(stateOf(DocumentRef.Provider("content://media/external/file/tordue"), mute)).isEqualTo(DocumentState.Missing)
     }
 
     /** Prêté pour cette fois par une autre appli, il est bien là : le dire introuvable empêcherait de le partager (D-068, 5). */
@@ -149,29 +178,6 @@ class DocumentStatesTest {
         runBlocking { states(context).of(refs.toList()) }
 
     private fun states(context: Context) = DocumentStates(context, access, Documents(this.context, Dispatchers.IO), Dispatchers.IO)
-
-    /** L'appli, devant un MediaStore qui répond [answer]. */
-    @RequiresApi(Build.VERSION_CODES.Q)
-    private fun mediaStoreOf(answer: () -> Cursor?): Context {
-        val provider = object : ContentProvider() {
-            override fun onCreate() = true
-
-            override fun query(uri: Uri, columns: Array<String>?, where: String?, values: Array<String>?, order: String?) = answer()
-
-            override fun getType(uri: Uri): String? = null
-
-            override fun insert(uri: Uri, values: ContentValues?): Uri? = null
-
-            override fun delete(uri: Uri, where: String?, values: Array<String>?) = 0
-
-            override fun update(uri: Uri, content: ContentValues?, where: String?, values: Array<String>?) = 0
-        }
-        provider.attachInfo(context, ProviderInfo().apply { authority = MediaStore.AUTHORITY })
-        val resolver = ContentResolver.wrap(provider)
-        return object : ContextWrapper(context) {
-            override fun getContentResolver(): ContentResolver = resolver
-        }
-    }
 
     private companion object {
         /** Interrogé, le muet tiendrait le test. */

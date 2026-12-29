@@ -115,6 +115,7 @@ class DocumentsTest {
         for (uri in hostile) {
             assertThat(open(uri)).isEqualTo(InputOpening.Unavailable(InputProblem.OPEN_FAILED))
             assertThat(documents.received(uri)).isNull()
+            assertThat(lend(DocumentRef.Provider(uri))).isNull()
         }
         secret.delete()
     }

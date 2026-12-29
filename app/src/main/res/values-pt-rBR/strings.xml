@@ -198,12 +198,13 @@
     <string name="document_details">%1$s · %2$s</string>
     <string name="document_more">Opções de “%1$s”</string>
     <string name="document_favorite">Favorito</string>
+    <string name="document_favorite_named">Favorito: %1$s</string>
     <string name="document_missing">Não encontrado: excluído, movido ou em um cartão removido.</string>
     <string name="document_access_lost">O PDF Tech não tem mais acesso a ele. Abra-o novamente com “Abrir um PDF”.</string>
     <string name="document_still_private">Este documento ainda está no espaço privado do PDF Tech. Mova-o primeiro, na tela inicial.</string>
     <string name="recent_forget">Remover da lista</string>
     <string name="recent_forgotten">Removido da lista. O arquivo não foi excluído.</string>
-    <string name="recent_not_forgotten">Não foi possível alterar a lista. Tente novamente.</string>
+    <string name="recents_not_written">Não foi possível alterar a lista. Tente novamente.</string>
     <string name="favorites_full">Você já tem %1$d favoritos. Remova um primeiro.</string>
     <string name="favorite_not_kept">O PDF Tech não conseguiria abrir este documento novamente em outro dia: ele não pode ser um favorito.</string>
 
@@ -217,6 +218,7 @@
     <string name="browse_loading">Procurando documentos…</string>
     <string name="browse_gone">Esta pasta não foi encontrada: excluída, movida ou em um cartão removido.</string>
     <string name="browse_closed">O Android não dá ao PDF Tech acesso a esta pasta.</string>
+    <string name="browse_failed">Não foi possível ler esta lista. Volte e tente novamente.</string>
     <string name="browse_permission">Para mostrar os PDFs do telefone, o PDF Tech precisa ler o armazenamento. Se nada acontecer, permita nas configurações do Android.</string>
     <string name="browse_only_ours">O Android só mostra aqui os documentos salvos pelo PDF Tech. Para os outros, volte à tela inicial: abra um PDF ou escolha uma pasta.</string>
     <string name="browse_only_ours_yet">O Android só mostra aqui os documentos salvos pelo PDF Tech. Para ver todos, ative “Acesso a todos os arquivos” no menu da tela inicial.</string>

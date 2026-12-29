@@ -166,9 +166,10 @@ class AppArchitectureTest {
                     "android.provider.DocumentsContract.copyDocument",
                     "android.provider.DocumentsContract.removeDocument",
                 ),
-                exceptions = mapOf(
-                    "$ROOT.data.browse.PhoneDocuments" to
-                        Exemption("la liste des PDF du téléphone, en lecture seule (D-069)", "android.provider.MediaStore"),
+                exceptions = listOf("PhoneDocuments", "OwnOutputsKt").associate { name ->
+                    "$ROOT.data.browse.$name" to
+                        Exemption("les PDF du téléphone, en lecture seule (D-069, D-070)", "android.provider.MediaStore")
+                } + mapOf(
                     "$ROOT.data.files.Documents" to Exemption(
                         "un document de nos listes, en lecture seule (D-066, A1)",
                         "android.os.ParcelFileDescriptor.open",
@@ -213,6 +214,7 @@ class AppArchitectureTest {
         /** R-22 : par fichier, le nombre de `catch` larges ; la raison de chacun est à sa place, et dans l'architecture §7. */
         val WIDE_CATCHES = mapOf(
             "core/LoadOrFailure.kt" to 1,
+            "data/browse/Browser.kt" to 1,
             "data/legacy/LegacyDocuments.kt" to 1,
             "data/outputs/MediaStoreTarget.kt" to 1,
             "ui/common/ToolRun.kt" to 1,
@@ -220,8 +222,8 @@ class AppArchitectureTest {
 
         /** R-24 : des clés, des routes, et ce que dit une erreur de programmation. */
         val INVISIBLE_LITERALS = mapOf(
-            "ui/browse/BrowseScreen.kt" to listOf(""),
-            "ui/browse/BrowseViewModel.kt" to listOf("place", "un écran de fichiers sans lieu"),
+            "ui/browse/BrowseScreen.kt" to listOf("", ""),
+            "ui/browse/BrowseViewModel.kt" to listOf("place", "un écran de fichiers sans lieu", ""),
             "ui/common/DocumentTool.kt" to listOf("document"),
             "ui/common/EngineTexts.kt" to listOf("CyclomaticComplexMethod"),
             "ui/common/PasswordEntry.kt" to listOf("", ""),

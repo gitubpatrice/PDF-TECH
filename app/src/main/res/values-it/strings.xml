@@ -197,12 +197,13 @@
     <string name="document_details">%1$s · %2$s</string>
     <string name="document_more">Opzioni di «%1$s»</string>
     <string name="document_favorite">Preferito</string>
+    <string name="document_favorite_named">Preferito: %1$s</string>
     <string name="document_missing">Non trovato: eliminato, spostato o su una scheda rimossa.</string>
     <string name="document_access_lost">PDF Tech non vi ha più accesso. Lo apra di nuovo con «Apri un PDF».</string>
     <string name="document_still_private">Questo documento è ancora nello spazio privato di PDF Tech. Lo sposti prima, dalla schermata iniziale.</string>
     <string name="recent_forget">Rimuovi dall’elenco</string>
     <string name="recent_forgotten">Rimosso dall’elenco. Il file non è stato eliminato.</string>
-    <string name="recent_not_forgotten">Non è stato possibile modificare l’elenco. Riprovi.</string>
+    <string name="recents_not_written">Non è stato possibile modificare l’elenco. Riprovi.</string>
     <string name="favorites_full">Ha già %1$d preferiti. Ne rimuova prima uno.</string>
     <string name="favorite_not_kept">PDF Tech non potrebbe riaprire questo documento un altro giorno: non può essere un preferito.</string>
 
@@ -216,6 +217,7 @@
     <string name="browse_loading">Ricerca dei documenti…</string>
     <string name="browse_gone">Cartella non trovata: eliminata, spostata o su una scheda rimossa.</string>
     <string name="browse_closed">Android non dà a PDF Tech l’accesso a questa cartella.</string>
+    <string name="browse_failed">Non è stato possibile leggere questo elenco. Torna indietro e riprova.</string>
     <string name="browse_permission">Per mostrare i PDF del telefono, PDF Tech deve leggerne la memoria. Se non succede nulla, lo consenta nelle impostazioni di Android.</string>
     <string name="browse_only_ours">Android mostra qui solo i documenti salvati da PDF Tech. Per gli altri, torni alla schermata iniziale: apra un PDF o scelga una cartella.</string>
     <string name="browse_only_ours_yet">Android mostra qui solo i documenti salvati da PDF Tech. Per vederli tutti, attivi «Accesso a tutti i file» nel menu della schermata iniziale.</string>

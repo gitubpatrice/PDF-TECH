@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.After
 import org.junit.Assert.assertThrows
 import org.junit.Before
@@ -125,13 +126,13 @@ class RecentDocumentsTest {
         }
     }
 
-    /** Une panne passagère montre une liste vide, mais n'écrit rien : au retour du Keystore, tout est là. */
+    /** Une panne passagère ne dit pas qu'il n'y a aucun document (D-070, 12), et n'écrit rien : au retour du Keystore, tout est là. */
     @Test
     fun aSilentKeystoreErasesNothing() = runBlocking<Unit> {
         write(recents)
         val silent = shelf(RecentsCipher { throw KeyStoreException("le Keystore ne répond pas") })
 
-        assertThat(shown(silent)).isEmpty()
+        assertThat(withTimeoutOrNull(QUIET_MILLIS) { shown(silent) }).isNull()
         assertThat(silent.forget(recents[0].ref)).isFalse()
 
         assertThat(shown()).containsExactlyElementsIn(recents).inOrder()
@@ -143,7 +144,7 @@ class RecentDocumentsTest {
         write(recents)
         val denying = shelf(RecentsCipher(::emptyKeyStore))
 
-        assertThat(shown(denying)).isEmpty()
+        assertThat(withTimeoutOrNull(QUIET_MILLIS) { shown(denying) }).isNull()
         assertThat(denying.forget(recents[0].ref)).isFalse()
 
         assertThat(shown()).containsExactlyElementsIn(recents).inOrder()
@@ -178,7 +179,7 @@ class RecentDocumentsTest {
     }
 
     /** Le dernier dossier confié se garde, sans que son nom se lise, et tient sa permission jusqu'au suivant (D-069, 6). */
-    @Test
+    @Test(timeout = STUCK_MILLIS)
     fun theLastFolderIsKeptUntilTheNext() = runBlocking<Unit> {
         documents.document("a.pdf")
         val folder = DocumentRef.Provider(Place.Tree.chosen(documents.grantTree()).uri)
@@ -326,7 +327,7 @@ class RecentDocumentsTest {
     @Test
     fun aFavoriteThatCouldNotBeWrittenSaysSo() = runBlocking<Unit> {
         write(recents)
-        // La liste de l'écran, celle qui se change, puis l'écriture.
+        // La liste où il se cherche, celle qui se change, puis l'écriture.
         var asked = 0
         val failing = shelf(
             RecentsCipher {
@@ -335,7 +336,7 @@ class RecentDocumentsTest {
             },
         )
 
-        assertThat(failing.favor(recents[0].ref, isFavorite = true)).isEqualTo(FavoriteAnswer.NotKept)
+        assertThat(failing.favor(recents[0].ref, isFavorite = true)).isEqualTo(FavoriteAnswer.NotWritten)
     }
 
     /** La liste n'attend pas les états ; ils se cherchent de nouveau quand l'utilisateur revient. */
@@ -378,6 +379,9 @@ class RecentDocumentsTest {
         /** Un appel qui attendrait un muet ne s'interrompt pas de lui-même. */
         const val STUCK_MILLIS = 30_000L
         const val LET_GO_MILLIS = 5_000L
+
+        /** De quoi lire une liste, si elle se lisait. */
+        const val QUIET_MILLIS = 1_000L
         const val POLL_MILLIS = 20L
     }
 }

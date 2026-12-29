@@ -21,7 +21,10 @@ data class DocumentInfo(
     val name: String?,
     /** Annoncée, jamais vérifiée : à montrer, pas à croire. */
     val size: Long?,
-)
+) {
+    /** Son fournisseur n'en a rien dit : ce n'est pas la preuve qu'il est parti (D-070, 2). */
+    val isSilent: Boolean get() = name == null && size == null
+}
 
 /**
  * L'adresse de [file] chez notre fournisseur, pour une autre appli ; nul s'il n'est pas de ceux que l'utilisateur range. Le seul
@@ -35,9 +38,7 @@ internal fun Context.describeProviderFile(uri: Uri, cancellation: CancellationSi
     val columns = arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)
     return contentResolver.query(uri, columns, null, null, null, cancellation)?.use { row ->
         if (!row.moveToFirst()) return null
-        val name = row.getColumnIndex(OpenableColumns.DISPLAY_NAME).takeIf { it >= 0 }?.let(row::getString)
-        val size = row.getColumnIndex(OpenableColumns.SIZE).takeIf { it >= 0 && !row.isNull(it) }?.let(row::getLong)
-        DocumentInfo(name?.let(FileNames::safe), size)
+        DocumentInfo(row.text(OpenableColumns.DISPLAY_NAME)?.let(FileNames::safe), row.number(OpenableColumns.SIZE))
     }
 }
 

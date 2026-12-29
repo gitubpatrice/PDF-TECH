@@ -9,9 +9,11 @@ import com.pdftech.pdf_tech.data.files.DocumentRef
 import com.pdftech.pdf_tech.data.outputs.ChosenDocuments
 import com.pdftech.pdf_tech.data.outputs.Destination
 import com.pdftech.pdf_tech.data.outputs.DocumentClaims
+import com.pdftech.pdf_tech.data.outputs.Draft
 import com.pdftech.pdf_tech.data.outputs.NamedOutput
 import com.pdftech.pdf_tech.data.outputs.OutputPublisher
 import com.pdftech.pdf_tech.data.outputs.PublishResult
+import com.pdftech.pdf_tech.data.outputs.PublishTarget
 import com.pdftech.pdf_tech.data.outputs.PublishTargets
 import com.pdftech.pdf_tech.data.recents.RecentDocument
 import com.pdftech.pdf_tech.engine.contract.OutputFile
@@ -24,8 +26,10 @@ import com.pdftech.pdf_tech.testing.allowSharedStorage
 import com.pdftech.pdf_tech.testing.giveBackAllAccess
 import com.pdftech.pdf_tech.testing.newRecents
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
@@ -71,6 +75,21 @@ class NotedPublisherTest {
         assertThat(context.contentResolver.persistedUriPermissions.map { it.uri }).containsExactly(chosen)
     }
 
+    /** « Annuler » trop tard : l'original est déjà remplacé, et le taire le cacherait (D-070, 1). */
+    @Test
+    fun aSaveThatEndsAsItIsCancelledIsSaid_andNoted() {
+        val chosen = documents.document("ailleurs.pdf")
+        var result: PublishResult? = null
+        runBlocking {
+            lateinit var saving: Job
+            val publisher = publisher(finished = { saving.cancel() })
+            saving = launch { result = publisher.publish(WorkspaceRef("essai"), outputs(1), Destination.ChosenDocument(chosen)) }
+        }
+
+        assertThat(result).isInstanceOf(PublishResult.Published::class.java)
+        assertThat(noted(1).single().ref).isEqualTo(DocumentRef.Provider(chosen))
+    }
+
     @Test
     fun anOutputOfTheAppFolderIsNoted() {
         val published = publish(1, Destination.AppFolder())
@@ -88,23 +107,34 @@ class NotedPublisherTest {
     }
 
     private fun publish(count: Int, destination: Destination): PublishResult.Published = runBlocking {
-        val outputs = List(count) { NamedOutput(OutputFile("$it.pdf", OutputKind.PDF), "$name.pdf") }
-        publisher().publish(WorkspaceRef("essai"), outputs, destination) as PublishResult.Published
+        publisher().publish(WorkspaceRef("essai"), outputs(count), destination) as PublishResult.Published
     }
+
+    private fun outputs(count: Int) = List(count) { NamedOutput(OutputFile("$it.pdf", OutputKind.PDF), "$name.pdf") }
 
     private fun noted(count: Int): List<RecentDocument> =
         runBlocking { withTimeout(NOTED_MILLIS) { recents.documents.filterNotNull().first { it.size == count } } }
 
-    private fun publisher(): NotedPublisher {
+    /** [finished] : ce qui arrive à l'instant où une sortie est finie. */
+    private fun publisher(finished: () -> Unit = {}): NotedPublisher {
         val targets = PublishTargets(context, DocumentClaims(access), suspended = {})
         val gate = OutputPublisher(
             gate = StartupGate().apply { open() },
             io = Dispatchers.IO,
-            targetOf = targets::open,
+            targetOf = { destination, count, cancellation -> Telling(targets.open(destination, count, cancellation), finished) },
             reread = ChosenDocuments(context)::fingerprintOf,
             fileOf = { _, _ -> source },
         )
         return NotedPublisher(gate, access, recents, Dispatchers.IO)
+    }
+
+    private class Telling(private val target: PublishTarget, private val finished: () -> Unit) : PublishTarget by target {
+        override fun create(name: String, mimeType: String): Draft {
+            val draft = target.create(name, mimeType)
+            return object : Draft by draft {
+                override fun finish() = draft.finish().also { finished() }
+            }
+        }
     }
 
     private companion object {

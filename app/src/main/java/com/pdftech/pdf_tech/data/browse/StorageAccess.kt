@@ -10,6 +10,9 @@ import android.os.Environment
 import android.provider.Settings
 import com.pdftech.pdf_tech.data.settings.SettingsStore
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
 
 /** L'accès à tous les fichiers, facultatif (D-066, E4). */
@@ -41,6 +44,14 @@ class StorageAccess internal constructor(
 
     val isPermitted: Boolean get() = permitted()
 
+    /**
+     * Attend que le réglage soit lu : au lancement, l'accès passerait pour éteint. Pas plus de [SETTINGS_MILLIS] : un disque qui
+     * les refuse ne doit pas figer l'écran (D-070, 5).
+     */
+    suspend fun awaitSettings() {
+        withTimeoutOrNull(SETTINGS_MILLIS) { settings.settings.filterNotNull().first() }
+    }
+
     val full: FullAccess
         get() = when {
             Build.VERSION.SDK_INT == Build.VERSION_CODES.Q -> FullAccess.Unsupported
@@ -62,5 +73,9 @@ class StorageAccess internal constructor(
             }
             add(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, ourselves))
         }
+    }
+
+    private companion object {
+        const val SETTINGS_MILLIS = 2_000L
     }
 }

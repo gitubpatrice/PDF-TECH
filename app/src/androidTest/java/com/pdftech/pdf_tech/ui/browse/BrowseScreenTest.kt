@@ -25,6 +25,7 @@ import com.google.common.truth.TruthJUnit.assume
 import com.pdftech.pdf_tech.MainActivity
 import com.pdftech.pdf_tech.R
 import com.pdftech.pdf_tech.testing.FickleDocuments
+import com.pdftech.pdf_tech.testing.FickleProvider.Mood
 import com.pdftech.pdf_tech.testing.NeedsAllFiles
 import com.pdftech.pdf_tech.testing.StrangerFile
 import com.pdftech.pdf_tech.testing.allowAllFiles
@@ -96,6 +97,17 @@ class BrowseScreenTest {
         compose.onNodeWithContentDescription(text(R.string.files_folder_last)).assertExists()
         home("racine").performClick()
         waitFor("Contrat.pdf")
+    }
+
+    /** Son fournisseur n'en dit pas le nom : TalkBack annoncerait un écran sans titre (D-070, 13). */
+    @Test
+    fun aFolderWithoutANameStillHasATitle() {
+        documents.document("Contrat.pdf")
+        documents.mood(Mood.SaysNothing)
+        home(text(R.string.files_folder)).performClick()
+
+        waitFor("Contrat.pdf")
+        button(R.string.folder_unnamed).assertIsDisplayed()
     }
 
     /** Allumé dans le menu, l'accès montre les PDF des autres applis et ouvre l'explorateur ; éteint, tout redevient comme avant. */

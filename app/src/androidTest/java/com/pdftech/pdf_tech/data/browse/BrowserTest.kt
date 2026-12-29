@@ -3,8 +3,12 @@ package com.pdftech.pdf_tech.data.browse
 import android.content.Context
 import android.net.Uri
 import android.os.Build
+import android.os.CancellationSignal
 import android.os.Environment
+import android.os.OperationCanceledException
 import android.provider.DocumentsContract
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.filters.SdkSuppress
 import com.google.common.truth.Truth.assertThat
@@ -13,16 +17,28 @@ import com.pdftech.pdf_tech.data.files.DocumentInfo
 import com.pdftech.pdf_tech.data.files.DocumentRef
 import com.pdftech.pdf_tech.data.settings.SettingsStore
 import com.pdftech.pdf_tech.testing.FickleDocuments
+import com.pdftech.pdf_tech.testing.FickleProvider.Mood
 import com.pdftech.pdf_tech.testing.NeedsAllFiles
 import com.pdftech.pdf_tech.testing.OwnOutputs
 import com.pdftech.pdf_tech.testing.StrangerFile
 import com.pdftech.pdf_tech.testing.TestStore
 import com.pdftech.pdf_tech.testing.allowAllFiles
 import com.pdftech.pdf_tech.testing.allowSharedStorage
+import com.pdftech.pdf_tech.testing.facingMediaStore
 import com.pdftech.pdf_tech.testing.giveBackAllAccess
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.FlowCollector
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
+import org.junit.Assert.assertThrows
 import org.junit.Before
 import org.junit.Test
 import java.io.File
@@ -92,7 +108,7 @@ class BrowserTest {
     fun withoutThePermissionAnOldPhoneAsksForIt() {
         val denied = Browser(context, StorageAccess(context, settings, permitted = { false }), Dispatchers.IO)
 
-        assertThat(runBlocking { denied.list(Place.Phone) }).isEqualTo(Listing.PermissionNeeded)
+        assertThat(runBlocking { denied.watch(Place.Phone).first() }).isEqualTo(Listing.PermissionNeeded)
     }
 
     @Test
@@ -110,7 +126,7 @@ class BrowserTest {
 
             assertThat(found.name).isEqualTo(folder.name)
             assertThat(found.folders).containsExactly(FoundFolder(Place.Disk("${folder.path}/dossier"), "dossier"))
-            assertThat(found.documents.map(FoundDocument::ref)).containsExactly(DocumentRef.Local("${folder.path}/a.PDF"))
+            assertThat(found.documents.map { it.info.name }).containsExactly("a.PDF")
             assertThat(found(Place.Disk(checkNotNull(folder.parent))).folders.map(FoundFolder::name)).contains(folder.name)
         } finally {
             folder.deleteRecursively()
@@ -169,6 +185,85 @@ class BrowserTest {
         assertThat(list(Place.Tree(inTree("parti")))).isEqualTo(Listing.Gone)
     }
 
+    /** Un fournisseur en ligne rend d'abord ce qu'il a, puis prévient d'ordinaire (D-070, 4). */
+    @Test
+    fun aFolderStillLoadingIsReadAgain_evenIfItsProviderForgetsToSaySo() {
+        documents.document("Contrat.pdf", CONTENT)
+        val chosen = Place.Tree.chosen(documents.grantTree())
+
+        for ((mood, limit) in listOf(Mood.LoadsThenTells to TOLD_MILLIS, Mood.LoadsThenForgets to STUCK_MILLIS)) {
+            documents.mood(mood)
+            val answers = runBlocking { withTimeout(limit) { browser().watch(chosen).toList() } }.map { it as Listing.Found }
+
+            assertThat(answers.map { it.isLoading to it.documents.size }).containsExactly(true to 0, false to 1).inOrder()
+        }
+    }
+
+    /** Là où l'identifiant est le chemin, deux fichiers de même nom n'en ont qu'un ; l'écran, lui, refuse deux fois la même clé. */
+    @Test
+    fun whatAProviderRepeatsIsShownOnce() {
+        documents.document("Contrat.pdf")
+        documents.document("Reçus/a.pdf")
+        documents.mood(Mood.RepeatsItself)
+
+        val found = found(Place.Tree.chosen(documents.grantTree()))
+
+        assertThat(found.documents).hasSize(1)
+        assertThat(found.folders).hasSize(1)
+    }
+
+    /** Une panne n'est ni un dossier vide, ni un dossier parti (D-070, 4). */
+    @Test
+    fun aProviderThatBreaksIsAFailure() {
+        documents.mood(Mood.BreaksWhileListing)
+
+        assertThat(list(Place.Tree.chosen(documents.grantTree()))).isEqualTo(Listing.Failed)
+    }
+
+    @Test
+    @SdkSuppress(minSdkVersion = Build.VERSION_CODES.Q)
+    fun aMuteMediaStoreIsAFailure() {
+        assertThat(list(Place.Phone, context.facingMediaStore { null })).isEqualTo(Listing.Failed)
+    }
+
+    /** Rouverte après une mort, l'appli ne dit pas éteint un accès qu'elle n'a pas encore lu, ni ne l'attend sans fin (D-070, 5). */
+    @Test
+    fun theSettingIsReadBeforeTheAccess_butNotWaitedForForever() {
+        assume().that(Build.VERSION.SDK_INT).isNotEqualTo(Build.VERSION_CODES.Q)
+        runBlocking { settings.chooseFullStorage(isOn = true) }
+
+        val late = volumesOnceSettingsAre {
+            delay(LATE_MILLIS)
+            emitAll(store.data.data)
+        }
+
+        assertThat(late).isInstanceOf(Listing.Found::class.java)
+        assertThat(volumesOnceSettingsAre { awaitCancellation() }).isEqualTo(Listing.Closed)
+    }
+
+    /** Sinon le même document serait deux fois dans les récents (D-069, 3 ; D-070, 11). */
+    @Test
+    @NeedsAllFiles
+    fun theExplorerGivesOurOutputsTheAddressOfTheirPublication() {
+        val ours = outputs.publish("Le nôtre.pdf")
+        useFullAccess()
+
+        assertThat(found(Place.Disk(outputs.directory.path)).documents.map(FoundDocument::ref)).containsExactly(ours)
+    }
+
+    /** L'écran quitté, un dossier de milliers de fichiers cesse de se lire (D-070, 6). */
+    @Test
+    @NeedsAllFiles
+    fun aFolderStopsBeingReadOnceCancelled() {
+        useFullAccess()
+        val folder = checkNotNull(stranger.put(CONTENT).parent)
+        val cancelled = CancellationSignal().apply { cancel() }
+
+        assertThrows(OperationCanceledException::class.java) {
+            DiskFolders(context, StorageAccess(context, settings)).list(folder, cancelled)
+        }
+    }
+
     private fun inTree(name: String): Uri = DocumentsContract.buildDocumentUriUsingTree(documents.tree, name)
 
     private fun useFullAccess() {
@@ -180,15 +275,31 @@ class BrowserTest {
         }
     }
 
-    private fun list(place: Place): Listing = runBlocking {
-        settings.awaitWritten()
-        Browser(context, StorageAccess(context, settings), Dispatchers.IO).list(place)
+    private fun list(place: Place, context: Context = this.context): Listing =
+        runBlocking { browser(context).watch(place).first() }
+
+    private fun browser(context: Context = this.context) = Browser(context, StorageAccess(context, settings), Dispatchers.IO)
+
+    /** Ce que l'explorateur montre d'abord, l'accès complet donné, quand les réglages se lisent par [read]. */
+    private fun volumesOnceSettingsAre(read: suspend FlowCollector<Preferences>.() -> Unit): Listing = runBlocking {
+        val access = StorageAccess(context, SettingsStore(ReadOnlyData(flow(read)), store.scope), permitted = { true })
+        withTimeout(STUCK_MILLIS) { Browser(context, access, Dispatchers.IO).watch(Place.Volumes).first() }
+    }
+
+    private class ReadOnlyData(override val data: Flow<Preferences>) : DataStore<Preferences> {
+        override suspend fun updateData(transform: suspend (Preferences) -> Preferences): Preferences =
+            throw UnsupportedOperationException("en lecture seule")
     }
 
     private fun found(place: Place) = list(place) as Listing.Found
 
     private companion object {
         val CONTENT = "%PDF-1.4 essai".toByteArray()
+        const val LATE_MILLIS = 500L
+
+        /** Moins que ce que l'appli attend d'un fournisseur qui oublie de prévenir. */
+        const val TOLD_MILLIS = 4_000L
+        const val STUCK_MILLIS = 20_000L
 
         @Suppress("DEPRECATION") // Le chemin réel, que l'accès complet permet de lire.
         val storage: File = Environment.getExternalStorageDirectory().canonicalFile
