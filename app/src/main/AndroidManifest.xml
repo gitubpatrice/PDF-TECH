@@ -42,17 +42,31 @@
         <!--
             Le nom COMPLET com.pdftech.pdf_tech.MainActivity est celui de la 1.13.7 (D-014) : le lanceur retient
             l'icône épinglée par ce nom. taskAffinity vide, comme la 1.13.7 : une autre appli qui déclarerait
-            l'affinité du nom de paquet ne peut pas glisser sa propre activité dans cette tâche. Les filtres
-            « ouvrir un PDF » (VIEW) et « recevoir un partage » (SEND) arrivent avec l'ouverture des documents.
+            l'affinité du nom de paquet ne peut pas glisser sa propre activité dans cette tâche.
+
+            « Ouvrir » (VIEW) et « recevoir » (SEND) un PDF, comme la 1.13.7, mais par une adresse content: seulement
+            (D-066, B) : aucune appli à jour n'envoie plus de file:. singleTop : reçu pendant qu'un outil travaille, un
+            document s'ouvre par-dessus lui.
         -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:launchMode="singleTop"
             android:taskAffinity=""
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" android:mimeType="application/pdf" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/pdf" />
             </intent-filter>
         </activity>
 

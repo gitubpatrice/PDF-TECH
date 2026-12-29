@@ -30,6 +30,13 @@ class Documents @Inject constructor(
     @param:ApplicationContext private val context: Context,
     @param:IoDispatcher private val io: CoroutineDispatcher,
 ) {
+    /**
+     * Le document que désigne [address], reçue d'une autre appli ; nul si elle n'en désigne pas un à elle. Refuser à
+     * l'ouverture ne suffirait pas : une adresse de notre fournisseur, qu'elle aurait forgée, se prêterait ensuite avec notre
+     * droit ([lend] ; D-068, 2).
+     */
+    fun received(address: Uri): DocumentRef.Provider? = if (isForeignContent(address)) DocumentRef.Provider(address) else null
+
     /** Ce qui se sait de [ref] ; rien si son fournisseur ne répond pas, ou s'il ne s'ouvre pas ici. */
     suspend fun describe(ref: DocumentRef): DocumentInfo = withContext(io) {
         loadOrFailure {

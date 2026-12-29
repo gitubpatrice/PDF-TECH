@@ -3,8 +3,11 @@ package com.pdftech.pdf_tech.testing
 import android.content.ContentResolver
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.DocumentsContract
+import androidx.annotation.RequiresApi
+import androidx.core.os.BundleCompat
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
 
@@ -45,6 +48,17 @@ class FickleDocuments(private val resolver: ContentResolver) {
 
     /** Le contenu du document [name] ; nul s'il n'existe pas. */
     fun read(name: String): ByteArray? = call("read", name)?.getByteArray("bytes")
+
+    /** Un PDF d'une autre appli dans les téléchargements, prêté pour cette fois. À rendre par [unshare]. */
+    @RequiresApi(Build.VERSION_CODES.Q)
+    fun shared(name: String, bytes: ByteArray): Uri {
+        val answer = call("share", name, Bundle().apply { putByteArray("bytes", bytes) })
+        return checkNotNull(BundleCompat.getParcelable(checkNotNull(answer), "document", Uri::class.java))
+    }
+
+    fun unshare(document: Uri) {
+        call("unshare", document.toString())
+    }
 
     private fun call(method: String, arg: String? = null, extras: Bundle? = null): Bundle? =
         resolver.call(Uri.parse("content://$tests.controls"), method, arg, extras)

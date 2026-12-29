@@ -221,6 +221,7 @@ class AppArchitectureTest {
                 "local:",
                 "un document absent ne s'écrit pas dans une route",
             ),
+            "ui/navigation/ReceivedDocuments.kt" to listOf("received"),
             "ui/tools/rotate/RotateViewModel.kt" to listOf("rotation"),
         )
     }

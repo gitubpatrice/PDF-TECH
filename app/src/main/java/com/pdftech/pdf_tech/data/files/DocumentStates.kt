@@ -2,7 +2,10 @@ package com.pdftech.pdf_tech.data.files
 
 import android.content.ContentResolver
 import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Process
 import android.provider.BaseColumns
 import android.provider.MediaStore
 import com.pdftech.pdf_tech.core.IoDispatcher
@@ -28,7 +31,7 @@ enum class DocumentState {
  * dit disponible. Aucun fournisseur d'une autre appli n'est interrogé : en ligne, il ferait attendre.
  */
 class DocumentStates @Inject constructor(
-    @ApplicationContext context: Context,
+    @param:ApplicationContext private val context: Context,
     private val access: DocumentAccess,
     private val documents: Documents,
     @param:IoDispatcher private val io: CoroutineDispatcher,
@@ -56,10 +59,19 @@ class DocumentStates @Inject constructor(
         else -> DocumentState.Available
     }
 
-    /** Une requête pour tous les documents d'une collection : une ligne qu'Android ne nous montre pas n'est pas à nous. */
+    /**
+     * Une requête pour tous les documents d'une collection. Une ligne qu'Android ne nous montre pas n'est pas à nous : effacée,
+     * ou d'une autre appli, qui nous la prête pour cette fois (D-068, 5).
+     */
     private fun statesIn(collection: Uri, rows: List<DocumentRef.Provider>): Map<DocumentRef.Provider, DocumentState> = try {
         val shown = idsIn(collection, rows.mapNotNull { it.id })
-        rows.associateWith { if (it.id in shown) DocumentState.Available else DocumentState.Missing }
+        rows.associateWith {
+            when {
+                it.id in shown -> DocumentState.Available
+                isLent(it.address) -> DocumentState.AccessLost
+                else -> DocumentState.Missing
+            }
+        }
     } catch (expected: SecurityException) {
         // Sous Android 8 et 9, sans la permission de stockage.
         rows.associateWith { DocumentState.AccessLost }
@@ -67,6 +79,13 @@ class DocumentStates @Inject constructor(
         // Un volume que MediaStore ne connaît plus.
         rows.associateWith { DocumentState.Missing }
     }
+
+    private fun isLent(document: Uri): Boolean = context.checkUriPermission(
+        document,
+        Process.myPid(),
+        Process.myUid(),
+        Intent.FLAG_GRANT_READ_URI_PERMISSION,
+    ) == PackageManager.PERMISSION_GRANTED
 
     private fun idsIn(collection: Uri, ids: List<Long>): Set<Long> {
         val named = "${BaseColumns._ID} IN (${ids.joinToString()})"

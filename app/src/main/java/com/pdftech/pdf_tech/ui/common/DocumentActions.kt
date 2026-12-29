@@ -59,14 +59,15 @@ class DocumentActions @Inject constructor(
 
     /**
      * Prête [ref] à une autre appli par [give], qui rend ce qui l'en empêche. Seul « introuvable » se dit d'avance : un document
-     * reçu pour cette fois seulement se prête encore, et n'est à personne un autre jour.
+     * reçu pour cette fois seulement se prête encore, et n'est à personne un autre jour. Prêté, [ref] entre dans les récents :
+     * reçu, il n'y était pas encore (D-066, B6).
      */
     fun handOver(ref: DocumentRef, give: (Uri) -> UiText?) = act {
         val address = documents.lend(ref)
         when {
             states.of(listOf(ref))[ref] == DocumentState.Missing -> uiText(R.string.open_file_gone)
             address == null -> uiText(R.string.document_still_private)
-            else -> give(address)
+            else -> give(address).also { refusal -> if (refusal == null) recents.add(ref) }
         }
     }
 

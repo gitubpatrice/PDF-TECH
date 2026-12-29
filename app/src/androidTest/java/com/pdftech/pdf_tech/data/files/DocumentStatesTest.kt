@@ -109,6 +109,18 @@ class DocumentStatesTest {
         assertThat(stateOf(ref, removed)).isEqualTo(DocumentState.Missing)
     }
 
+    /** Prêté pour cette fois par une autre appli, il est bien là : le dire introuvable empêcherait de le partager (D-068, 5). */
+    @Test
+    @SdkSuppress(minSdkVersion = Build.VERSION_CODES.Q)
+    fun aDocumentLentFromMediaStoreIsNotADeletedOne() {
+        val lent = fickle.shared("$name-prêté.pdf", ByteArray(8))
+        try {
+            assertThat(stateOf(DocumentRef.Provider(lent))).isEqualTo(DocumentState.AccessLost)
+        } finally {
+            fickle.unshare(lent)
+        }
+    }
+
     /** Ce qui n'entrera pas dans les récents ne se décrit même pas. */
     @Test
     fun onlyWhatWillReopenIsDescribed() {

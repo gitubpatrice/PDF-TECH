@@ -6,9 +6,11 @@ import android.content.Intent;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.Bundle;
+import android.provider.MediaStore;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.OutputStream;
 import java.nio.file.Files;
 
 /**
@@ -61,10 +63,29 @@ public final class FickleControls extends ContentProvider {
                 getContext().revokeUriPermission(Uri.parse(arg), READ_AND_WRITE);
                 getContext().grantUriPermission(getCallingPackage(), Uri.parse(arg), READ | LASTING);
                 break;
+            case "share":
+                // Comme une appli qui a mis un PDF dans les téléchargements, et ne nous le prête que pour cette fois.
+                Uri shared = getContext().getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, pdfNamed(arg));
+                try (OutputStream target = getContext().getContentResolver().openOutputStream(shared)) {
+                    target.write(extras.getByteArray("bytes"));
+                }
+                getContext().grantUriPermission(getCallingPackage(), shared, READ);
+                answer.putParcelable("document", shared);
+                break;
+            case "unshare":
+                getContext().getContentResolver().delete(Uri.parse(arg), null, null);
+                break;
             default:
                 throw new IllegalArgumentException("commande inconnue : " + method);
         }
         return answer;
+    }
+
+    private static ContentValues pdfNamed(String name) {
+        ContentValues values = new ContentValues();
+        values.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
+        values.put(MediaStore.MediaColumns.MIME_TYPE, "application/pdf");
+        return values;
     }
 
     @Override

@@ -20,6 +20,7 @@ import com.pdftech.pdf_tech.data.recents.RecentDocument
 import com.pdftech.pdf_tech.data.recents.RecentsEntry
 import com.pdftech.pdf_tech.testing.FickleDocuments
 import com.pdftech.pdf_tech.testing.TestStore
+import com.pdftech.pdf_tech.testing.giveBackAllAccess
 import com.pdftech.pdf_tech.testing.newRecents
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.filterNotNull
@@ -42,8 +43,9 @@ class DocumentActionsTest {
     private val local = File(context.filesDir, "geste.pdf")
     private val ref = DocumentRef.Local(local.path)
     private val passing = DocumentRef.Provider(DocumentsContract.buildDocumentUri(fickle.authority, "jamais-donné.pdf"))
+    private val recents = newRecents(context, store, access = access)
     private val actions = DocumentActions(
-        recents = newRecents(context, store, access = access),
+        recents = recents,
         states = DocumentStates(context, access, documents, Dispatchers.IO),
         documents = documents,
     )
@@ -57,6 +59,7 @@ class DocumentActionsTest {
     @After
     fun clean() {
         store.close()
+        giveBackAllAccess(context)
         local.delete()
     }
 
@@ -67,6 +70,18 @@ class DocumentActionsTest {
 
         assertThat(given).containsExactly(passing.address)
         assertThat(refusal).isEqualTo(uiText(R.string.open_file_gone))
+    }
+
+    /** Un document reçu n'entre dans les récents que par un geste de l'utilisateur (D-066, B6) ; refusé, ce n'en est pas un. */
+    @Test
+    fun aDocumentIsNotedOnceItIsLent() {
+        val (refused, lent) = List(2) { DocumentRef.Provider(fickle.document("prêté-$it.pdf")) }
+
+        answerTo { handOver(refused) { uiText(R.string.open_file_gone) } }
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { actions.handOver(lent) { null } }
+
+        val noted = runBlocking { withTimeout(ANSWER_MILLIS) { recents.documents.filterNotNull().first { it.isNotEmpty() } } }
+        assertThat(noted.map { it.ref }).containsExactly(lent)
     }
 
     @Test

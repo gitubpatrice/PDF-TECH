@@ -1,6 +1,7 @@
 package com.pdftech.pdf_tech.ui.navigation
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.rememberNavController
 import com.pdftech.pdf_tech.ui.common.ToolCatalog
@@ -17,9 +18,9 @@ private const val DOCUMENT = "document"
 /** La route d'un outil, tirée du catalogue : aucune n'est écrite à la main. */
 private val ToolCatalog.route: String get() = "tool/$name"
 
-/** Tous les écrans de l'appli. */
+/** Tous les écrans de l'appli. [received] vient d'une autre appli, et s'ouvre dès qu'il arrive. */
 @Composable
-fun AppNavigation() {
+fun AppNavigation(received: ReceivedDocument?, onReceivedOpened: () -> Unit) {
     val controller = rememberNavController()
     NavHost(controller, startDestination = HOME) {
         screen(controller, HOME) {
@@ -37,6 +38,15 @@ fun AppNavigation() {
             screen(controller, takingDocument(tool.route), listOf(documentArgument)) {
                 ToolScreen(tool, ToolNavigation(onBack = ::back, onOpen = { open(routeTo(DOCUMENT, it)) }))
             }
+        }
+    }
+    LaunchedEffect(received) {
+        if (received != null) {
+            controller.navigate(routeTo(DOCUMENT, received.ref)) {
+                // Le retour ramène chez l'expéditeur, pas à un accueil que personne n'a demandé (D-068, 4).
+                if (received.isAtLaunch) popUpTo(HOME) { inclusive = true }
+            }
+            onReceivedOpened()
         }
     }
 }
