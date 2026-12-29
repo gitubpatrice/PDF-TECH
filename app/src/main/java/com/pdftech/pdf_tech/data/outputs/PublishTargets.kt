@@ -6,8 +6,8 @@ import android.net.Uri
 import android.os.Build
 import android.os.CancellationSignal
 import android.os.Environment
-import androidx.core.content.FileProvider
 import com.pdftech.pdf_tech.data.files.FileNames
+import com.pdftech.pdf_tech.data.files.lentAddressOf
 import java.io.File
 import java.time.LocalDateTime
 import java.util.UUID
@@ -53,7 +53,7 @@ internal class PublishTargets(
                 folder = folder?.let { File(sharedFolder(), it) } ?: sharedFolder(),
                 cancellation = cancellation,
                 now = now,
-                uriOf = { FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", it) },
+                uriOf = context::lentAddressOf,
                 published = { MediaScannerConnection.scanFile(context, arrayOf(it.path), null, null) },
             )
         }

@@ -1,0 +1,168 @@
+package com.pdftech.pdf_tech.data.files
+
+import android.content.ContentProvider
+import android.content.ContentResolver
+import android.content.ContentValues
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.pm.ProviderInfo
+import android.database.Cursor
+import android.net.Uri
+import android.os.Build
+import android.os.CancellationSignal
+import android.provider.DocumentsContract
+import android.provider.MediaStore
+import androidx.annotation.RequiresApi
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.filters.SdkSuppress
+import com.google.common.truth.Truth.assertThat
+import com.pdftech.pdf_tech.data.outputs.Destination
+import com.pdftech.pdf_tech.data.outputs.PublishTargets
+import com.pdftech.pdf_tech.testing.FickleDocuments
+import com.pdftech.pdf_tech.testing.FickleProvider.Mood
+import com.pdftech.pdf_tech.testing.PublicFiles
+import com.pdftech.pdf_tech.testing.allowSharedStorage
+import com.pdftech.pdf_tech.testing.giveBackAllAccess
+import com.pdftech.pdf_tech.testing.newClaims
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Before
+import org.junit.Test
+import java.io.File
+
+/** Ce que sont devenus les documents de nos listes, et ce qui se rouvrira un autre jour (D-067, 3). */
+class DocumentStatesTest {
+    private val context: Context = ApplicationProvider.getApplicationContext()
+    private val fickle = FickleDocuments(context.contentResolver)
+    private val access = DocumentAccess(context)
+    private val local = File(context.filesDir, "état.pdf")
+    private val name = "état-${System.nanoTime()}"
+
+    @Before
+    fun prepare() {
+        allowSharedStorage()
+        fickle.clear()
+        local.writeText("%PDF-1.4")
+    }
+
+    @After
+    fun clean() {
+        fickle.clear()
+        giveBackAllAccess(context)
+        PublicFiles("PDF Tech").clear(startingWith = name)
+        local.delete()
+    }
+
+    /** L'accès complet éteint n'est pas un document perdu. */
+    @Test
+    fun aFileIsThere_orClosed_orGone() {
+        val ref = DocumentRef.Local(local.path)
+        assertThat(stateOf(ref)).isEqualTo(DocumentState.Available)
+
+        check(local.setReadable(false))
+        assertThat(stateOf(ref)).isEqualTo(DocumentState.AccessLost)
+
+        local.delete()
+        assertThat(stateOf(ref)).isEqualTo(DocumentState.Missing)
+    }
+
+    /** Seule la permission durable compte ; et le fournisseur, peut-être en ligne, ne se dérange pas. */
+    @Test(timeout = STUCK_MILLIS)
+    fun aDocumentOfSomeoneElseIsWorthItsPermission_andItsProviderIsNotAsked() {
+        val held = fickle.document("a.pdf").also(access::hold)
+        val passing = DocumentsContract.buildDocumentUri(fickle.authority, "jamais-donné.pdf")
+        fickle.mood(Mood.NeverDescribes)
+
+        val states = statesOf(DocumentRef.Provider(held), DocumentRef.Provider(passing))
+
+        assertThat(states).containsExactly(
+            DocumentRef.Provider(held),
+            DocumentState.Available,
+            DocumentRef.Provider(passing),
+            DocumentState.AccessLost,
+        )
+    }
+
+    /** Nos sorties n'ont pas de permission durable : depuis Android 10, c'est leur ligne dans MediaStore qui les dit là. */
+    @Test
+    fun anOutputIsThereUntilItIsDeleted() {
+        val (kept, deleted) = List(2) { publish("$name-$it.pdf") }
+
+        assertThat(statesOf(kept.second, deleted.second).values).containsExactly(DocumentState.Available, DocumentState.Available)
+        assertThat(deleted.first()).isTrue()
+
+        assertThat(stateOf(kept.second)).isEqualTo(DocumentState.Available)
+        assertThat(stateOf(deleted.second)).isEqualTo(DocumentState.Missing)
+    }
+
+    /** Sous Android 8 et 9 sans la permission de stockage ; et sur une carte retirée, dont le volume n'est plus connu. */
+    @Test
+    @SdkSuppress(minSdkVersion = Build.VERSION_CODES.Q)
+    fun aMediaStoreThatRefusesIsNotADeletedDocument() {
+        val ref = DocumentRef.Provider("content://media/external/file/1")
+
+        val closed = mediaStoreOf { throw SecurityException("sans permission") }
+        val removed = mediaStoreOf { throw IllegalArgumentException("volume inconnu") }
+
+        assertThat(stateOf(ref, closed)).isEqualTo(DocumentState.AccessLost)
+        assertThat(stateOf(ref, removed)).isEqualTo(DocumentState.Missing)
+    }
+
+    /** Ce qui n'entrera pas dans les récents ne se décrit même pas. */
+    @Test
+    fun onlyWhatWillReopenIsDescribed() {
+        val passing = DocumentsContract.buildDocumentUri(fickle.authority, "jamais-donné.pdf")
+
+        runBlocking {
+            assertThat(states(context).describeIfAvailable(DocumentRef.Local(local.path))).isEqualTo(DocumentInfo("état.pdf", size = 8))
+            assertThat(states(context).describeIfAvailable(DocumentRef.Provider(passing))).isNull()
+        }
+    }
+
+    /** Une sortie de l'appli : de quoi la supprimer, et sa référence. */
+    private fun publish(name: String): Pair<() -> Boolean, DocumentRef> {
+        val draft = PublishTargets(context, newClaims(context), suspended = {})
+            .open(Destination.AppFolder(), count = 1, CancellationSignal())
+            .create(name, PDF_TYPE)
+        draft.write(local)
+        val file = draft.finish()
+        return draft::remove to file.ref
+    }
+
+    private fun stateOf(ref: DocumentRef, context: Context = this.context): DocumentState =
+        runBlocking { states(context).of(listOf(ref)) }.getValue(ref)
+
+    private fun statesOf(vararg refs: DocumentRef): Map<DocumentRef, DocumentState> =
+        runBlocking { states(context).of(refs.toList()) }
+
+    private fun states(context: Context) = DocumentStates(context, access, Documents(this.context, Dispatchers.IO), Dispatchers.IO)
+
+    /** L'appli, devant un MediaStore qui répond [answer]. */
+    @RequiresApi(Build.VERSION_CODES.Q)
+    private fun mediaStoreOf(answer: () -> Cursor?): Context {
+        val provider = object : ContentProvider() {
+            override fun onCreate() = true
+
+            override fun query(uri: Uri, columns: Array<String>?, where: String?, values: Array<String>?, order: String?) = answer()
+
+            override fun getType(uri: Uri): String? = null
+
+            override fun insert(uri: Uri, values: ContentValues?): Uri? = null
+
+            override fun delete(uri: Uri, where: String?, values: Array<String>?) = 0
+
+            override fun update(uri: Uri, content: ContentValues?, where: String?, values: Array<String>?) = 0
+        }
+        provider.attachInfo(context, ProviderInfo().apply { authority = MediaStore.AUTHORITY })
+        val resolver = ContentResolver.wrap(provider)
+        return object : ContextWrapper(context) {
+            override fun getContentResolver(): ContentResolver = resolver
+        }
+    }
+
+    private companion object {
+        /** Interrogé, le muet tiendrait le test. */
+        const val STUCK_MILLIS = 30_000L
+    }
+}

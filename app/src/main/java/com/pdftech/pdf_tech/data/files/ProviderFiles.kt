@@ -7,6 +7,8 @@ import android.os.ParcelFileDescriptor
 import android.os.RemoteException
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
+import androidx.core.content.FileProvider
+import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
 
@@ -20,6 +22,9 @@ data class DocumentInfo(
     /** Annoncée, jamais vérifiée : à montrer, pas à croire. */
     val size: Long?,
 )
+
+/** L'adresse de [file] chez notre fournisseur, pour une autre appli. Lève s'il n'est pas de ceux que `file_paths.xml` sert. */
+internal fun Context.lentAddressOf(file: File): Uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
 
 /** Ce que dit de [uri] son fournisseur, le seul endroit où un nom reçu se lit (D-063, C3) ; nul s'il n'en dit rien. */
 internal fun Context.describeProviderFile(uri: Uri, cancellation: CancellationSignal): DocumentInfo? {

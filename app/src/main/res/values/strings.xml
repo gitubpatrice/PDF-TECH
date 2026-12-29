@@ -2,7 +2,7 @@
 <!-- Anglais : la langue de repli d'un téléphone dans une autre langue (docs/03-ARCHITECTURE.md §10). Le texte source,
      qui fait foi, est le français de values-fr/ (D-009). Sept langues ; tools/check-translations.py vérifie leur
      parité. -->
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <!-- La marque, la même dans toutes les langues. -->
     <string name="app_name" translatable="false">PDF Tech</string>
     <!-- Actions. -->
@@ -16,6 +16,7 @@
     <string name="action_save_as">Save as…</string>
     <string name="action_back_to_settings">Back to the settings</string>
     <string name="action_understood">Got it</string>
+    <string name="action_close">Close</string>
 
     <!-- Pivoter. -->
     <string name="tool_rotate_title">Rotate</string>
@@ -46,7 +47,6 @@
     <string name="leave_stay">Stay</string>
     <string name="saved_title">Document saved</string>
     <string name="saved_in_app_folder">In the phone’s Documents/PDF Tech folder.</string>
-    <string name="open_no_app">No app on this phone opens PDF files.</string>
     <string name="open_file_gone">This file can no longer be opened: it may have been deleted or moved.</string>
     <string name="not_saved">The document is ready, but it could not be saved.</string>
     <string name="not_saved_elsewhere">It could not be saved in the place you chose. The file saved earlier is still there.</string>
@@ -174,4 +174,37 @@
     <string name="password_user_label">Password that opens the document</string>
     <string name="password_show">Show the password</string>
     <string name="password_hide">Hide the password</string>
+
+    <!-- L'accueil et l'écran d'un document. -->
+    <string name="home_tab_documents">Home</string>
+    <string name="home_tab_tools">Tools</string>
+    <string name="home_open">Open a PDF</string>
+    <string name="home_resume">Resume</string>
+    <string name="home_favorites">Favorites</string>
+    <string name="home_recents">Recent</string>
+    <string name="home_empty">No document yet. Open a PDF: you will find it here, along with everything PDF Tech saves.</string>
+    <string name="home_menu">More options</string>
+    <string name="search_documents">Search for a document</string>
+    <string name="search_tools">Search for a tool</string>
+    <string name="search_clear">Clear the search</string>
+    <string name="search_nothing">No results.</string>
+    <string name="theme_title">Theme</string>
+    <string name="theme_system">System</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_dark">Dark</string>
+    <string name="document_title">Document</string>
+    <string name="document_tools">What would you like to do?</string>
+    <string name="document_open_elsewhere">Open with another app</string>
+    <string name="document_details">%1$s · %2$s</string>
+    <string name="document_more">Options for “%1$s”</string>
+    <string name="document_favorite">Favorite</string>
+    <string name="document_missing">Not found: deleted, moved, or on a card that was removed.</string>
+    <string name="document_access_lost">PDF Tech no longer has access to it. Open it again with “Open a PDF”.</string>
+    <string name="document_still_private">This document is still in PDF Tech’s private storage. Move it first, from the app’s main page.</string>
+    <string name="recent_forget">Remove from the list</string>
+    <string name="recent_forgotten">Removed from the list. The file itself has not been deleted.</string>
+    <string name="recent_not_forgotten">The list could not be changed. Try again.</string>
+    <!-- Always the same number, 50: no plural to choose. -->
+    <string name="favorites_full" tools:ignore="PluralsCandidate">You already have %1$d favorites. Remove one first.</string>
+    <string name="favorite_not_kept">PDF Tech would not be able to open this document again another day, so it cannot be a favorite.</string>
 </resources>

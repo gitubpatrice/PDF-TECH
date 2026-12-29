@@ -13,6 +13,7 @@
     <string name="action_save_as">Enregistrer sous…</string>
     <string name="action_back_to_settings">Revenir aux réglages</string>
     <string name="action_understood">J’ai compris</string>
+    <string name="action_close">Fermer</string>
 
     <!-- Pivoter. -->
     <string name="tool_rotate_title">Pivoter</string>
@@ -43,7 +44,6 @@
     <string name="leave_stay">Rester</string>
     <string name="saved_title">Document enregistré</string>
     <string name="saved_in_app_folder">Dans le dossier Documents/PDF Tech du téléphone.</string>
-    <string name="open_no_app">Aucune application de ce téléphone n’ouvre les PDF.</string>
     <string name="open_file_gone">Ce fichier ne s’ouvre plus : il a peut-être été supprimé ou déplacé.</string>
     <string name="not_saved">Le document est prêt, mais il n’a pas pu être enregistré.</string>
     <string name="not_saved_elsewhere">L’enregistrement à l’endroit choisi n’a pas abouti. Le fichier déjà enregistré est toujours là.</string>
@@ -173,4 +173,36 @@
     <string name="password_user_label">Mot de passe d’ouverture</string>
     <string name="password_show">Afficher le mot de passe</string>
     <string name="password_hide">Masquer le mot de passe</string>
+
+    <!-- L'accueil et l'écran d'un document. -->
+    <string name="home_tab_documents">Accueil</string>
+    <string name="home_tab_tools">Outils</string>
+    <string name="home_open">Ouvrir un PDF</string>
+    <string name="home_resume">Reprendre</string>
+    <string name="home_favorites">Favoris</string>
+    <string name="home_recents">Récents</string>
+    <string name="home_empty">Aucun document pour le moment. Ouvrez un PDF : vous le retrouverez ici, avec tout ce que PDF Tech enregistre.</string>
+    <string name="home_menu">Autres options</string>
+    <string name="search_documents">Rechercher un document</string>
+    <string name="search_tools">Rechercher un outil</string>
+    <string name="search_clear">Effacer la recherche</string>
+    <string name="search_nothing">Aucun résultat.</string>
+    <string name="theme_title">Thème</string>
+    <string name="theme_system">Système</string>
+    <string name="theme_light">Clair</string>
+    <string name="theme_dark">Sombre</string>
+    <string name="document_title">Document</string>
+    <string name="document_tools">Que voulez-vous faire ?</string>
+    <string name="document_open_elsewhere">Ouvrir avec une autre application</string>
+    <string name="document_details">%1$s · %2$s</string>
+    <string name="document_more">Options de « %1$s »</string>
+    <string name="document_favorite">Favori</string>
+    <string name="document_missing">Introuvable : supprimé, déplacé, ou sur une carte retirée.</string>
+    <string name="document_access_lost">PDF Tech n’y a plus accès. Ouvrez-le de nouveau avec « Ouvrir un PDF ».</string>
+    <string name="document_still_private">Ce document est encore dans l’espace privé de PDF Tech. Déplacez-le d’abord, depuis l’accueil.</string>
+    <string name="recent_forget">Retirer de la liste</string>
+    <string name="recent_forgotten">Retiré de la liste. Le fichier, lui, n’est pas supprimé.</string>
+    <string name="recent_not_forgotten">La liste n’a pas pu être modifiée. Réessayez.</string>
+    <string name="favorites_full">Vous avez déjà %1$d favoris. Retirez-en un d’abord.</string>
+    <string name="favorite_not_kept">PDF Tech ne pourrait pas rouvrir ce document un autre jour : il ne peut pas être un favori.</string>
 </resources>

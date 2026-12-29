@@ -3,6 +3,7 @@ package com.pdftech.pdf_tech.data.recents
 import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.byteArrayPreferencesKey
+import com.pdftech.pdf_tech.data.files.DocumentInfo
 import com.pdftech.pdf_tech.data.files.DocumentRef
 import org.json.JSONArray
 import org.json.JSONException
@@ -25,8 +26,8 @@ internal class RecentsEntry(private val cipher: RecentsCipher = RecentsCipher())
     }
 
     private fun json(recent: RecentDocument) = JSONObject()
-        .put(NAME, recent.name)
-        .put(SIZE, recent.sizeBytes)
+        .put(NAME, recent.info.name)
+        .put(SIZE, recent.info.size)
         .put(OPENED, recent.openedAt.toEpochMilli())
         .put(FAVORITE, recent.isFavorite)
         .put(PAGE, recent.page)
@@ -41,8 +42,11 @@ internal class RecentsEntry(private val cipher: RecentsCipher = RecentsCipher())
     private fun parse(json: JSONObject): RecentDocument? = try {
         RecentDocument(
             ref = if (json.has(URI)) DocumentRef.Provider(json.getString(URI)) else DocumentRef.Local(json.getString(PATH)),
-            name = json.getString(NAME),
-            sizeBytes = json.getLong(SIZE),
+            // Absents si personne ne les a dits.
+            info = DocumentInfo(
+                name = if (json.has(NAME)) json.getString(NAME) else null,
+                size = if (json.has(SIZE)) json.getLong(SIZE) else null,
+            ),
             openedAt = Instant.ofEpochMilli(json.getLong(OPENED)),
             isFavorite = json.getBoolean(FAVORITE),
             page = json.getInt(PAGE),

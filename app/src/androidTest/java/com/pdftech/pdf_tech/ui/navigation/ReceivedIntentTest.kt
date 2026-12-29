@@ -42,7 +42,7 @@ class ReceivedIntentTest {
 
         val activity = open()
 
-        compose.onNodeWithText(activity.getString(R.string.tool_rotate_summary)).assertIsDisplayed()
+        compose.onNodeWithText(activity.getString(R.string.home_open)).assertIsDisplayed()
     }
 
     @Test

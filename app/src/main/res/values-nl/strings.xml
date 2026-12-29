@@ -13,6 +13,7 @@
     <string name="action_save_as">Opslaan als…</string>
     <string name="action_back_to_settings">Terug naar de instellingen</string>
     <string name="action_understood">Begrepen</string>
+    <string name="action_close">Sluiten</string>
 
     <!-- Pivoter. -->
     <string name="tool_rotate_title">Draaien</string>
@@ -43,7 +44,6 @@
     <string name="leave_stay">Blijven</string>
     <string name="saved_title">Document opgeslagen</string>
     <string name="saved_in_app_folder">In de map Documents/PDF Tech van de telefoon.</string>
-    <string name="open_no_app">Geen enkele app op deze telefoon opent pdf-bestanden.</string>
     <string name="open_file_gone">Dit bestand kan niet meer worden geopend: het is misschien verwijderd of verplaatst.</string>
     <string name="not_saved">Het document is klaar, maar kon niet worden opgeslagen.</string>
     <string name="not_saved_elsewhere">Opslaan op de gekozen plek is niet gelukt. Het eerder opgeslagen bestand is er nog.</string>
@@ -169,4 +169,36 @@
     <string name="password_user_label">Wachtwoord om te openen</string>
     <string name="password_show">Wachtwoord tonen</string>
     <string name="password_hide">Wachtwoord verbergen</string>
+
+    <!-- L'accueil et l'écran d'un document. -->
+    <string name="home_tab_documents">Start</string>
+    <string name="home_tab_tools">Hulpmiddelen</string>
+    <string name="home_open">Een pdf openen</string>
+    <string name="home_resume">Verdergaan</string>
+    <string name="home_favorites">Favorieten</string>
+    <string name="home_recents">Recent</string>
+    <string name="home_empty">Nog geen documenten. Open een pdf: u vindt hem hier terug, samen met alles wat PDF Tech opslaat.</string>
+    <string name="home_menu">Meer opties</string>
+    <string name="search_documents">Een document zoeken</string>
+    <string name="search_tools">Een hulpmiddel zoeken</string>
+    <string name="search_clear">Zoekopdracht wissen</string>
+    <string name="search_nothing">Geen resultaten.</string>
+    <string name="theme_title">Thema</string>
+    <string name="theme_system">Systeem</string>
+    <string name="theme_light">Licht</string>
+    <string name="theme_dark">Donker</string>
+    <string name="document_title">Document</string>
+    <string name="document_tools">Wat wilt u doen?</string>
+    <string name="document_open_elsewhere">Openen met een andere app</string>
+    <string name="document_details">%1$s · %2$s</string>
+    <string name="document_more">Opties voor ‘%1$s’</string>
+    <string name="document_favorite">Favoriet</string>
+    <string name="document_missing">Niet gevonden: verwijderd, verplaatst of op een kaart die is uitgenomen.</string>
+    <string name="document_access_lost">PDF Tech heeft er geen toegang meer toe. Open het opnieuw met ‘Een pdf openen’.</string>
+    <string name="document_still_private">Dit document staat nog in de privéopslag van PDF Tech. Verplaats het eerst vanaf het startscherm.</string>
+    <string name="recent_forget">Uit de lijst halen</string>
+    <string name="recent_forgotten">Uit de lijst gehaald. Het bestand zelf is niet verwijderd.</string>
+    <string name="recent_not_forgotten">De lijst kon niet worden gewijzigd. Probeer het opnieuw.</string>
+    <string name="favorites_full">U hebt al %1$d favorieten. Haal er eerst een weg.</string>
+    <string name="favorite_not_kept">PDF Tech zou dit document op een andere dag niet opnieuw kunnen openen: het kan geen favoriet zijn.</string>
 </resources>

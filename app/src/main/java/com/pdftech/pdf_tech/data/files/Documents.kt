@@ -34,7 +34,7 @@ class Documents @Inject constructor(
     suspend fun describe(ref: DocumentRef): DocumentInfo = withContext(io) {
         loadOrFailure {
             when (ref) {
-                is DocumentRef.Provider -> describeForeign(Uri.parse(ref.uri))
+                is DocumentRef.Provider -> describeForeign(ref.address)
                 is DocumentRef.Local -> describeLocal(File(ref.path))
             }
         }.getOrNull() ?: NOTHING_SAID
@@ -43,8 +43,21 @@ class Documents @Inject constructor(
     /** L'ouvreur que le moteur appelle, pour les entrées [refs] d'une demande. Ce qu'il lève d'autre y devient `OPEN_FAILED`. */
     fun opener(refs: Map<InputRef, DocumentRef>): InputOpener = InputOpener { input, cancellation ->
         when (val ref = refs.getValue(input)) {
-            is DocumentRef.Provider -> openForeign(Uri.parse(ref.uri), cancellation)
+            is DocumentRef.Provider -> openForeign(ref.address, cancellation)
             is DocumentRef.Local -> openLocal(File(ref.path))
+        }
+    }
+
+    /**
+     * L'adresse où une autre appli lira [ref], si on la lui prête ; nul s'il ne se prête pas : un document de la 1.x encore
+     * privé, qui se déplace d'abord (D-066, F4).
+     */
+    fun lend(ref: DocumentRef): Uri? = when (ref) {
+        is DocumentRef.Provider -> ref.address
+        is DocumentRef.Local -> try {
+            context.lentAddressOf(File(ref.path))
+        } catch (expected: IllegalArgumentException) {
+            null
         }
     }
 

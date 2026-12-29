@@ -3,6 +3,7 @@ package com.pdftech.pdf_tech.ui.navigation
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.remember
+import androidx.navigation.NamedNavArgument
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
@@ -30,8 +31,13 @@ class ScreenNavigation(private val controller: NavHostController, private val en
 }
 
 /** Une destination dont l'écran se déplace par sa propre [ScreenNavigation], jamais par [controller] lui-même. */
-fun NavGraphBuilder.screen(controller: NavHostController, route: String, content: @Composable ScreenNavigation.() -> Unit) {
-    composable(route) { entry ->
+fun NavGraphBuilder.screen(
+    controller: NavHostController,
+    route: String,
+    arguments: List<NamedNavArgument> = emptyList(),
+    content: @Composable ScreenNavigation.() -> Unit,
+) {
+    composable(route, arguments) { entry ->
         remember(controller, entry) { ScreenNavigation(controller, entry) }.content()
     }
 }

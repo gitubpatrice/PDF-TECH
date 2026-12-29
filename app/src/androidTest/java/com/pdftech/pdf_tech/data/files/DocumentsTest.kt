@@ -3,6 +3,7 @@ package com.pdftech.pdf_tech.data.files
 import android.content.Context
 import android.net.Uri
 import android.os.CancellationSignal
+import android.os.Environment
 import android.os.OperationCanceledException
 import android.os.ParcelFileDescriptor
 import androidx.test.core.app.ApplicationProvider
@@ -115,6 +116,20 @@ class DocumentsTest {
             assertThat(open(uri)).isEqualTo(InputOpening.Unavailable(InputProblem.OPEN_FAILED))
         }
         secret.delete()
+    }
+
+    /** Prêté : ce qui est à un autre, et nos sorties. Un document de la 1.x encore privé ne sort pas ainsi (D-066, F4). */
+    @Test
+    fun onlyWhatIsAlreadyOutsideIsLent() {
+        val foreign = Uri.parse("content://essai/document/a.pdf")
+
+        @Suppress("DEPRECATION") // Le chemin réel des sorties sous Android 8 et 9.
+        val shared = File(Environment.getExternalStorageDirectory(), "Documents/PDF Tech/a.pdf")
+
+        assertThat(documents.lend(DocumentRef.Provider(foreign))).isEqualTo(foreign)
+        assertThat(documents.lend(DocumentRef.Local(shared.path)))
+            .isEqualTo(Uri.parse("content://${context.packageName}.fileprovider/outputs/a.pdf"))
+        assertThat(documents.lend(DocumentRef.Local(local.path))).isNull()
     }
 
     private fun describe(ref: DocumentRef): DocumentInfo = runBlocking { documents.describe(ref) }

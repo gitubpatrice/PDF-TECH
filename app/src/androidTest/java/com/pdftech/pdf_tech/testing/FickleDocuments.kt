@@ -1,6 +1,7 @@
 package com.pdftech.pdf_tech.testing
 
 import android.content.ContentResolver
+import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.provider.DocumentsContract
@@ -15,6 +16,10 @@ class FickleDocuments(private val resolver: ContentResolver) {
 
     init {
         awaitOwnStartup(ApplicationProvider.getApplicationContext())
+        // Ce qu'un parcours de bout en bout a laissé dans les vrais récents de l'appli : ils tiennent leurs documents.
+        resolver.persistedUriPermissions.map { it.uri }.filter { it.authority == authority }.forEach {
+            resolver.releasePersistableUriPermission(it, READ_AND_WRITE)
+        }
     }
 
     /** Le dossier que rendrait le sélecteur, permission comprise. */
@@ -43,4 +48,8 @@ class FickleDocuments(private val resolver: ContentResolver) {
 
     private fun call(method: String, arg: String? = null, extras: Bundle? = null): Bundle? =
         resolver.call(Uri.parse("content://$tests.controls"), method, arg, extras)
+
+    private companion object {
+        const val READ_AND_WRITE = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+    }
 }

@@ -75,6 +75,9 @@ public final class FickleProvider extends DocumentsProvider {
 
         /** Un fournisseur en ligne qui attend le réseau : rien ne s'ouvre, jusqu'à ce que l'appli renonce. */
         NeverAnswers,
+
+        /** De même, mais c'est du nom et de la taille qu'il ne dit rien, et il n'apprend pas que l'appli renonce. */
+        NeverDescribes,
     }
 
     static File folderOf(Context context) {
@@ -98,6 +101,7 @@ public final class FickleProvider extends DocumentsProvider {
 
     @Override
     public Cursor queryDocument(String documentId, String[] projection) throws FileNotFoundException {
+        while (mood == Mood.NeverDescribes) SystemClock.sleep(POLL_MILLIS);
         MatrixCursor rows = new MatrixCursor(projection == null ? COLUMNS : projection);
         addRow(rows, documentId);
         return rows;

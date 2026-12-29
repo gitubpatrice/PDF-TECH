@@ -27,17 +27,22 @@ class DocumentAccess @Inject constructor(@ApplicationContext context: Context) {
     private var kept: Set<Uri>? = null
 
     /**
-     * Tient [document] jusqu'à [letGo], et rend sa permission durable. Vrai si elle l'est : il pourra se rouvrir un autre jour.
-     * Tout ce qui est offert se prend, même s'il en tenait déjà une part : un récent en lecture seule que l'on remplace.
+     * Tient [document] jusqu'à [letGo], et rend sa permission durable, si elle peut l'être ([durableAmong]). Tout ce qui est
+     * offert se prend, même s'il en tenait déjà une part : un récent en lecture seule que l'on remplace.
      */
     @Synchronized
-    fun hold(document: Uri): Boolean {
+    fun hold(document: Uri) {
         val granted = grantOf(document)
         holders[granted] = (holders[granted] ?: 0) + 1
         // Android refuse tout si l'une des deux n'est pas offerte.
         attempt { resolver.takePersistableUriPermission(granted, READ_AND_WRITE) } ||
             attempt { resolver.takePersistableUriPermission(granted, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-        return resolver.persistedUriPermissions.any { it.uri == granted && it.isReadPermission }
+    }
+
+    /** Ceux de [documents] que l'appli pourra relire un autre jour. */
+    fun durableAmong(documents: Collection<Uri>): Set<Uri> {
+        val readable = resolver.persistedUriPermissions.filter { it.isReadPermission }.mapTo(mutableSetOf()) { it.uri }
+        return documents.filterTo(mutableSetOf()) { grantOf(it) in readable }
     }
 
     /**
@@ -56,7 +61,7 @@ class DocumentAccess @Inject constructor(@ApplicationContext context: Context) {
     @Synchronized
     fun keep(refs: Collection<DocumentRef>) {
         val dropped = kept.orEmpty()
-        kept = refs.filterIsInstance<DocumentRef.Provider>().mapTo(mutableSetOf()) { grantOf(Uri.parse(it.uri)) }
+        kept = refs.filterIsInstance<DocumentRef.Provider>().mapTo(mutableSetOf()) { grantOf(it.address) }
         dropped.forEach(::giveBackIfFree)
     }
 

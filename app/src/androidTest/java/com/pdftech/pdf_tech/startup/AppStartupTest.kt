@@ -14,13 +14,13 @@ import com.pdftech.pdf_tech.PdfTechApplication
 import com.pdftech.pdf_tech.core.AppProcess
 import com.pdftech.pdf_tech.core.StartupGate
 import com.pdftech.pdf_tech.data.files.DocumentAccess
+import com.pdftech.pdf_tech.data.files.DocumentInfo
 import com.pdftech.pdf_tech.data.files.DocumentRef
 import com.pdftech.pdf_tech.data.outputs.DocumentClaims
 import com.pdftech.pdf_tech.data.outputs.InterruptedPublications
 import com.pdftech.pdf_tech.data.outputs.InterruptedReplacements
 import com.pdftech.pdf_tech.data.outputs.PublishTargets
 import com.pdftech.pdf_tech.data.recents.RecentDocument
-import com.pdftech.pdf_tech.data.recents.RecentDocuments
 import com.pdftech.pdf_tech.data.recents.RecentsCipher
 import com.pdftech.pdf_tech.data.recents.RecentsEntry
 import com.pdftech.pdf_tech.data.work.WorkFolders
@@ -29,6 +29,7 @@ import com.pdftech.pdf_tech.testing.FickleDocuments
 import com.pdftech.pdf_tech.testing.FickleProvider.Mood
 import com.pdftech.pdf_tech.testing.TestStore
 import com.pdftech.pdf_tech.testing.giveBackAllAccess
+import com.pdftech.pdf_tech.testing.newRecents
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -156,7 +157,7 @@ class AppStartupTest {
     fun aKeystoreThatHangsDoesNotCloseTheGate() = runBlocking<Unit> {
         val held = documents.document("d'un récent.pdf")
         DocumentAccess(context).hold(held)
-        val recent = RecentDocument(DocumentRef.Provider(held.toString()), "a.pdf", 1, Instant.EPOCH)
+        val recent = RecentDocument(DocumentRef.Provider(held.toString()), DocumentInfo("a.pdf", 1), Instant.EPOCH)
         store.data.edit { RecentsEntry().put(it, listOf(recent)) }
         val asked = CountDownLatch(1)
         val answer = CountDownLatch(1)
@@ -210,7 +211,7 @@ class AppStartupTest {
         val claims = DocumentClaims(access)
         val publications = InterruptedPublications(context, Dispatchers.IO, claims)
         val replacements = InterruptedReplacements(context, Dispatchers.IO, claims)
-        val recents = RecentDocuments(store.data, RecentsEntry(cipher), access, Dispatchers.IO, store.scope)
+        val recents = newRecents(context, store, cipher, access)
         return AppStartup(context, gate, work, publications, replacements, recents, scope).also(lives::add)
     }
 

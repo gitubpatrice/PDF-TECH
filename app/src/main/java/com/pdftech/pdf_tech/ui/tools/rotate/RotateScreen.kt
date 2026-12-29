@@ -16,12 +16,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pdftech.pdf_tech.R
 import com.pdftech.pdf_tech.engine.contract.Rotation
 import com.pdftech.pdf_tech.ui.common.ToolCatalog
+import com.pdftech.pdf_tech.ui.common.ToolNavigation
 import com.pdftech.pdf_tech.ui.common.ToolScaffold
 
 @Composable
-fun RotateScreen(onBack: () -> Unit, model: RotateViewModel = hiltViewModel()) {
+fun RotateScreen(navigation: ToolNavigation, model: RotateViewModel = hiltViewModel()) {
     val rotation by model.rotation.collectAsStateWithLifecycle()
-    ToolScaffold(ToolCatalog.Rotate, model.tool, onStart = model::start, onBack = onBack) {
+    ToolScaffold(ToolCatalog.Rotate, model.tool, onStart = model::start, navigation) {
         Text(stringResource(R.string.rotate_choice), style = MaterialTheme.typography.titleMedium)
         RotationChoice(rotation, onChoose = model::turn)
         Text(stringResource(R.string.rotate_explained), style = MaterialTheme.typography.bodyMedium)

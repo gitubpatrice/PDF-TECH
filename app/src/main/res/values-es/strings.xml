@@ -12,6 +12,7 @@
     <string name="action_save_as">Guardar como…</string>
     <string name="action_back_to_settings">Volver a los ajustes</string>
     <string name="action_understood">Entendido</string>
+    <string name="action_close">Cerrar</string>
 
     <!-- Pivoter. -->
     <string name="tool_rotate_title">Girar</string>
@@ -42,7 +43,6 @@
     <string name="leave_stay">Quedarse</string>
     <string name="saved_title">Documento guardado</string>
     <string name="saved_in_app_folder">En la carpeta Documents/PDF Tech del teléfono.</string>
-    <string name="open_no_app">Ninguna aplicación de este teléfono abre archivos PDF.</string>
     <string name="open_file_gone">Este archivo ya no se puede abrir: puede que se haya eliminado o movido.</string>
     <string name="not_saved">El documento está listo, pero no se ha podido guardar.</string>
     <string name="not_saved_elsewhere">No se ha podido guardar en el lugar elegido. El archivo guardado antes sigue ahí.</string>
@@ -172,4 +172,36 @@
     <string name="password_user_label">Contraseña de apertura</string>
     <string name="password_show">Mostrar la contraseña</string>
     <string name="password_hide">Ocultar la contraseña</string>
+
+    <!-- L'accueil et l'écran d'un document. -->
+    <string name="home_tab_documents">Inicio</string>
+    <string name="home_tab_tools">Herramientas</string>
+    <string name="home_open">Abrir un PDF</string>
+    <string name="home_resume">Continuar</string>
+    <string name="home_favorites">Favoritos</string>
+    <string name="home_recents">Recientes</string>
+    <string name="home_empty">Todavía no hay documentos. Abra un PDF: lo encontrará aquí, junto con todo lo que PDF Tech guarda.</string>
+    <string name="home_menu">Más opciones</string>
+    <string name="search_documents">Buscar un documento</string>
+    <string name="search_tools">Buscar una herramienta</string>
+    <string name="search_clear">Borrar la búsqueda</string>
+    <string name="search_nothing">Sin resultados.</string>
+    <string name="theme_title">Tema</string>
+    <string name="theme_system">Sistema</string>
+    <string name="theme_light">Claro</string>
+    <string name="theme_dark">Oscuro</string>
+    <string name="document_title">Documento</string>
+    <string name="document_tools">¿Qué desea hacer?</string>
+    <string name="document_open_elsewhere">Abrir con otra aplicación</string>
+    <string name="document_details">%1$s · %2$s</string>
+    <string name="document_more">Opciones de «%1$s»</string>
+    <string name="document_favorite">Favorito</string>
+    <string name="document_missing">No encontrado: eliminado, movido o en una tarjeta retirada.</string>
+    <string name="document_access_lost">PDF Tech ya no tiene acceso a él. Ábralo de nuevo con «Abrir un PDF».</string>
+    <string name="document_still_private">Este documento sigue en el espacio privado de PDF Tech. Muévalo primero desde la pantalla de inicio.</string>
+    <string name="recent_forget">Quitar de la lista</string>
+    <string name="recent_forgotten">Quitado de la lista. El archivo no se ha eliminado.</string>
+    <string name="recent_not_forgotten">No se ha podido modificar la lista. Inténtelo de nuevo.</string>
+    <string name="favorites_full">Ya tiene %1$d favoritos. Quite uno primero.</string>
+    <string name="favorite_not_kept">PDF Tech no podría volver a abrir este documento otro día: no puede ser un favorito.</string>
 </resources>

@@ -5,6 +5,7 @@ import android.os.Environment
 import androidx.datastore.preferences.core.edit
 import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
+import com.pdftech.pdf_tech.data.files.DocumentInfo
 import com.pdftech.pdf_tech.data.files.DocumentRef
 import com.pdftech.pdf_tech.data.recents.RecentDocument
 import com.pdftech.pdf_tech.data.recents.RecentsCipher
@@ -60,8 +61,8 @@ class LegacyTakeoverTest {
         assertThat(settings()).isEqualTo(AppSettings(ThemeChoice.Dark, nightReading = true, fullStorage = false))
         val download = "${Environment.getExternalStorageDirectory()}/Download/a.pdf"
         assertThat(recents()).containsExactly(
-            RecentDocument(DocumentRef.Local(sheltered.path), "facture.pdf", 7, openedAt(12), isFavorite = true, page = 4),
-            RecentDocument(DocumentRef.Local(download), "a.pdf", 9, openedAt(11)),
+            RecentDocument(DocumentRef.Local(sheltered.path), DocumentInfo("facture.pdf", 7), openedAt(12), isFavorite = true, page = 4),
+            RecentDocument(DocumentRef.Local(download), DocumentInfo("a.pdf", 9), openedAt(11)),
         ).inOrder()
         assertThat(sheltered.readText()).isEqualTo("facture")
         assertThat(picked.exists()).isFalse()
@@ -139,7 +140,7 @@ class LegacyTakeoverTest {
     /** Ce que l'utilisateur a fait dans la 2.0 avant que la reprise ne réussisse gagne. */
     @Test
     fun whatIsAlreadyThereWins() = runBlocking {
-        val opened = RecentDocument(DocumentRef.Local(sheltered.path), "facture.pdf", 8, Instant.now(), page = 1)
+        val opened = RecentDocument(DocumentRef.Local(sheltered.path), DocumentInfo("facture.pdf", 8), Instant.now(), page = 1)
         data.edit { preferences ->
             SettingsEntries.complete(preferences, AppSettings(theme = ThemeChoice.Light))
             RecentsEntry().put(preferences, listOf(opened))

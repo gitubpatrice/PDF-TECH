@@ -2,7 +2,9 @@ package com.pdftech.pdf_tech.data.settings
 
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.edit
 import com.pdftech.pdf_tech.core.AppScope
+import com.pdftech.pdf_tech.core.loadOrFailure
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -17,6 +19,11 @@ import javax.inject.Singleton
 class SettingsStore @Inject constructor(private val data: DataStore<Preferences>, @AppScope scope: CoroutineScope) {
     /** Nul tant qu'ils ne sont pas lus, et pour toute cette vie de l'appli si le disque les refuse. */
     val settings: StateFlow<AppSettings?> = data.data.map(SettingsEntries::of).stateIn(scope, SharingStarted.Eagerly, null)
+
+    /** Le thème devient [theme]. Faux si le disque le refuse. */
+    suspend fun choose(theme: ThemeChoice): Boolean = loadOrFailure {
+        data.edit { SettingsEntries.put(it, theme) }
+    }.isSuccess
 
     /** Attend que [settings] montre ce qui est écrit à cet instant. Lève si le disque refuse la lecture. */
     suspend fun awaitWritten() {

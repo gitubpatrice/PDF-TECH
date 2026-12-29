@@ -29,10 +29,11 @@ class DocumentAccessTest {
     fun anAccessLastsUntilNobodyHoldsIt() {
         val document = documents.document("a.pdf")
 
-        assertThat(access.hold(document)).isTrue()
+        access.hold(document)
         access.hold(document)
         access.letGo(document)
         assertThat(granted()).containsExactly(document)
+        assertThat(access.durableAmong(listOf(document))).containsExactly(document)
 
         access.letGo(document)
         assertThat(granted()).isEmpty()
@@ -73,7 +74,8 @@ class DocumentAccessTest {
         val tree = documents.grantTree()
         val (first, second) = listOf("a.pdf", "b.pdf").map { DocumentsContract.buildDocumentUriUsingTree(tree, it) }
 
-        assertThat(access.hold(first)).isTrue()
+        access.hold(first)
+        assertThat(access.durableAmong(listOf(first, second))).containsExactly(first, second)
         access.keep(listOf(DocumentRef.Provider(second.toString())))
         access.letGo(first)
         assertThat(granted()).containsExactly(tree)
@@ -87,7 +89,8 @@ class DocumentAccessTest {
     fun aReadOnlyAccessLastsToo_andGrowsWhenMoreIsOffered() {
         val document = documents.document("a.pdf", canWrite = false)
 
-        assertThat(access.hold(document)).isTrue()
+        access.hold(document)
+        assertThat(access.durableAmong(listOf(document))).containsExactly(document)
         assertThat(context.contentResolver.persistedUriPermissions.single().isWritePermission).isFalse()
 
         documents.document("a.pdf")
@@ -100,7 +103,8 @@ class DocumentAccessTest {
     fun anAccessThatIsNotOfferedDoesNotLast() {
         val document = DocumentsContract.buildDocumentUri(documents.authority, "jamais-donné.pdf")
 
-        assertThat(access.hold(document)).isFalse()
+        access.hold(document)
+        assertThat(access.durableAmong(listOf(document))).isEmpty()
         access.letGo(document)
 
         assertThat(granted()).isEmpty()

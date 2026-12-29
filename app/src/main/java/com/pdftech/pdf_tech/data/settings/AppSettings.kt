@@ -38,6 +38,10 @@ internal object SettingsEntries {
         )
     }
 
+    fun put(preferences: MutablePreferences, theme: ThemeChoice) {
+        preferences[THEME] = theme.code
+    }
+
     /** Ce que [older] dit et que personne n'a encore choisi ici : un choix déjà fait gagne (D-065, B4). */
     fun complete(preferences: MutablePreferences, older: AppSettings) {
         fun <T> put(key: Preferences.Key<T>, value: T) {

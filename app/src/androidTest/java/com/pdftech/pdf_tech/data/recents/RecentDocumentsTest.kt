@@ -1,26 +1,38 @@
 package com.pdftech.pdf_tech.data.recents
 
 import android.content.Context
+import android.provider.DocumentsContract
 import androidx.datastore.preferences.core.byteArrayPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
 import com.pdftech.pdf_tech.data.files.DocumentAccess
+import com.pdftech.pdf_tech.data.files.DocumentInfo
 import com.pdftech.pdf_tech.data.files.DocumentRef
+import com.pdftech.pdf_tech.data.files.DocumentState
 import com.pdftech.pdf_tech.testing.FickleDocuments
+import com.pdftech.pdf_tech.testing.FickleProvider.Mood
 import com.pdftech.pdf_tech.testing.TestStore
 import com.pdftech.pdf_tech.testing.giveBackAllAccess
-import kotlinx.coroutines.Dispatchers
+import com.pdftech.pdf_tech.testing.newRecents
+import com.pdftech.pdf_tech.testing.recentsShown
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertThrows
 import org.junit.Before
 import org.junit.Test
+import java.io.File
 import java.security.KeyStore
 import java.security.KeyStoreException
 import java.time.Instant
+import java.util.concurrent.CountDownLatch
 
 /** Les récents, chiffrés par le vrai Keystore, et ce que donne un Keystore vidé, ou muet (D-065, A5). */
 class RecentDocumentsTest {
@@ -29,20 +41,28 @@ class RecentDocumentsTest {
     private val data = store.data
     private val access = DocumentAccess(context)
     private val documents = FickleDocuments(context.contentResolver)
+    private val here = File(context.filesDir, "ici.pdf")
     private val recents = listOf(
-        RecentDocument(DocumentRef.Provider("content://media/1"), "Relevé été 😀.pdf", 48_213, Instant.ofEpochMilli(9), page = 11),
-        RecentDocument(DocumentRef.Local("/documents/a.pdf"), "a.pdf", 0, Instant.ofEpochMilli(3), isFavorite = true),
+        RecentDocument(
+            DocumentRef.Provider("content://media/1"),
+            DocumentInfo("Relevé été 😀.pdf", 48_213),
+            Instant.ofEpochMilli(9),
+            page = 11,
+        ),
+        RecentDocument(DocumentRef.Local("/documents/a.pdf"), NOTHING_SAID, Instant.ofEpochMilli(3), isFavorite = true),
     )
 
     @Before
     fun prepare() {
         forgetKey()
         documents.clear()
+        here.writeText("%PDF-1.4")
     }
 
     @After
     fun clean() {
         store.close()
+        here.delete()
         forgetKey()
         documents.clear()
         giveBackAllAccess(context)
@@ -63,7 +83,7 @@ class RecentDocumentsTest {
         val written = String(store.file.readBytes(), Charsets.ISO_8859_1)
 
         assertThat(written).contains("recents")
-        listOf("a.pdf", "documents", "content://").forEach { assertThat(written).doesNotContain(it) }
+        listOf("Relevé", "documents", "content://").forEach { assertThat(written).doesNotContain(it) }
     }
 
     @Test
@@ -171,10 +191,121 @@ class RecentDocumentsTest {
         assertThat(granted()).containsExactly(document)
     }
 
+    @Test
+    fun anOpenedDocumentIsNotedWithWhatItsProviderSays() = runBlocking<Unit> {
+        val document = documents.document("Contrat.pdf", "contenu".toByteArray())
+        val ref = DocumentRef.Provider(document)
+
+        val shelf = shelf()
+
+        val noted = recentsShown(shelf, ref).single()
+
+        assertThat(noted.ref).isEqualTo(ref)
+        assertThat(noted.info).isEqualTo(DocumentInfo("Contrat.pdf", size = 7))
+        assertThat(granted()).containsExactly(document)
+
+        // Le récent seul la tenait encore : celui qui l'a noté l'a lâchée, ou la lâche.
+        assertThat(shelf.forget(ref)).isTrue()
+        withTimeout(LET_GO_MILLIS) { while (granted().isNotEmpty()) delay(POLL_MILLIS) }
+    }
+
+    /**
+     * Ouvert avant l'autre, il reste derrière lui, même si son fournisseur se tait longtemps ; et l'outil qui l'a ouvert ne
+     * l'attend pas.
+     */
+    @Test(timeout = STUCK_MILLIS)
+    fun aSilentProviderHoldsNobody_andDocumentsKeepTheirOrder() = runBlocking<Unit> {
+        val slow = documents.document("en ligne.pdf")
+        documents.mood(Mood.NeverDescribes)
+        val shelf = shelf()
+
+        shelf.add(DocumentRef.Provider(slow))
+        assertThat(granted()).containsExactly(slow)
+        recentsShown(shelf, DocumentRef.Local(here.path))
+        documents.mood(Mood.Obliging)
+
+        val both = shelf.documents.filterNotNull().first { it.size == 2 }
+        assertThat(both.map(RecentDocument::ref)).containsExactly(DocumentRef.Local(here.path), DocumentRef.Provider(slow)).inOrder()
+    }
+
+    /** Le Keystore muet, le document s'ouvre quand même, et sa permission est tenue. */
+    @Test(timeout = STUCK_MILLIS)
+    fun aKeystoreThatHangsHoldsNobody() = runBlocking<Unit> {
+        val document = documents.document("a.pdf")
+        val answer = CountDownLatch(1)
+        val hanging = shelf(RecentsCipher { answer.await().let { throw KeyStoreException("trop tard") } })
+
+        try {
+            hanging.add(DocumentRef.Provider(document))
+            assertThat(granted()).containsExactly(document)
+        } finally {
+            answer.countDown()
+        }
+    }
+
+    /** Reçu pour cette fois seulement, il ne se rouvrirait pas : ni récent, ni favori. */
+    @Test
+    fun aDocumentThatWillNotReopenIsNeitherNotedNorAFavorite() = runBlocking<Unit> {
+        val passing = DocumentRef.Provider(DocumentsContract.buildDocumentUri(documents.authority, "jamais-donné.pdf"))
+        val shelf = shelf()
+
+        assertThat(shelf.favor(passing, isFavorite = true)).isEqualTo(FavoriteAnswer.NotKept)
+
+        assertThat(shown(shelf)).isEmpty()
+    }
+
+    /** L'étoile de l'écran d'un document vaut aussi pour celui qui n'était pas encore dans la liste. */
+    @Test
+    fun aFavoriteEntersTheListFirst_untilThereAreTooMany() = runBlocking<Unit> {
+        val ref = DocumentRef.Local(here.path)
+        val shelf = shelf()
+
+        assertThat(shelf.favor(ref, isFavorite = true)).isEqualTo(FavoriteAnswer.Done)
+        assertThat(RecentsEntry().of(data.data.first()).map { it.ref to it.isFavorite }).containsExactly(ref to true)
+
+        val many = List(MAX_FAVORITES) { recents[1].copy(ref = DocumentRef.Local("/documents/$it.pdf")) }
+        write(many + recents[0])
+        assertThat(shelf().favor(recents[0].ref, isFavorite = true)).isEqualTo(FavoriteAnswer.Full)
+        assertThat(shown().last()).isEqualTo(recents[0])
+    }
+
+    /** Le Keystore se tait au moment d'écrire : l'étoile ne se dit pas allumée. */
+    @Test
+    fun aFavoriteThatCouldNotBeWrittenSaysSo() = runBlocking<Unit> {
+        write(recents)
+        // La liste de l'écran, celle qui se change, puis l'écriture.
+        var asked = 0
+        val failing = shelf(
+            RecentsCipher {
+                if (asked++ == 2) throw KeyStoreException("le Keystore ne répond pas")
+                androidKeyStore()
+            },
+        )
+
+        assertThat(failing.favor(recents[0].ref, isFavorite = true)).isEqualTo(FavoriteAnswer.NotKept)
+    }
+
+    /** La liste n'attend pas les états ; ils se cherchent de nouveau quand l'utilisateur revient. */
+    @Test(timeout = STUCK_MILLIS)
+    fun theListComesFirst_thenWhatBecameOfEach() = runBlocking<Unit> {
+        write(listOf(recents[1].copy(ref = DocumentRef.Local(here.path))))
+        val checks = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+        val seen = Channel<DocumentState?>(Channel.UNLIMITED)
+        val watching = launch { shelf().watch(checks).collect { seen.send(it.single().state) } }
+
+        assertThat(seen.receive()).isNull()
+        assertThat(seen.receive()).isEqualTo(DocumentState.Available)
+        here.delete()
+        checks.emit(Unit)
+        assertThat(seen.receive()).isEqualTo(DocumentState.Available)
+        assertThat(seen.receive()).isEqualTo(DocumentState.Missing)
+        watching.cancel()
+    }
+
     private fun granted() = context.contentResolver.persistedUriPermissions.map { it.uri }
 
     private fun shelf(cipher: RecentsCipher = RecentsCipher()) =
-        RecentDocuments(data, RecentsEntry(cipher), access, Dispatchers.IO, store.scope)
+        newRecents(context, store, cipher, access)
 
     private suspend fun shown(shelf: RecentDocuments = shelf()) = shelf.documents.filterNotNull().first()
 
@@ -187,4 +318,13 @@ class RecentDocumentsTest {
     private fun androidKeyStore() = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
 
     private fun emptyKeyStore() = KeyStore.getInstance(KeyStore.getDefaultType()).apply { load(null) }
+
+    private companion object {
+        val NOTHING_SAID = DocumentInfo(name = null, size = null)
+
+        /** Un appel qui attendrait un muet ne s'interrompt pas de lui-même. */
+        const val STUCK_MILLIS = 30_000L
+        const val LET_GO_MILLIS = 5_000L
+        const val POLL_MILLIS = 20L
+    }
 }

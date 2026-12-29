@@ -83,6 +83,25 @@ class RotateEndToEndTest {
         assertThat(published.read(output).decodeToString()).contains("/Rotate 180")
     }
 
+    /** « Ouvrir » reste chez nous : l'écran du document propose la suite, et le pivote de nouveau sans le chercher. */
+    @Test
+    fun theOutputOpensOnItsOwnScreen_andGoesBackIntoATool() {
+        openRotate()
+        rotate()
+        waitFor(R.string.saved_title)
+
+        button(R.string.action_open).performScrollTo().performClick()
+        waitFor(R.string.document_tools)
+        waitFor(output)
+        button(R.string.tool_rotate_title).performScrollTo().performClick()
+        waitFor(R.string.tool_rotate_action)
+        rotate()
+        waitFor(R.string.saved_title)
+
+        val again = "$name – ${text(R.string.rotate_output_suffix)} – ${text(R.string.rotate_output_suffix)}.pdf"
+        assertThat(published.read(again).decodeToString()).contains("/Rotate 270")
+    }
+
     /** Déjà enregistrée dans le dossier de l'appli, la sortie s'enregistre encore là où l'utilisateur le veut. */
     @Test
     fun aRotatedDocumentIsAlsoSavedWhereTheUserWants() {
@@ -200,6 +219,7 @@ class RotateEndToEndTest {
     private val output: String get() = "$name – ${text(R.string.rotate_output_suffix)}.pdf"
 
     private fun openRotate() {
+        button(R.string.home_tab_tools).performClick()
         button(R.string.tool_rotate_title).performClick()
         button(R.string.document_pick).performClick()
         waitFor(R.string.tool_rotate_action)

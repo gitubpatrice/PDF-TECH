@@ -2,6 +2,7 @@ package com.pdftech.pdf_tech.data.files
 
 import android.net.Uri
 import android.os.Parcelable
+import androidx.core.net.toUri
 import kotlinx.parcelize.Parcelize
 
 /**
@@ -13,6 +14,8 @@ sealed interface DocumentRef : Parcelable {
     @Parcelize
     data class Provider(val uri: String) : DocumentRef {
         constructor(uri: Uri) : this(uri.toString())
+
+        val address: Uri get() = uri.toUri()
     }
 
     /**
