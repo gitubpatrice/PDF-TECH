@@ -6,8 +6,11 @@ import android.content.Intent
 import android.os.Build
 import android.os.storage.StorageManager
 import androidx.annotation.StringRes
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher.Companion.keyIsDefined
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -108,6 +111,17 @@ class BrowseScreenTest {
 
         waitFor("Contrat.pdf")
         button(R.string.folder_unnamed).assertIsDisplayed()
+    }
+
+    /** Écrite comme une note, une panne ressemblerait à un dossier vide, et TalkBack n'en dirait rien (D-071, 3). */
+    @Test
+    fun aFolderThatCannotBeReadIsAnnouncedAsAProblem() {
+        documents.mood(Mood.BreaksWhileListing)
+        home(text(R.string.files_folder)).performClick()
+
+        waitFor(text(R.string.browse_failed))
+        compose.onNode(hasText(text(R.string.browse_failed)) and hasAnyAncestor(keyIsDefined(SemanticsProperties.LiveRegion)))
+            .assertIsDisplayed()
     }
 
     /** Allumé dans le menu, l'accès montre les PDF des autres applis et ouvre l'explorateur ; éteint, tout redevient comme avant. */

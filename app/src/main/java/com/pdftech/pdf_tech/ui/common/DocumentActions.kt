@@ -36,6 +36,11 @@ class DocumentActions @Inject constructor(
         said.value = null
     }
 
+    /** [ref] s'ouvre : il passe en tête des récents. Ce que l'écran a encore à dire reste. */
+    fun opened(ref: DocumentRef) {
+        viewModelScope.launch { recents.add(ref) }
+    }
+
     fun favor(ref: DocumentRef, isFavorite: Boolean) = act {
         when (recents.favor(ref, isFavorite)) {
             FavoriteAnswer.Done -> null
@@ -57,7 +62,7 @@ class DocumentActions @Inject constructor(
      * (D-066, B6 ; D-070, 8).
      */
     fun handOver(ref: DocumentRef, give: (Uri) -> Boolean) = act {
-        val state = states.of(listOf(ref))[ref]
+        val state = states.of(ref)
         val address = documents.lend(ref)
         when {
             state == DocumentState.Missing -> uiText(R.string.open_file_gone)

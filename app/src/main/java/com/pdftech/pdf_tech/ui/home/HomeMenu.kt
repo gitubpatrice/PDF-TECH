@@ -30,8 +30,10 @@ import androidx.compose.ui.semantics.Role
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pdftech.pdf_tech.R
+import com.pdftech.pdf_tech.core.uiText
 import com.pdftech.pdf_tech.data.browse.FullAccess
 import com.pdftech.pdf_tech.data.settings.ThemeChoice
+import com.pdftech.pdf_tech.ui.common.ProblemCard
 
 /** Ce qui ne sert pas tous les jours. */
 @Composable
@@ -40,6 +42,7 @@ internal fun HomeMenu(storage: StorageViewModel, model: HomeMenuViewModel = hilt
     var choosing by rememberSaveable { mutableStateOf(false) }
     var granting by rememberSaveable { mutableStateOf(false) }
     val settings by model.settings.collectAsStateWithLifecycle()
+    val isRefused by model.isRefused.collectAsStateWithLifecycle()
     val full by storage.fullAccess.collectAsStateWithLifecycle()
     val askFullAccess = askingFullAccess(storage)
     IconButton(onClick = { open = true }) {
@@ -63,7 +66,7 @@ internal fun HomeMenu(storage: StorageViewModel, model: HomeMenuViewModel = hilt
             )
         }
     }
-    if (choosing) ThemeDialog(settings?.theme, onChoose = model::choose, onClose = { choosing = false })
+    if (choosing) ThemeDialog(settings?.theme, isRefused, onChoose = model::choose, onClose = { choosing = false })
     if (granting) {
         FullAccessDialog(
             isOn = full == FullAccess.On,
@@ -76,12 +79,20 @@ internal fun HomeMenu(storage: StorageViewModel, model: HomeMenuViewModel = hilt
 
 /** Le choix se voit aussitôt derrière la fenêtre, qui reste ouverte pour en changer. */
 @Composable
-private fun ThemeDialog(chosen: ThemeChoice?, onChoose: (ThemeChoice) -> Unit, onClose: () -> Unit) = AlertDialog(
+private fun ThemeDialog(
+    chosen: ThemeChoice?,
+    isRefused: Boolean,
+    onChoose: (ThemeChoice) -> Unit,
+    onClose: () -> Unit,
+) = AlertDialog(
     onDismissRequest = onClose,
     title = { Text(stringResource(R.string.theme_title)) },
     text = {
-        Column(Modifier.selectableGroup()) {
-            ThemeChoice.entries.forEach { ThemeRow(it, isChosen = it == chosen, onChoose = { onChoose(it) }) }
+        Column {
+            Column(Modifier.selectableGroup()) {
+                ThemeChoice.entries.forEach { ThemeRow(it, isChosen = it == chosen, onChoose = { onChoose(it) }) }
+            }
+            if (isRefused) ProblemCard(listOf(uiText(R.string.setting_not_written)))
         }
     },
     confirmButton = { TextButton(onClick = onClose) { Text(stringResource(R.string.action_close)) } },

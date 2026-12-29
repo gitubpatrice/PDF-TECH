@@ -48,7 +48,7 @@ internal fun DocumentsTab(
     val documents by model.documents.collectAsStateWithLifecycle()
     var searched by rememberSaveable { mutableStateOf("") }
     val open = { ref: DocumentRef ->
-        model.opened(ref)
+        actions.opened(ref)
         onOpenDocument(ref)
     }
     val picker = rememberLauncherForActivityResult(OpenDocument()) { uri -> uri?.let { open(DocumentRef.Provider(it)) } }

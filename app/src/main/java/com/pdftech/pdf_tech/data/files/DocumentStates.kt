@@ -52,11 +52,12 @@ class DocumentStates @Inject constructor(
         }
     }
 
-    /** Vrai si [ref] se rouvrira un autre jour. */
-    suspend fun willReopen(ref: DocumentRef): Boolean = of(listOf(ref))[ref] == DocumentState.Available
+    /** Ce qu'est devenu [ref] ; nul si rien ne s'en sait. */
+    suspend fun of(ref: DocumentRef): DocumentState? = of(listOf(ref))[ref]
 
     /** Ce qui se sait de [ref], s'il se rouvrira un autre jour ; nul sinon. */
-    suspend fun describeIfAvailable(ref: DocumentRef): DocumentInfo? = if (willReopen(ref)) documents.describe(ref) else null
+    suspend fun describeIfAvailable(ref: DocumentRef): DocumentInfo? =
+        if (of(ref) == DocumentState.Available) documents.describe(ref) else null
 
     private fun stateOf(file: File): DocumentState = when {
         !file.isFile -> DocumentState.Missing

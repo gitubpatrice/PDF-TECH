@@ -38,33 +38,33 @@
     <string name="state_cancelling">Annulation…</string>
     <string name="consent_title">Avant de continuer</string>
     <string name="consent_changed">Le document a changé depuis sa vérification. Il vient d’être vérifié de nouveau.</string>
-    <string name="leave_title">Arrêter le travail ?</string>
+    <string name="leave_title">Arrêter le travail ?</string>
     <string name="leave_text">Rien ne sera enregistré. Votre document reste tel quel.</string>
     <string name="leave_text_saving">Un enregistrement déjà commencé peut se terminer malgré tout.</string>
     <string name="leave_stop">Arrêter</string>
     <string name="leave_stay">Rester</string>
     <string name="saved_title">Document enregistré</string>
     <string name="saved_in_app_folder">Dans le dossier Documents/PDF Tech du téléphone.</string>
-    <string name="open_file_gone">Ce fichier ne s’ouvre plus : il a peut-être été supprimé ou déplacé.</string>
+    <string name="open_file_gone">Ce fichier ne s’ouvre plus : il a peut-être été supprimé ou déplacé.</string>
     <string name="not_saved">Le document est prêt, mais il n’a pas pu être enregistré.</string>
     <string name="not_saved_elsewhere">L’enregistrement à l’endroit choisi n’a pas abouti. Le fichier déjà enregistré est toujours là.</string>
-    <string name="not_saved_left">Un fichier incomplet n’a pas pu être retiré : %1$s</string>
-    <string name="not_saved_unrestored">« %1$s » n’a pas pu être remis comme avant. PDF Tech a gardé son contenu d’avant : vous le trouverez à l’accueil de l’application.</string>
+    <string name="not_saved_left">Un fichier incomplet n’a pas pu être retiré : %1$s</string>
+    <string name="not_saved_unrestored">« %1$s » n’a pas pu être remis comme avant. PDF Tech a gardé son contenu d’avant : vous le trouverez à l’accueil de l’application.</string>
 
     <!-- L'accueil : une publication que la mort de l'appli a coupée. -->
     <string name="interrupted_title">Un enregistrement a été interrompu</string>
-    <string name="interrupted_count">Fichiers enregistrés : %1$d sur %2$d.</string>
-    <string name="interrupted_incomplete">Peut être incomplet : %1$s</string>
+    <string name="interrupted_count">Fichiers enregistrés : %1$d sur %2$d.</string>
+    <string name="interrupted_incomplete">Peut être incomplet : %1$s</string>
 
     <!-- L'accueil : un document dont le remplacement ne s'est pas fini. -->
     <string name="rescue_title">Un document n’a pas été remplacé jusqu’au bout</string>
-    <string name="rescue_text">« %1$s » est peut-être incomplet, ou a changé depuis. PDF Tech a gardé son contenu d’avant.</string>
+    <string name="rescue_text">« %1$s » est peut-être incomplet, ou a changé depuis. PDF Tech a gardé son contenu d’avant.</string>
     <string name="rescue_text_unknown">Le document n’est plus identifiable, mais PDF Tech a gardé son contenu d’avant.</string>
     <string name="rescue_unknown_name">Document retrouvé.pdf</string>
     <string name="rescue_restore">Remettre le contenu d’avant</string>
     <string name="rescue_save">Enregistrer le contenu d’avant sous…</string>
     <string name="rescue_delete">Supprimer le contenu d’avant</string>
-    <string name="rescue_delete_title">Supprimer le contenu d’avant ?</string>
+    <string name="rescue_delete_title">Supprimer le contenu d’avant ?</string>
     <string name="rescue_delete_text">C’est peut-être le seul exemplaire qui reste du document d’origine.</string>
     <string name="rescue_not_restored">Le document n’a pas pu être remis. Son contenu d’avant est toujours gardé.</string>
     <string name="rescue_not_saved">Le contenu d’avant n’a pas pu être enregistré. PDF Tech le garde toujours.</string>
@@ -74,15 +74,15 @@
     <string name="legacy_title">Documents de la version précédente</string>
     <string name="legacy_see">Voir</string>
     <string name="legacy_later">Plus tard</string>
-    <string name="legacy_explained">La version précédente gardait ces documents dans ses propres dossiers : désinstaller PDF Tech les effacerait. Déplacez-les dans Documents/PDF Tech pour les retrouver parmi vos fichiers.</string>
+    <string name="legacy_explained">La version précédente gardait ces documents dans ses propres dossiers : désinstaller PDF Tech les effacerait. Déplacez-les dans Documents/PDF Tech pour les retrouver parmi vos fichiers.</string>
     <string name="legacy_none">Il ne reste aucun document de la version précédente.</string>
     <string name="legacy_move_all">Tout déplacer</string>
     <string name="legacy_move">Déplacer</string>
     <string name="legacy_progress">%1$d sur %2$d</string>
-    <string name="legacy_decrypted">Ce document s’ouvre sans mot de passe, alors que l’original en avait un. « Tout déplacer » le laisse ici.</string>
-    <string name="legacy_decrypted_title">Déplacer ce document sans mot de passe ?</string>
+    <string name="legacy_decrypted">Ce document s’ouvre sans mot de passe, alors que l’original en avait un. « Tout déplacer » le laisse ici.</string>
+    <string name="legacy_decrypted_title">Déplacer ce document sans mot de passe ?</string>
     <string name="legacy_decrypted_text">Toute application qui a accès à vos fichiers pourra le lire.</string>
-    <string name="legacy_delete_title">Supprimer « %1$s » ?</string>
+    <string name="legacy_delete_title">Supprimer « %1$s » ?</string>
     <string name="legacy_delete_text">C’est peut-être le seul exemplaire de ce document.</string>
     <string name="legacy_not_deleted">Ce document n’a pas pu être supprimé en entier.</string>
     <string name="legacy_allow_storage">Autorisez l’accès au stockage pour PDF Tech dans les réglages d’Android, puis recommencez.</string>
@@ -108,7 +108,7 @@
     </plurals>
 
     <!-- Les refus du moteur : rien n'a été écrit. -->
-    <string name="refusal_unreadable">Ce fichier ne se lit pas : il est abîmé, ou ce n’est pas un PDF.</string>
+    <string name="refusal_unreadable">Ce fichier ne se lit pas : il est abîmé, ou ce n’est pas un PDF.</string>
     <string name="refusal_password_required">Ce document est protégé par un mot de passe.</string>
     <string name="refusal_wrong_password">Ce mot de passe n’ouvre pas le document.</string>
     <string name="refusal_certificate_encryption">Ce document est chiffré pour les certificats de ses destinataires. Aucun mot de passe ne l’ouvre.</string>
@@ -116,20 +116,20 @@
     <string name="refusal_right_denied">Ce document ne permet pas de %1$s. Seul le mot de passe de son propriétaire lève cette interdiction.</string>
     <string name="refusal_certified">L’auteur de ce document l’a certifié. %1$s</string>
     <string name="refusal_signature_locked">Une signature verrouille ce document. %1$s</string>
-    <string name="refusal_locked_field">Une signature verrouille le champ « %1$s ».</string>
+    <string name="refusal_locked_field">Une signature verrouille le champ « %1$s ».</string>
     <string name="refusal_repair_needs_both_passwords">Ce document protégé est abîmé. Le réparer demande ses deux mots de passe, celui d’ouverture et celui du propriétaire.</string>
     <string name="refusal_repair_cannot_keep_passwords">Ce document protégé est abîmé, et le réparer ne garderait pas ses mots de passe tels quels.</string>
     <string name="refusal_not_the_owner_password">Le premier mot de passe n’est pas celui du propriétaire.</string>
     <string name="refusal_wrong_user_password">Le second mot de passe n’est pas celui d’ouverture.</string>
     <string name="refusal_plan_changed">Le document a changé pendant le travail.</string>
     <string name="refusal_needs_consent">Ce travail demande un accord qui n’a pas été donné.</string>
-    <string name="refusal_not_enough_space">Il manque de la place sur le téléphone : libérez %1$s de plus.</string>
+    <string name="refusal_not_enough_space">Il manque de la place sur le téléphone : libérez %1$s de plus.</string>
     <string name="refusal_too_many_sessions">Deux documents sont déjà ouverts. Fermez-en un d’abord.</string>
 
     <!-- Les plafonds. -->
     <string name="too_large_file">Ce document dépasse %1$s, la taille que cet outil accepte.</string>
     <string name="too_large_encrypted_file">Ce document protégé dépasse %1$s, la taille que cet outil accepte pour un document protégé.</string>
-    <string name="too_large_pages">Ce document a trop de pages pour cet outil (maximum : %1$d).</string>
+    <string name="too_large_pages">Ce document a trop de pages pour cet outil (maximum : %1$d).</string>
     <string name="too_large_complex">Ce document est trop complexe pour ce téléphone.</string>
 
     <!-- Un droit refusé, dans refusal_right_denied. -->
@@ -146,7 +146,7 @@
     <string name="allowed_annotations">Il ne peut plus qu’être rempli et annoté.</string>
 
     <!-- Les échecs : rien n'a été enregistré. -->
-    <string name="failure_engine_stopped">Le travail s’est arrêté avant la fin. Réessayez ; si cela recommence, ce document le bloque.</string>
+    <string name="failure_engine_stopped">Le travail s’est arrêté avant la fin. Réessayez ; si cela recommence, ce document le bloque.</string>
     <string name="failure_out_of_memory">Ce document demande plus de mémoire que ce téléphone n’en donne.</string>
     <string name="failure_internal">Une erreur inattendue a arrêté le travail.</string>
     <string name="failure_storage_full">Le stockage est plein. Libérez de la place, puis réessayez.</string>
@@ -155,17 +155,17 @@
     <string name="input_not_read">L’application qui garde ce document n’a pas pu le donner à lire.</string>
 
     <!-- Ce que le travail coûte, à accepter ; puis les avis. -->
-    <string name="consequence_signature_lost">Ce document est signé, mais abîmé : le réparer fera perdre sa signature. Votre original, lui, ne change pas.</string>
+    <string name="consequence_signature_lost">Ce document est signé, mais abîmé : le réparer fera perdre sa signature. Votre original, lui, ne change pas.</string>
     <string name="consequence_usage_rights_lost">Adobe Reader ouvre des fonctions particulières pour ce document. La copie modifiée les perdra.</string>
-    <string name="consequence_history_kept">La modification s’ajoutera à la fin du fichier : ce qu’il contenait avant y restera lisible. À savoir avant de le partager.</string>
-    <string name="notice_signed_revision_kept">Ce document est signé. Sa signature reste valable pour la version signée ; les lecteurs indiqueront qu’il a été modifié ensuite.</string>
+    <string name="consequence_history_kept">La modification s’ajoutera à la fin du fichier : ce qu’il contenait avant y restera lisible. À savoir avant de le partager.</string>
+    <string name="notice_signed_revision_kept">Ce document est signé. Sa signature reste valable pour la version signée ; les lecteurs indiqueront qu’il a été modifié ensuite.</string>
 
     <!-- Pourquoi la sortie n'est pas enregistrée. -->
     <string name="publish_access_lost">PDF Tech n’a pas le droit d’écrire à cet endroit.</string>
     <string name="publish_destination_missing">L’endroit choisi n’existe plus.</string>
     <string name="publish_name_refused">Ce nom de fichier n’est pas accepté à cet endroit.</string>
-    <string name="publish_already_there">Un fichier existe déjà sous ce nom. Il n’a pas été touché : choisissez un autre nom.</string>
-    <string name="publish_in_use">PDF Tech écrit déjà dans ce document, ou en a gardé le contenu d’avant : voyez l’accueil de l’application.</string>
+    <string name="publish_already_there">Un fichier existe déjà sous ce nom. Il n’a pas été touché : choisissez un autre nom.</string>
+    <string name="publish_in_use">PDF Tech écrit déjà dans ce document, ou en a gardé le contenu d’avant : voyez l’accueil de l’application.</string>
     <string name="publish_other">L’enregistrement a échoué à cet endroit.</string>
 
     <!-- La saisie d'un mot de passe. -->
@@ -182,7 +182,7 @@
     <string name="home_resume">Reprendre</string>
     <string name="home_favorites">Favoris</string>
     <string name="home_recents">Récents</string>
-    <string name="home_empty">Aucun document pour le moment. Ouvrez un PDF : vous le retrouverez ici, avec tout ce que PDF Tech enregistre.</string>
+    <string name="home_empty">Aucun document pour le moment. Ouvrez un PDF : vous le retrouverez ici, avec tout ce que PDF Tech enregistre.</string>
     <string name="home_menu">Autres options</string>
     <string name="search_documents">Rechercher un document</string>
     <string name="search_tools">Rechercher un outil</string>
@@ -192,41 +192,42 @@
     <string name="theme_system">Système</string>
     <string name="theme_light">Clair</string>
     <string name="theme_dark">Sombre</string>
+    <string name="setting_not_written">Le réglage n’a pas pu être enregistré. Réessayez.</string>
     <string name="document_title">Document</string>
-    <string name="document_tools">Que voulez-vous faire ?</string>
+    <string name="document_tools">Que voulez-vous faire ?</string>
     <string name="document_open_elsewhere">Ouvrir avec une autre application</string>
-    <string name="document_details">%1$s · %2$s</string>
-    <string name="document_more">Options de « %1$s »</string>
+    <string name="document_more">Options de « %1$s »</string>
     <string name="document_favorite">Favori</string>
-    <string name="document_favorite_named">Favori : %1$s</string>
-    <string name="document_missing">Introuvable : supprimé, déplacé, ou sur une carte retirée.</string>
-    <string name="document_access_lost">PDF Tech n’y a plus accès. Ouvrez-le de nouveau avec « Ouvrir un PDF ».</string>
+    <string name="document_favorite_named">Favori : %1$s</string>
+    <string name="document_missing">Introuvable : supprimé, déplacé, ou sur une carte retirée.</string>
+    <string name="document_access_lost">PDF Tech n’y a plus accès. Ouvrez-le de nouveau avec « Ouvrir un PDF ».</string>
     <string name="document_still_private">Ce document est encore dans l’espace privé de PDF Tech. Déplacez-le d’abord, depuis l’accueil.</string>
     <string name="recent_forget">Retirer de la liste</string>
     <string name="recent_forgotten">Retiré de la liste. Le fichier, lui, n’est pas supprimé.</string>
     <string name="recents_not_written">La liste n’a pas pu être modifiée. Réessayez.</string>
     <string name="favorites_full">Vous avez déjà %1$d favoris. Retirez-en un d’abord.</string>
-    <string name="favorite_not_kept">PDF Tech ne pourrait pas rouvrir ce document un autre jour : il ne peut pas être un favori.</string>
+    <string name="favorite_not_kept">PDF Tech ne pourrait pas rouvrir ce document un autre jour : il ne peut pas être un favori.</string>
 
     <!-- Les fichiers du téléphone, et l'accès à tous les fichiers. -->
     <string name="files_phone">PDF du téléphone</string>
     <string name="files_browse">Parcourir le stockage</string>
     <string name="files_folder">Choisir un dossier</string>
-    <string name="files_folder_limits">Android ne laisse choisir ni Téléchargements, ni tout le stockage. Ouvrez un PDF directement, ou allumez « Accès à tous les fichiers » dans le menu.</string>
+    <string name="files_folder_limits">Android ne laisse choisir ni Téléchargements, ni tout le stockage. Ouvrez un PDF directement, ou activez « Accès à tous les fichiers » dans le menu.</string>
+    <string name="files_folder_limits_browse">Android ne laisse choisir ni Téléchargements, ni tout le stockage. Utilisez « Parcourir le stockage ».</string>
     <string name="files_folder_last">Dernier dossier choisi</string>
     <string name="folder_unnamed">Dossier sans nom</string>
     <string name="browse_loading">Recherche des documents…</string>
-    <string name="browse_gone">Ce dossier est introuvable : supprimé, déplacé, ou sur une carte retirée.</string>
+    <string name="browse_gone">Ce dossier est introuvable : supprimé, déplacé, ou sur une carte retirée.</string>
     <string name="browse_closed">Android ne donne pas à PDF Tech l’accès à ce dossier.</string>
     <string name="browse_failed">Cette liste n’a pas pu être lue. Revenez en arrière, puis réessayez.</string>
     <string name="browse_permission">Pour montrer les PDF du téléphone, PDF Tech doit lire son stockage. Si rien ne se passe, autorisez-le dans les réglages d’Android.</string>
-    <string name="browse_only_ours">Android ne montre ici que les documents enregistrés par PDF Tech. Pour les autres, revenez à l’accueil : ouvrez un PDF, ou choisissez un dossier.</string>
-    <string name="browse_only_ours_yet">Android ne montre ici que les documents enregistrés par PDF Tech. Pour les voir tous, allumez « Accès à tous les fichiers » dans le menu de l’accueil.</string>
+    <string name="browse_only_ours">Seuls les documents enregistrés par PDF Tech se montrent ici. Pour les autres, revenez à l’accueil : ouvrez un PDF, ou choisissez un dossier.</string>
+    <string name="browse_only_ours_yet">Seuls les documents enregistrés par PDF Tech se montrent ici. Pour les voir tous, activez « Accès à tous les fichiers » dans le menu de l’accueil.</string>
     <string name="browse_empty">Aucun PDF ici.</string>
     <string name="browse_sort_name">Trier par nom</string>
     <string name="browse_sort_date">Trier par date</string>
     <string name="full_title">Accès à tous les fichiers</string>
-    <string name="full_text">PDF Tech pourra montrer tous les PDF du téléphone et parcourir ses dossiers. Il ne les envoie nulle part : il n’a pas accès à Internet. C’est Android qui accorde cet accès, et vous pouvez le retirer à tout moment dans ses réglages.</string>
+    <string name="full_text">Avec cet accès, PDF Tech montre les PDF du téléphone et parcourt ses dossiers. Il ne les envoie nulle part : il n’a pas accès à Internet. C’est Android qui accorde cet accès, et vous pouvez le retirer à tout moment dans ses réglages.</string>
     <string name="full_off">Ne plus l’utiliser</string>
     <string name="full_refused">Android n’a pas accordé l’accès à tous les fichiers.</string>
     <string name="full_withdrawn">L’accès à tous les fichiers a été retiré dans les réglages d’Android.</string>

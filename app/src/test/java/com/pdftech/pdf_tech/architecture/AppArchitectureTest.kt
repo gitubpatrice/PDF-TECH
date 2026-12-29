@@ -94,7 +94,7 @@ class AppArchitectureTest {
                 "data.settings" to setOf("core"),
                 "data.work" to setOf("core", CONTRACT),
                 "ui.theme" to setOf("core"),
-                "ui.browse" to screen + setOf("data.browse", "data.recents"),
+                "ui.browse" to screen + "data.browse",
                 "ui.common" to screen - "ui.common" + "data.recents",
                 "ui.document" to screen + "data.recents",
                 "ui.home" to screen + setOf("data.browse", "data.legacy", "data.recents", "data.settings"),
@@ -166,8 +166,8 @@ class AppArchitectureTest {
                     "android.provider.DocumentsContract.copyDocument",
                     "android.provider.DocumentsContract.removeDocument",
                 ),
-                exceptions = listOf("PhoneDocuments", "OwnOutputsKt").associate { name ->
-                    "$ROOT.data.browse.$name" to
+                exceptions = listOf("browse.PhoneDocuments", "files.OwnOutputsKt").associate { name ->
+                    "$ROOT.data.$name" to
                         Exemption("les PDF du téléphone, en lecture seule (D-069, D-070)", "android.provider.MediaStore")
                 } + mapOf(
                     "$ROOT.data.files.Documents" to Exemption(

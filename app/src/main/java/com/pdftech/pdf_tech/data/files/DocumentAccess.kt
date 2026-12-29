@@ -11,8 +11,8 @@ import javax.inject.Singleton
 
 /**
  * Les permissions durables de l'appli sur les documents des autres, et qui les tient : une opération en cours ([hold]), un
- * document récent ([keep]). Une seule classe les prend et les rend à Android, sinon la fin d'une publication retirerait celle
- * d'un récent (D-066, C3). Au mieux : un fournisseur peut n'en donner aucune.
+ * document récent ou le dossier confié ([keep]). Une seule classe les prend et les rend à Android, sinon la fin d'une
+ * publication retirerait celle d'un récent (D-066, C3). Au mieux : un fournisseur peut n'en donner aucune.
  *
  * Tant que les récents n'ont pas été lus, aucune ne se rend : on ne sait pas encore ce qu'ils tiennent.
  */
@@ -23,7 +23,7 @@ class DocumentAccess @Inject constructor(@ApplicationContext context: Context) {
     /** Combien d'opérations tiennent chacune. */
     private val holders = mutableMapOf<Uri, Int>()
 
-    /** Celles des récents ; nul tant qu'ils n'ont pas été lus. */
+    /** Celles des récents et du dossier confié ; nul tant qu'ils n'ont pas été lus. */
     private var kept: Set<Uri>? = null
 
     /**
@@ -57,7 +57,7 @@ class DocumentAccess @Inject constructor(@ApplicationContext context: Context) {
         giveBackIfFree(granted)
     }
 
-    /** Les récents sont maintenant [refs] : ceux qui n'y sont plus lâchent leur permission. */
+    /** Les récents et le dossier confié sont maintenant [refs] : ce qui n'y est plus lâche sa permission. */
     @Synchronized
     fun keep(refs: Collection<DocumentRef>) {
         val dropped = kept.orEmpty()

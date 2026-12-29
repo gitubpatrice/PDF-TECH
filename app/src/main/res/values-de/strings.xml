@@ -176,7 +176,7 @@
     <string name="home_open">PDF öffnen</string>
     <string name="home_resume">Fortsetzen</string>
     <string name="home_favorites">Favoriten</string>
-    <string name="home_recents">Zuletzt geöffnet</string>
+    <string name="home_recents">Zuletzt verwendet</string>
     <string name="home_empty">Noch kein Dokument. Öffnen Sie eine PDF-Datei: Sie finden sie hier wieder, zusammen mit allem, was PDF Tech speichert.</string>
     <string name="home_menu">Weitere Optionen</string>
     <string name="search_documents">Dokument suchen</string>
@@ -187,10 +187,10 @@
     <string name="theme_system">System</string>
     <string name="theme_light">Hell</string>
     <string name="theme_dark">Dunkel</string>
+    <string name="setting_not_written">Die Einstellung konnte nicht gespeichert werden. Versuchen Sie es erneut.</string>
     <string name="document_title">Dokument</string>
     <string name="document_tools">Was möchten Sie tun?</string>
     <string name="document_open_elsewhere">Mit einer anderen App öffnen</string>
-    <string name="document_details">%1$s · %2$s</string>
     <string name="document_more">Optionen für „%1$s“</string>
     <string name="document_favorite">Favorit</string>
     <string name="document_favorite_named">Favorit: %1$s</string>
@@ -208,6 +208,7 @@
     <string name="files_browse">Speicher durchsuchen</string>
     <string name="files_folder">Ordner auswählen</string>
     <string name="files_folder_limits">Android lässt weder „Downloads“ noch den gesamten Speicher auswählen. Öffnen Sie eine PDF-Datei direkt, oder schalten Sie im Menü „Zugriff auf alle Dateien“ ein.</string>
+    <string name="files_folder_limits_browse">Android lässt weder „Downloads“ noch den gesamten Speicher auswählen. Nutzen Sie „Speicher durchsuchen“.</string>
     <string name="files_folder_last">Zuletzt gewählter Ordner</string>
     <string name="folder_unnamed">Ordner ohne Namen</string>
     <string name="browse_loading">Dokumente werden gesucht…</string>
@@ -215,13 +216,13 @@
     <string name="browse_closed">Android gibt PDF Tech keinen Zugriff auf diesen Ordner.</string>
     <string name="browse_failed">Diese Liste konnte nicht gelesen werden. Gehen Sie zurück und versuchen Sie es erneut.</string>
     <string name="browse_permission">Um die PDFs auf dem Telefon anzuzeigen, muss PDF Tech dessen Speicher lesen. Wenn nichts geschieht, erlauben Sie es in den Android-Einstellungen.</string>
-    <string name="browse_only_ours">Android zeigt hier nur die von PDF Tech gespeicherten Dokumente. Für die anderen gehen Sie zurück zur Startseite: Öffnen Sie eine PDF-Datei oder wählen Sie einen Ordner aus.</string>
-    <string name="browse_only_ours_yet">Android zeigt hier nur die von PDF Tech gespeicherten Dokumente. Um alle zu sehen, schalten Sie im Menü der Startseite „Zugriff auf alle Dateien“ ein.</string>
+    <string name="browse_only_ours">Hier werden nur die von PDF Tech gespeicherten Dokumente angezeigt. Für die anderen gehen Sie zurück zur Startseite: Öffnen Sie eine PDF-Datei oder wählen Sie einen Ordner aus.</string>
+    <string name="browse_only_ours_yet">Hier werden nur die von PDF Tech gespeicherten Dokumente angezeigt. Um alle zu sehen, schalten Sie im Menü der Startseite „Zugriff auf alle Dateien“ ein.</string>
     <string name="browse_empty">Keine PDF-Datei hier.</string>
     <string name="browse_sort_name">Nach Namen sortieren</string>
     <string name="browse_sort_date">Nach Datum sortieren</string>
     <string name="full_title">Zugriff auf alle Dateien</string>
-    <string name="full_text">PDF Tech kann dann alle PDFs auf dem Telefon anzeigen und seine Ordner durchsuchen. Die App sendet sie nirgendwohin: Sie hat keinen Internetzugriff. Android gewährt diesen Zugriff, und Sie können ihn jederzeit in dessen Einstellungen widerrufen.</string>
+    <string name="full_text">Mit diesem Zugriff zeigt PDF Tech die PDFs auf dem Telefon an und durchsucht seine Ordner. Die App sendet sie nirgendwohin: Sie hat keinen Internetzugriff. Android gewährt diesen Zugriff, und Sie können ihn jederzeit in dessen Einstellungen widerrufen.</string>
     <string name="full_off">Nicht mehr verwenden</string>
     <string name="full_refused">Android hat den Zugriff auf alle Dateien nicht gewährt.</string>
     <string name="full_withdrawn">Der Zugriff auf alle Dateien wurde in den Android-Einstellungen widerrufen.</string>

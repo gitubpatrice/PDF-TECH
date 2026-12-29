@@ -74,14 +74,14 @@
     <string name="legacy_title">Documenten van de vorige versie</string>
     <string name="legacy_see">Bekijken</string>
     <string name="legacy_later">Later</string>
-    <string name="legacy_explained">De vorige versie bewaarde deze documenten in haar eigen mappen: als u PDF Tech verwijdert, zijn ze weg. Verplaats ze naar Documents/PDF Tech om ze bij uw bestanden terug te vinden.</string>
+    <string name="legacy_explained">De vorige versie bewaarde deze documenten in haar eigen mappen: als je PDF Tech verwijdert, zijn ze weg. Verplaats ze naar Documents/PDF Tech om ze bij je bestanden terug te vinden.</string>
     <string name="legacy_none">Er is geen document van de vorige versie meer over.</string>
     <string name="legacy_move_all">Alles verplaatsen</string>
     <string name="legacy_move">Verplaatsen</string>
     <string name="legacy_progress">%1$d van %2$d</string>
     <string name="legacy_decrypted">Dit document opent zonder wachtwoord, terwijl het origineel er een had. ‘Alles verplaatsen’ laat het hier.</string>
     <string name="legacy_decrypted_title">Dit document zonder wachtwoord verplaatsen?</string>
-    <string name="legacy_decrypted_text">Elke app met toegang tot uw bestanden kan het dan lezen.</string>
+    <string name="legacy_decrypted_text">Elke app met toegang tot je bestanden kan het dan lezen.</string>
     <string name="legacy_delete_title">‘%1$s’ verwijderen?</string>
     <string name="legacy_delete_text">Dit is mogelijk het enige exemplaar van dit document.</string>
     <string name="legacy_not_deleted">Dit document kon niet volledig worden verwijderd.</string>
@@ -178,7 +178,7 @@
     <string name="home_resume">Verdergaan</string>
     <string name="home_favorites">Favorieten</string>
     <string name="home_recents">Recent</string>
-    <string name="home_empty">Nog geen documenten. Open een pdf: u vindt hem hier terug, samen met alles wat PDF Tech opslaat.</string>
+    <string name="home_empty">Nog geen documenten. Open een pdf: je vindt hem hier terug, samen met alles wat PDF Tech opslaat.</string>
     <string name="home_menu">Meer opties</string>
     <string name="search_documents">Een document zoeken</string>
     <string name="search_tools">Een hulpmiddel zoeken</string>
@@ -188,20 +188,20 @@
     <string name="theme_system">Systeem</string>
     <string name="theme_light">Licht</string>
     <string name="theme_dark">Donker</string>
+    <string name="setting_not_written">De instelling kon niet worden opgeslagen. Probeer het opnieuw.</string>
     <string name="document_title">Document</string>
-    <string name="document_tools">Wat wilt u doen?</string>
+    <string name="document_tools">Wat wil je doen?</string>
     <string name="document_open_elsewhere">Openen met een andere app</string>
-    <string name="document_details">%1$s · %2$s</string>
     <string name="document_more">Opties voor ‘%1$s’</string>
     <string name="document_favorite">Favoriet</string>
     <string name="document_favorite_named">Favoriet: %1$s</string>
     <string name="document_missing">Niet gevonden: verwijderd, verplaatst of op een kaart die is uitgenomen.</string>
     <string name="document_access_lost">PDF Tech heeft er geen toegang meer toe. Open het opnieuw met ‘Een pdf openen’.</string>
-    <string name="document_still_private">Dit document staat nog in de privéopslag van PDF Tech. Verplaats het eerst vanaf het startscherm.</string>
+    <string name="document_still_private">Dit document staat nog in de privéopslag van PDF Tech. Verplaats het eerst vanaf de startpagina.</string>
     <string name="recent_forget">Uit de lijst halen</string>
     <string name="recent_forgotten">Uit de lijst gehaald. Het bestand zelf is niet verwijderd.</string>
     <string name="recents_not_written">De lijst kon niet worden gewijzigd. Probeer het opnieuw.</string>
-    <string name="favorites_full">U hebt al %1$d favorieten. Haal er eerst een weg.</string>
+    <string name="favorites_full">Je hebt al %1$d favorieten. Haal er eerst een weg.</string>
     <string name="favorite_not_kept">PDF Tech zou dit document op een andere dag niet opnieuw kunnen openen: het kan geen favoriet zijn.</string>
 
     <!-- Les fichiers du téléphone, et l'accès à tous les fichiers. -->
@@ -209,6 +209,7 @@
     <string name="files_browse">Door de opslag bladeren</string>
     <string name="files_folder">Een map kiezen</string>
     <string name="files_folder_limits">Android laat Downloads en de volledige opslag niet kiezen. Open een pdf rechtstreeks, of zet ‘Toegang tot alle bestanden’ aan in het menu.</string>
+    <string name="files_folder_limits_browse">Android laat Downloads en de volledige opslag niet kiezen. Gebruik ‘Door de opslag bladeren’.</string>
     <string name="files_folder_last">Laatst gekozen map</string>
     <string name="folder_unnamed">Map zonder naam</string>
     <string name="browse_loading">Documenten zoeken…</string>
@@ -216,13 +217,13 @@
     <string name="browse_closed">Android geeft PDF Tech geen toegang tot deze map.</string>
     <string name="browse_failed">Deze lijst kon niet worden gelezen. Ga terug en probeer het opnieuw.</string>
     <string name="browse_permission">Om de pdf’s op de telefoon te tonen, moet PDF Tech de opslag lezen. Gebeurt er niets, sta het dan toe in de instellingen van Android.</string>
-    <string name="browse_only_ours">Android toont hier alleen de documenten die PDF Tech heeft opgeslagen. Ga voor de andere terug naar het startscherm: open een pdf of kies een map.</string>
-    <string name="browse_only_ours_yet">Android toont hier alleen de documenten die PDF Tech heeft opgeslagen. Zet ‘Toegang tot alle bestanden’ aan in het menu van het startscherm om ze allemaal te zien.</string>
+    <string name="browse_only_ours">Hier staan alleen de documenten die PDF Tech heeft opgeslagen. Ga voor de andere terug naar de startpagina: open een pdf of kies een map.</string>
+    <string name="browse_only_ours_yet">Hier staan alleen de documenten die PDF Tech heeft opgeslagen. Zet ‘Toegang tot alle bestanden’ aan in het menu van de startpagina om ze allemaal te zien.</string>
     <string name="browse_empty">Geen pdf’s hier.</string>
     <string name="browse_sort_name">Sorteren op naam</string>
     <string name="browse_sort_date">Sorteren op datum</string>
     <string name="full_title">Toegang tot alle bestanden</string>
-    <string name="full_text">PDF Tech kan dan alle pdf’s op de telefoon tonen en door de mappen bladeren. De app stuurt ze nergens heen: hij heeft geen internettoegang. Android verleent deze toegang, en u kunt die op elk moment intrekken in de instellingen.</string>
+    <string name="full_text">Met deze toegang toont PDF Tech de pdf’s op de telefoon en bladert de app door de mappen. De app stuurt ze nergens heen: hij heeft geen internettoegang. Android verleent deze toegang, en je kunt die op elk moment intrekken in de instellingen van Android.</string>
     <string name="full_off">Niet meer gebruiken</string>
     <string name="full_refused">Android heeft geen toegang tot alle bestanden verleend.</string>
     <string name="full_withdrawn">De toegang tot alle bestanden is ingetrokken in de instellingen van Android.</string>

@@ -89,8 +89,6 @@
     <string name="legacy_delete_text">It may be the only copy of this document.</string>
     <string name="legacy_not_deleted">This document could not be fully deleted.</string>
     <string name="legacy_allow_storage">Allow storage access for PDF Tech in Android settings, then try again.</string>
-    <!-- Une taille et une date : rien à traduire. -->
-    <string name="legacy_detail" translatable="false">%1$s · %2$s</string>
     <plurals name="legacy_count">
         <item quantity="one">%1$d document (%2$s)</item>
         <item quantity="other">%1$d documents (%2$s)</item>
@@ -193,10 +191,12 @@
     <string name="theme_system">System</string>
     <string name="theme_light">Light</string>
     <string name="theme_dark">Dark</string>
+    <string name="setting_not_written">The setting could not be saved. Try again.</string>
     <string name="document_title">Document</string>
     <string name="document_tools">What would you like to do?</string>
     <string name="document_open_elsewhere">Open with another app</string>
-    <string name="document_details">%1$s · %2$s</string>
+    <!-- Une taille et une date : rien à traduire. -->
+    <string name="document_details" translatable="false">%1$s · %2$s</string>
     <string name="document_more">Options for “%1$s”</string>
     <string name="document_favorite">Favorite</string>
     <string name="document_favorite_named">Favorite: %1$s</string>
@@ -214,7 +214,8 @@
     <string name="files_phone">PDFs on this phone</string>
     <string name="files_browse">Browse storage</string>
     <string name="files_folder">Choose a folder</string>
-    <string name="files_folder_limits">Android does not allow choosing Downloads or the whole storage. Open a PDF directly, or turn on “Access to all files” in the menu.</string>
+    <string name="files_folder_limits">Android does not allow choosing Downloads or the whole storage. Open a PDF directly, or turn on “All files access” in the menu.</string>
+    <string name="files_folder_limits_browse">Android does not allow choosing Downloads or the whole storage. Use “Browse storage”.</string>
     <string name="files_folder_last">Last chosen folder</string>
     <string name="folder_unnamed">Unnamed folder</string>
     <string name="browse_loading">Looking for documents…</string>
@@ -222,13 +223,13 @@
     <string name="browse_closed">Android does not give PDF Tech access to this folder.</string>
     <string name="browse_failed">This list could not be read. Go back, then try again.</string>
     <string name="browse_permission">To show the PDFs on this phone, PDF Tech needs to read its storage. If nothing happens, allow it in Android settings.</string>
-    <string name="browse_only_ours">Android only shows the documents saved by PDF Tech here. For the others, go back to the main page: open a PDF, or choose a folder.</string>
-    <string name="browse_only_ours_yet">Android only shows the documents saved by PDF Tech here. To see them all, turn on “Access to all files” in the menu of the main page.</string>
+    <string name="browse_only_ours">Only the documents saved by PDF Tech are shown here. For the others, go back to the main page: open a PDF, or choose a folder.</string>
+    <string name="browse_only_ours_yet">Only the documents saved by PDF Tech are shown here. To see them all, turn on “All files access” in the menu of the main page.</string>
     <string name="browse_empty">No PDF here.</string>
     <string name="browse_sort_name">Sort by name</string>
     <string name="browse_sort_date">Sort by date</string>
-    <string name="full_title">Access to all files</string>
-    <string name="full_text">PDF Tech will be able to show every PDF on this phone and browse its folders. It sends them nowhere: it has no Internet access. Android grants this access, and you can withdraw it at any time in its settings.</string>
+    <string name="full_title">All files access</string>
+    <string name="full_text">With this access, PDF Tech shows the PDFs on this phone and browses its folders. It sends them nowhere: it has no Internet access. Android grants this access, and you can withdraw it at any time in its settings.</string>
     <string name="full_off">Stop using it</string>
     <string name="full_refused">Android has not granted access to all files.</string>
     <string name="full_withdrawn">Access to all files was withdrawn in Android settings.</string>

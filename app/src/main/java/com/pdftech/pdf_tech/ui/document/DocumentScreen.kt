@@ -33,6 +33,7 @@ import com.pdftech.pdf_tech.ui.common.ToolCatalog
 import com.pdftech.pdf_tech.ui.common.openElsewhere
 import com.pdftech.pdf_tech.ui.common.share
 import com.pdftech.pdf_tech.ui.common.text
+import com.pdftech.pdf_tech.ui.common.titleOf
 import com.pdftech.pdf_tech.ui.theme.Spacing
 
 /** Un document, et ce qu'on peut en faire (D-066, F1). La visionneuse prendra cette place, ses gestes deviendront son menu. */
@@ -58,8 +59,7 @@ fun DocumentScreen(
             modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(insets).padding(Spacing.screen),
             verticalArrangement = Arrangement.spacedBy(Spacing.gap),
         ) {
-            val unknown = if (info == null) R.string.document_loading else R.string.document_unnamed
-            Text(info?.name ?: stringResource(unknown), style = MaterialTheme.typography.headlineSmall)
+            Text(titleOf(info), style = MaterialTheme.typography.headlineSmall)
             info?.size?.let { Text(UiText.Size(it).resolve()) }
             details.problem?.let { ProblemCard(listOf(it.text())) }
             SectionTitle(stringResource(R.string.document_tools))

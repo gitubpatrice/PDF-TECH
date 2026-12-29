@@ -1,15 +1,12 @@
-package com.pdftech.pdf_tech.data.browse
+package com.pdftech.pdf_tech.data.files
 
 import android.content.Context
 import android.os.Build
 import android.os.CancellationSignal
 import android.provider.MediaStore
 import android.provider.MediaStore.Files.FileColumns
-import com.pdftech.pdf_tech.data.files.DocumentRef
-import com.pdftech.pdf_tech.data.files.number
-import com.pdftech.pdf_tech.data.files.text
 
-/** L'adresse de notre sortie [id], celle que sa publication a rendue. */
+/** L'adresse de notre sortie [id] : la porte la rend, et qui retrouve la sortie doit donner la même (D-069, 3). */
 internal fun ownOutputAt(id: Long) =
     DocumentRef.Provider(MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY, id))
 

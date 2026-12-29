@@ -66,6 +66,7 @@ sealed interface Listing {
     data object PermissionNeeded : Listing
 }
 
-data class FoundFolder(val place: Place, val name: String)
+/** [name] est nul si son fournisseur n'en dit rien. */
+data class FoundFolder(val place: Place, val name: String?)
 
 data class FoundDocument(val ref: DocumentRef, val info: DocumentInfo, val modifiedAt: Instant?)

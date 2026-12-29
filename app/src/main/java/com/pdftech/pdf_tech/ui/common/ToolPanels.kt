@@ -42,9 +42,7 @@ import com.pdftech.pdf_tech.ui.theme.Spacing
 internal fun DocumentCard(document: ChosenDocument, onChange: () -> Unit) = Card(Modifier.fillMaxWidth()) {
     Row(Modifier.padding(Spacing.gap), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            val unknown = if (document.info == null) R.string.document_loading else R.string.document_unnamed
-            val name = document.info?.name ?: stringResource(unknown)
-            Text(name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(titleOf(document.info), style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
             document.info?.size?.let { Text(UiText.Size(it).resolve(), style = MaterialTheme.typography.bodySmall) }
         }
         TextButton(onClick = onChange) { Text(stringResource(R.string.document_change)) }

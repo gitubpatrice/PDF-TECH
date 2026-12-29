@@ -29,12 +29,15 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pdftech.pdf_tech.R
+import com.pdftech.pdf_tech.core.uiText
 import com.pdftech.pdf_tech.data.browse.Listing
 import com.pdftech.pdf_tech.data.browse.Place
 import com.pdftech.pdf_tech.data.files.DocumentRef
 import com.pdftech.pdf_tech.ui.common.BackTopBar
 import com.pdftech.pdf_tech.ui.common.ChoiceCard
+import com.pdftech.pdf_tech.ui.common.DocumentActions
 import com.pdftech.pdf_tech.ui.common.DocumentRow
+import com.pdftech.pdf_tech.ui.common.ProblemCard
 import com.pdftech.pdf_tech.ui.common.SearchField
 import com.pdftech.pdf_tech.ui.common.afterAskingSharedStorage
 import com.pdftech.pdf_tech.ui.theme.Spacing
@@ -46,6 +49,7 @@ fun BrowseScreen(
     onOpenPlace: (Place) -> Unit,
     onBack: () -> Unit,
     model: BrowseViewModel = hiltViewModel(),
+    actions: DocumentActions = hiltViewModel(),
 ) {
     val shown by model.shown.collectAsStateWithLifecycle()
     var searched by rememberSaveable { mutableStateOf("") }
@@ -71,9 +75,9 @@ fun BrowseScreen(
         ) {
             when (val listing = files?.listing) {
                 null -> note(R.string.browse_loading)
-                Listing.Gone -> note(R.string.browse_gone)
-                Listing.Closed -> note(R.string.browse_closed)
-                Listing.Failed -> note(R.string.browse_failed)
+                Listing.Gone -> problem(R.string.browse_gone)
+                Listing.Closed -> problem(R.string.browse_closed)
+                Listing.Failed -> problem(R.string.browse_failed)
                 Listing.PermissionNeeded -> {
                     note(R.string.browse_permission)
                     item { Button(onClick = allow) { Text(stringResource(R.string.action_allow)) } }
@@ -82,7 +86,7 @@ fun BrowseScreen(
                     if (listing.isOnlyOurs) note(if (model.canSeeAll) R.string.browse_only_ours_yet else R.string.browse_only_ours)
                     item { SearchField(R.string.search_documents, searched, onSearch = { searched = it }) }
                     contents(files, onOpenPlace) { ref ->
-                        model.opened(ref)
+                        actions.opened(ref)
                         onOpenDocument(ref)
                     }
                     when {
@@ -97,9 +101,11 @@ fun BrowseScreen(
 
 private fun LazyListScope.note(@StringRes text: Int) = item { Text(stringResource(text)) }
 
+private fun LazyListScope.problem(@StringRes text: Int) = item { ProblemCard(listOf(uiText(text))) }
+
 private fun LazyListScope.contents(shown: ShownFiles, onOpenPlace: (Place) -> Unit, onOpenDocument: (DocumentRef) -> Unit) {
     items(shown.folders, key = { it.place.toString() }) { folder ->
-        val name = folder.name.ifEmpty { stringResource(R.string.folder_unnamed) }
+        val name = folder.name ?: stringResource(R.string.folder_unnamed)
         ChoiceCard(name, Icons.Outlined.Folder, onOpen = { onOpenPlace(folder.place) })
     }
     items(shown.documents, key = { it.ref.toString() }) { document ->

@@ -1,16 +1,15 @@
 package com.pdftech.pdf_tech.ui.common
 
 import android.text.format.DateUtils
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.PictureAsPdf
-import androidx.compose.material3.Card
+import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ListItem
+import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import com.pdftech.pdf_tech.R
@@ -40,20 +39,22 @@ fun DocumentRow(
     onOpen: () -> Unit,
     trouble: String? = null,
     gestures: @Composable () -> Unit = {},
-) = Card(onClick = onOpen, modifier = Modifier.fillMaxWidth()) {
-    ListItem(
-        headlineContent = { Text(nameOf(info), maxLines = 2, overflow = TextOverflow.Ellipsis) },
-        supportingContent = {
-            if (trouble == null) Text(detailsOf(info, at)) else Text(trouble, color = MaterialTheme.colorScheme.error)
-        },
-        // Décorative : le nom dit déjà le document.
-        leadingContent = { Icon(Icons.Outlined.PictureAsPdf, contentDescription = null) },
-        trailingContent = gestures,
-    )
-}
+) = RowCard(
+    onOpen = onOpen,
+    icon = { Icon(Icons.Outlined.PictureAsPdf, contentDescription = null) },
+    title = { Text(nameOf(info), maxLines = 2, overflow = TextOverflow.Ellipsis) },
+    details = {
+        if (trouble == null) Text(detailsOf(info, at)) else Text(trouble, color = MaterialTheme.colorScheme.error)
+    },
+    gestures = gestures,
+)
 
 @Composable
 fun nameOf(info: DocumentInfo): String = info.name ?: stringResource(R.string.document_unnamed)
+
+/** Le même, tant que son fournisseur n'a pas répondu compris : [info] est nul. */
+@Composable
+fun titleOf(info: DocumentInfo?): String = if (info == null) stringResource(R.string.document_loading) else nameOf(info)
 
 /** Écrites par Android, dans la langue de l'appli (D-066, D6). */
 @Composable
@@ -62,3 +63,14 @@ private fun detailsOf(info: DocumentInfo, at: Instant?): String {
     val size = info.size?.let { UiText.Size(it).resolve() }
     return if (date != null && size != null) stringResource(R.string.document_details, size, date) else (size ?: date).orEmpty()
 }
+
+/**
+ * L'étoile d'un document ; TalkBack dit « coché » ou non, le nom du geste ne change donc pas. [of] le nomme, dans une liste où
+ * chaque document a la sienne.
+ */
+@Composable
+fun FavoriteToggle(isFavorite: Boolean, onChange: (Boolean) -> Unit, of: String? = null) =
+    IconToggleButton(checked = isFavorite, onCheckedChange = onChange) {
+        val said = if (of == null) stringResource(R.string.document_favorite) else stringResource(R.string.document_favorite_named, of)
+        Icon(if (isFavorite) Icons.Filled.Star else Icons.Outlined.StarBorder, contentDescription = said)
+    }

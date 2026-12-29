@@ -66,7 +66,7 @@ internal class ProviderFolders(private val context: Context) {
             val address = DocumentsContract.buildDocumentUriUsingTree(folder, id)
             val itsName = row.text(Document.COLUMN_DISPLAY_NAME)?.let(FileNames::safe)
             when {
-                row.isFolder() -> folders += FoundFolder(Place.Tree(address), itsName.orEmpty())
+                row.isFolder() -> folders += FoundFolder(Place.Tree(address), itsName)
                 row.isPdf() -> documents += documentAt(row, address, itsName)
             }
         }
@@ -88,7 +88,7 @@ internal class ProviderFolders(private val context: Context) {
     private fun Cursor.isFolder() = text(Document.COLUMN_MIME_TYPE) == Document.MIME_TYPE_DIR
 
     private fun Cursor.isPdf() =
-        text(Document.COLUMN_MIME_TYPE) == PDF_TYPE || text(Document.COLUMN_DISPLAY_NAME)?.isPdfName() == true
+        text(Document.COLUMN_MIME_TYPE) == PDF_TYPE || text(Document.COLUMN_DISPLAY_NAME)?.let(FileNames::isPdf) == true
 
     private companion object {
         const val REREAD_MILLIS = 5_000L

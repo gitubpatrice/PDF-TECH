@@ -74,13 +74,16 @@ class StorageViewModel @Inject constructor(
 
     /** Depuis Android 11, le sélecteur de dossiers refuse Download et tout le stockage, sans dire quoi faire (D-066, E2). */
     fun nothingChosen() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) said.value = uiText(R.string.files_folder_limits)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+        said.value = uiText(if (access.full == FullAccess.On) R.string.files_folder_limits_browse else R.string.files_folder_limits)
     }
 
-    private suspend fun turn(isOn: Boolean, message: UiText? = null) {
-        settings.chooseFullStorage(isOn)
-        settings.awaitWritten()
+    /** Change le réglage, puis dit [then] ; ou, si le disque le refuse, que rien n'a changé. */
+    private suspend fun turn(isOn: Boolean, then: UiText? = null) {
+        val isWritten = settings.chooseFullStorage(isOn)
+        if (isWritten) settings.awaitWritten()
         full.value = access.full
+        val message = if (isWritten) then else uiText(R.string.setting_not_written)
         if (message != null) said.value = message
     }
 }

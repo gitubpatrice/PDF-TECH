@@ -12,6 +12,7 @@ import com.pdftech.pdf_tech.data.files.FileNames
 import com.pdftech.pdf_tech.data.files.PDF_TYPE
 import com.pdftech.pdf_tech.data.files.isOwnedBy
 import com.pdftech.pdf_tech.data.files.number
+import com.pdftech.pdf_tech.data.files.ownOutputAt
 import com.pdftech.pdf_tech.data.files.text
 import java.io.IOException
 import java.time.Instant

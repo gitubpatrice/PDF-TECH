@@ -6,18 +6,18 @@ import org.junit.jupiter.api.Test
 class TextSearchTest {
     @Test
     fun `neither case nor accents matter, on either side`() {
-        assertThat("Relevé d'été.pdf".holds("releve d'ete")).isTrue()
-        assertThat("RELEVE.PDF".holds("Relevé")).isTrue()
+        assertThat(TextSearch("releve d'ete").isIn("Relevé d'été.pdf")).isTrue()
+        assertThat(TextSearch("Relevé").isIn("RELEVE.PDF")).isTrue()
         // Un nom venu d'un Mac porte ses accents à part.
-        assertThat("Releve\u0301.pdf".holds("relevé")).isTrue()
+        assertThat(TextSearch("relevé").isIn("Releve\u0301.pdf")).isTrue()
     }
 
     @Test
     fun `the spaces around what is searched do not count, the others do`() {
-        assertThat("Contrat de bail.pdf".holds(" bail ")).isTrue()
-        assertThat("Contrat de bail.pdf".holds("de  bail")).isFalse()
+        assertThat(TextSearch(" bail ").isIn("Contrat de bail.pdf")).isTrue()
+        assertThat(TextSearch("de  bail").isIn("Contrat de bail.pdf")).isFalse()
     }
 
     @Test
-    fun `what is not there is not found`() = assertThat("Contrat.pdf".holds("facture")).isFalse()
+    fun `what is not there is not found`() = assertThat(TextSearch("facture").isIn("Contrat.pdf")).isFalse()
 }

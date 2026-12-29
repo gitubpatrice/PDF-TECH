@@ -141,8 +141,8 @@ class RecentDocuments internal constructor(
         }
         return when {
             !isWritten -> FavoriteAnswer.NotWritten
-            // Il se rouvrirait : c'est son entrée dans la liste qui n'a pas pu s'écrire.
-            answer == FavoriteAnswer.NotKept && states.willReopen(ref) -> FavoriteAnswer.NotWritten
+            // Rien ne dit qu'il ne se rouvrirait pas : c'est son entrée dans la liste qui a manqué (D-071, 5).
+            answer == FavoriteAnswer.NotKept && states.of(ref) in REOPENABLE -> FavoriteAnswer.NotWritten
             else -> answer
         }
     }
@@ -201,4 +201,9 @@ class RecentDocuments internal constructor(
             access.keep(kept)
         }
     }.isSuccess
+
+    private companion object {
+        /** Et ceux dont rien ne se sait. */
+        val REOPENABLE = setOf(DocumentState.Available, null)
+    }
 }

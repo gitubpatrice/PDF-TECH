@@ -12,8 +12,8 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="remove" />
 
     <!--
-        Publier dans Documents/PDF Tech/ sous Android 8 et 9 (D-063, E3) ; demandées à la première publication, et
-        refusées, « Enregistrer sous… » reste. Android 8.0 veut les deux (ui/common/SharedStorage.kt). Depuis
+        Publier dans Documents/PDF Tech/ et montrer les PDF du téléphone sous Android 8 et 9 (D-063, E3 ; D-066, E) ;
+        demandées au moment où l'un ou l'autre en a besoin, et refusées, « Enregistrer sous… » et le sélecteur restent. Android 8.0 veut les deux (ui/common/SharedStorage.kt). Depuis
         Android 10, MediaStore n'en demande aucune.
     -->
     <uses-permission

@@ -26,7 +26,7 @@ internal fun Listing.shown(searched: String, order: FileOrder): ShownFiles {
     val named = documents.filter { search.isIn(it.info.name.orEmpty()) }
     return ShownFiles(
         listing = this,
-        folders = folders.filter { search.isIn(it.name) }.sortedByName(FoundFolder::name),
+        folders = folders.filter { search.isIn(it.name.orEmpty()) }.sortedByName { it.name.orEmpty() },
         documents = when (order) {
             FileOrder.Newest -> named.sortedByDescending { it.modifiedAt ?: Instant.MIN }
             FileOrder.Name -> named.sortedByName { it.info.name.orEmpty() }

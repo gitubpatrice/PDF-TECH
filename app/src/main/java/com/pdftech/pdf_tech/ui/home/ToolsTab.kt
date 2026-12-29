@@ -13,7 +13,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import com.pdftech.pdf_tech.R
-import com.pdftech.pdf_tech.core.holds
+import com.pdftech.pdf_tech.core.TextSearch
 import com.pdftech.pdf_tech.ui.common.SearchField
 import com.pdftech.pdf_tech.ui.common.ToolCard
 import com.pdftech.pdf_tech.ui.common.ToolCatalog
@@ -23,8 +23,9 @@ import com.pdftech.pdf_tech.ui.theme.Spacing
 @Composable
 internal fun ToolsTab(onOpen: (ToolCatalog) -> Unit, modifier: Modifier) {
     var searched by rememberSaveable { mutableStateOf("") }
+    val search = TextSearch(searched)
     val found = ToolCatalog.entries.filter {
-        stringResource(it.title).holds(searched) || stringResource(it.summary).holds(searched)
+        search.isIn(stringResource(it.title)) || search.isIn(stringResource(it.summary))
     }
     LazyColumn(
         modifier = modifier,

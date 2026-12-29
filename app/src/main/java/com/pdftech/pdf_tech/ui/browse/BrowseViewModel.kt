@@ -9,8 +9,6 @@ import com.pdftech.pdf_tech.data.browse.FullAccess
 import com.pdftech.pdf_tech.data.browse.Listing
 import com.pdftech.pdf_tech.data.browse.Place
 import com.pdftech.pdf_tech.data.browse.StorageAccess
-import com.pdftech.pdf_tech.data.files.DocumentRef
-import com.pdftech.pdf_tech.data.recents.RecentDocuments
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Job
@@ -32,7 +30,6 @@ const val PLACE_ARGUMENT = "place"
 class BrowseViewModel @Inject constructor(
     saved: SavedStateHandle,
     private val browser: Browser,
-    private val recents: RecentDocuments,
     access: StorageAccess,
     @ComputeDispatcher compute: CoroutineDispatcher,
 ) : ViewModel() {
@@ -69,10 +66,5 @@ class BrowseViewModel @Inject constructor(
     fun show(searched: String, order: FileOrder) {
         this.searched.value = searched
         this.order.value = order
-    }
-
-    /** [ref] s'ouvre : il passe en tête des récents. */
-    fun opened(ref: DocumentRef) {
-        viewModelScope.launch { recents.add(ref) }
     }
 }

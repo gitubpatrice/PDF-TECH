@@ -15,6 +15,3 @@ class TextSearch(searched: String) {
     private fun String.folded(): String =
         Normalizer.normalize(this, Normalizer.Form.NFD).replace(MARKS, "").lowercase(Locale.ROOT)
 }
-
-/** Vrai si ce texte contient [searched] ([TextSearch]). */
-fun String.holds(searched: String): Boolean = TextSearch(searched).isIn(this)

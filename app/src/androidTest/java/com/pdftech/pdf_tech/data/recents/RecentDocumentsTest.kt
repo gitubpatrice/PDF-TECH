@@ -1,10 +1,12 @@
 package com.pdftech.pdf_tech.data.recents
 
 import android.content.Context
+import android.os.Build
 import android.provider.DocumentsContract
 import androidx.datastore.preferences.core.byteArrayPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.test.core.app.ApplicationProvider
+import androidx.test.filters.SdkSuppress
 import com.google.common.truth.Truth.assertThat
 import com.pdftech.pdf_tech.data.browse.Place
 import com.pdftech.pdf_tech.data.files.DocumentAccess
@@ -14,6 +16,7 @@ import com.pdftech.pdf_tech.data.files.DocumentState
 import com.pdftech.pdf_tech.testing.FickleDocuments
 import com.pdftech.pdf_tech.testing.FickleProvider.Mood
 import com.pdftech.pdf_tech.testing.TestStore
+import com.pdftech.pdf_tech.testing.facingMediaStore
 import com.pdftech.pdf_tech.testing.giveBackAllAccess
 import com.pdftech.pdf_tech.testing.newRecents
 import com.pdftech.pdf_tech.testing.recentsShown
@@ -337,6 +340,17 @@ class RecentDocumentsTest {
         )
 
         assertThat(failing.favor(recents[0].ref, isFavorite = true)).isEqualTo(FavoriteAnswer.NotWritten)
+    }
+
+    /** MediaStore n'a pas su répondre : rien ne dit que ce document ne se rouvrirait pas (D-071, 5). */
+    @Test
+    @SdkSuppress(minSdkVersion = Build.VERSION_CODES.Q)
+    fun aFavoriteOfWhichNothingIsKnownIsNotSaidLost() = runBlocking<Unit> {
+        val unsure = newRecents(context.facingMediaStore { null }, store, access = access)
+
+        val answer = unsure.favor(DocumentRef.Provider("content://media/external/file/1"), isFavorite = true)
+
+        assertThat(answer).isEqualTo(FavoriteAnswer.NotWritten)
     }
 
     /** La liste n'attend pas les états ; ils se cherchent de nouveau quand l'utilisateur revient. */

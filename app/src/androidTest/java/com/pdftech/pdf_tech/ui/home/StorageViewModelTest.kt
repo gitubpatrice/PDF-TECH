@@ -3,6 +3,7 @@ package com.pdftech.pdf_tech.ui.home
 import android.content.Context
 import android.os.Build
 import androidx.test.core.app.ApplicationProvider
+import androidx.test.filters.SdkSuppress
 import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.TruthJUnit.assume
 import com.pdftech.pdf_tech.R
@@ -82,6 +83,35 @@ class StorageViewModelTest {
         model.check()
         awaitAccess(FullAccess.Off)
         assertThat(model.message.value).isNull()
+    }
+
+    /** L'interrupteur qui ne bouge pas sans un mot passerait pour une panne de l'appli (D-071, 2). */
+    @Test
+    fun aSettingTheDiskRefusesIsSaid_andNothingChanges() {
+        assumeItExists()
+        isPermitted = true
+        store.refusesWrites = true
+
+        model.answered()
+
+        assertThat(said()).isEqualTo(uiText(R.string.setting_not_written))
+        assertThat(model.fullAccess.value).isEqualTo(FullAccess.Off)
+        assertThat(isKept()).isFalse()
+    }
+
+    /** Proposer d'allumer un accès déjà allumé n'aiderait personne : l'explorateur mène où le sélecteur refuse d'aller (D-071, 4). */
+    @Test
+    @SdkSuppress(minSdkVersion = Build.VERSION_CODES.R)
+    fun whatThePickerRefusesIsReachedAnotherWay() {
+        model.nothingChosen()
+        assertThat(said()).isEqualTo(uiText(R.string.files_folder_limits))
+
+        isPermitted = true
+        model.answered()
+        awaitAccess(FullAccess.On)
+
+        model.nothingChosen()
+        assertThat(said()).isEqualTo(uiText(R.string.files_folder_limits_browse))
     }
 
     @Test
