@@ -11,9 +11,11 @@ import androidx.test.filters.SdkSuppress
 import com.google.common.truth.Truth.assertThat
 import com.pdftech.pdf_tech.data.outputs.Destination
 import com.pdftech.pdf_tech.data.outputs.PublishTargets
+import com.pdftech.pdf_tech.engine.contract.InputProblem
 import com.pdftech.pdf_tech.testing.FickleDocuments
 import com.pdftech.pdf_tech.testing.FickleProvider.Mood
 import com.pdftech.pdf_tech.testing.PublicFiles
+import com.pdftech.pdf_tech.testing.StrangerFile
 import com.pdftech.pdf_tech.testing.allowSharedStorage
 import com.pdftech.pdf_tech.testing.facingMediaStore
 import com.pdftech.pdf_tech.testing.giveBackAllAccess
@@ -29,6 +31,7 @@ import java.io.File
 class DocumentStatesTest {
     private val context: Context = ApplicationProvider.getApplicationContext()
     private val fickle = FickleDocuments(context.contentResolver)
+    private val stranger = StrangerFile(context, fickle)
     private val access = DocumentAccess(context)
     private val local = File(context.filesDir, "état.pdf")
     private val name = "état-${System.nanoTime()}"
@@ -42,6 +45,7 @@ class DocumentStatesTest {
 
     @After
     fun clean() {
+        stranger.clear()
         fickle.clear()
         giveBackAllAccess(context)
         PublicFiles("PDF Tech").clear(startingWith = name)
@@ -59,6 +63,19 @@ class DocumentStatesTest {
 
         local.delete()
         assertThat(stateOf(ref)).isEqualTo(DocumentState.Missing)
+    }
+
+    /**
+     * Entré dans les récents par l'accès complet, retiré depuis : le PDF d'une autre appli est toujours là, et Android laisse
+     * voir qu'il existe. Avant Android 11, cet accès n'existe pas.
+     */
+    @Test
+    @SdkSuppress(minSdkVersion = Build.VERSION_CODES.R)
+    fun aFileOfSomeoneElseIsClosedOnceFullAccessIsGone() {
+        val ref = DocumentRef.Local(stranger.put("%PDF-1.4".encodeToByteArray()).path)
+
+        assertThat(stateOf(ref)).isEqualTo(DocumentState.AccessLost)
+        assertThat(runBlocking { Documents(context, Dispatchers.IO).problemOf(ref) }).isEqualTo(InputProblem.ACCESS_LOST)
     }
 
     /** Seule la permission durable compte ; et le fournisseur, peut-être en ligne, ne se dérange pas. */
