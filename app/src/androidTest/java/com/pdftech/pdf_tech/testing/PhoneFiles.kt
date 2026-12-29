@@ -68,7 +68,7 @@ class StrangerFile(private val context: Context, private val documents: FickleDo
 }
 
 /** Le catalogue d'Android apprend ce que [file] est devenu. */
-private fun scan(context: Context, file: File) {
+internal fun scan(context: Context, file: File) {
     val scanned = CountDownLatch(1)
     MediaScannerConnection.scanFile(context, arrayOf(file.path), null) { _, _ -> scanned.countDown() }
     check(scanned.await(SCAN_SECONDS, TimeUnit.SECONDS)) { "$file n'est pas catalogué" }

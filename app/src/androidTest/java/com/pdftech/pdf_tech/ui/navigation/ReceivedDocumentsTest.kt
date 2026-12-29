@@ -18,6 +18,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.common.truth.Truth.assertThat
@@ -80,7 +81,7 @@ class ReceivedDocumentsTest {
     /** Il s'ouvre par-dessus l'outil, dans la même activité ; le retour y ramène (D-066, B4). */
     @Test
     fun aDocumentReceivedDuringAToolComesOnTopOfIt() {
-        val activity = launch(Intent(Intent.ACTION_MAIN).setComponent(main))
+        val activity = launch(Intent(Intent.ACTION_MAIN).setComponent(main)) as MainActivity
         compose.onNodeWithText(text(R.string.home_tab_tools)).performClick()
         waitFor(text(R.string.tool_rotate_title))
         node(R.string.tool_rotate_title).performScrollTo().performClick()
@@ -88,8 +89,8 @@ class ReceivedDocumentsTest {
 
         instrumentation.runOnMainSync { activity.startActivity(opening(document)) }
         waitFor(NAME)
-        // Une seconde activité ramènerait aussi à l'outil, mais l'appli y serait deux fois.
-        assertThat(activity.hasWindowFocus()).isTrue()
+        // Une seconde activité ramènerait aussi à l'outil, mais l'appli y serait deux fois : la première resterait en pause.
+        compose.waitUntil(SHOWN_MILLIS) { activity.lifecycle.currentState == Lifecycle.State.RESUMED }
         back()
 
         waitFor(text(R.string.document_pick))

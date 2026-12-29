@@ -15,6 +15,7 @@ import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.TruthJUnit.assume
 import com.pdftech.pdf_tech.data.files.DocumentInfo
 import com.pdftech.pdf_tech.data.files.DocumentRef
+import com.pdftech.pdf_tech.data.files.Documents
 import com.pdftech.pdf_tech.data.settings.SettingsStore
 import com.pdftech.pdf_tech.testing.FickleDocuments
 import com.pdftech.pdf_tech.testing.FickleProvider.Mood
@@ -22,10 +23,12 @@ import com.pdftech.pdf_tech.testing.NeedsAllFiles
 import com.pdftech.pdf_tech.testing.OwnOutputs
 import com.pdftech.pdf_tech.testing.StrangerFile
 import com.pdftech.pdf_tech.testing.TestStore
+import com.pdftech.pdf_tech.testing.VirtualCard
 import com.pdftech.pdf_tech.testing.allowAllFiles
 import com.pdftech.pdf_tech.testing.allowSharedStorage
 import com.pdftech.pdf_tech.testing.facingMediaStore
 import com.pdftech.pdf_tech.testing.giveBackAllAccess
+import com.pdftech.pdf_tech.testing.scan
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
@@ -150,6 +153,35 @@ class BrowserTest {
         val ourFiles = checkNotNull(context.getExternalFilesDir(null))
         assertThat(list(Place.Disk(ourFiles.path))).isEqualTo(Listing.Closed)
         assertThat(list(Place.Disk(context.filesDir.path))).isEqualTo(Listing.Closed)
+    }
+
+    /** Une carte SD se parcourt, se lit et se prête comme le téléphone ; ses PDF sont parmi les siens (D-069, 7 et 10). */
+    @Test
+    @NeedsAllFiles
+    fun aCardIsSeenReadAndLentLikeThePhone() {
+        useFullAccess()
+        val card = VirtualCard()
+        try {
+            card.insert()
+            val file = card.put("essai-${System.nanoTime()}.pdf")
+            scan(context, file)
+            val ref = DocumentRef.Local(file.path)
+
+            val volumes = found(Place.Volumes).folders
+            assertThat(volumes.map(FoundFolder::place)).containsExactly(Place.Disk(storage.path), Place.Disk(card.directory.path)).inOrder()
+            val inside = found(volumes.last().place)
+            assertThat(inside.name).isEqualTo(volumes.last().name)
+            assertThat(inside.documents.map(FoundDocument::ref)).containsExactly(ref)
+            assertThat(found(Place.Phone).documents.map(FoundDocument::ref)).contains(ref)
+
+            val lent = checkNotNull(runBlocking { Documents(context, Dispatchers.IO).lend(ref) })
+            assertThat(context.contentResolver.openInputStream(lent)?.use { it.readBytes() }).isEqualTo(file.readBytes())
+            val ourFiles = context.getExternalFilesDirs(null).last()
+            assertThat(ourFiles.path).startsWith(card.directory.path)
+            assertThat(list(Place.Disk(ourFiles.path))).isEqualTo(Listing.Closed)
+        } finally {
+            card.remove()
+        }
     }
 
     @Test
