@@ -53,6 +53,9 @@ public final class FickleProvider extends DocumentsProvider {
 
     private Handler proxies;
 
+    /** Voir {@link #keepAppFuse()}. */
+    private ParcelFileDescriptor anchor;
+
     public enum Mood {
         Obliging,
 
@@ -158,6 +161,7 @@ public final class FickleProvider extends DocumentsProvider {
 
     /** Un disque qui se remplit au bout de {@link #CAPACITY} octets : l'écriture reçoit alors ENOSPC, comme sur un vrai. */
     private ParcelFileDescriptor smallDisk(File file) throws IOException {
+        keepAppFuse();
         Files.write(file.toPath(), new byte[0]);
         ProxyFileDescriptorCallback callback = new ProxyFileDescriptorCallback() {
             @Override
@@ -189,6 +193,31 @@ public final class FickleProvider extends DocumentsProvider {
                 // Rien à rendre.
             }
         };
+        return proxyTo(callback);
+    }
+
+    /**
+     * Un descripteur ouvert pour toute la vie du processus. Quand le dernier se ferme, Android démonte AppFuse, et une
+     * ouverture qui tombe pendant ce démontage ne revient jamais (« Tried to add a mount to a closed bridge ») : la remise
+     * d'un original, qui rouvre aussitôt le document qu'elle vient de fermer, y tombait parfois, et `vold` avec elle.
+     */
+    private synchronized void keepAppFuse() throws IOException {
+        if (anchor != null) return;
+        anchor = proxyTo(new ProxyFileDescriptorCallback() {
+            /** Demandée dès l'ouverture. */
+            @Override
+            public long onGetSize() {
+                return 0;
+            }
+
+            @Override
+            public void onRelease() {
+                // Rien à rendre.
+            }
+        });
+    }
+
+    private ParcelFileDescriptor proxyTo(ProxyFileDescriptorCallback callback) throws IOException {
         return getContext().getSystemService(StorageManager.class)
             .openProxyFileDescriptor(ParcelFileDescriptor.MODE_WRITE_ONLY, callback, proxies);
     }
