@@ -145,6 +145,10 @@ android {
     // Le corpus de PDF d'essai, comme pour les tests du moteur (engine/build.gradle.kts) : une seule copie.
     sourceSets {
         getByName("androidTest").assets.directories.add(rootProject.layout.projectDirectory.dir("corpus").asFile.path)
+        // La borne de temps des tests instrumentés, la même pour les deux modules (TestTimeLimit).
+        val sharedAndroidTest = rootProject.layout.projectDirectory.dir("src/sharedAndroidTest").asFile
+        getByName("androidTest").kotlin.directories.add("$sharedAndroidTest/java")
+        getByName("androidTest").resources.directories.add("$sharedAndroidTest/resources")
         // Le test d'architecture (D-064) : son lecteur de classes et sa mécanique, les mêmes que pour le moteur.
         getByName("test").kotlin.directories.add(rootProject.layout.projectDirectory.dir("src/sharedTest/java").asFile.path)
     }

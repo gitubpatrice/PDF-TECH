@@ -46,6 +46,10 @@ android {
         getByName("androidTest").assets.directories.add(rootProject.layout.projectDirectory.dir("corpus").asFile.path)
         // Ce que les tests JVM et instrumentés partagent : des PDF écrits octet par octet, sans PdfBox.
         for (tests in listOf("test", "androidTest")) getByName(tests).kotlin.directories.add("src/sharedTest/java")
+        // La borne de temps des tests instrumentés, la même pour les deux modules (TestTimeLimit).
+        val sharedAndroidTest = rootProject.layout.projectDirectory.dir("src/sharedAndroidTest").asFile
+        getByName("androidTest").kotlin.directories.add("$sharedAndroidTest/java")
+        getByName("androidTest").resources.directories.add("$sharedAndroidTest/resources")
         // Le test d'architecture (D-064) : son lecteur de classes et sa mécanique, les mêmes que pour l'appli.
         getByName("test").kotlin.directories.add(rootProject.layout.projectDirectory.dir("src/sharedTest/java").asFile.path)
     }

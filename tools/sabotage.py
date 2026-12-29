@@ -109,7 +109,7 @@ Suites :
 
 Un test des mesures (`PartEMeasuresTest`, `RelaunchMeasuresTest`) se joue dans l'APK des mesures, non debuggable
 (`-Ppdftech.mesures=true`), avec `-e mesures 1`. Une méthode nommée qui se saute (un corpus absent de l'émulateur) ne
-dit rien : son sabotage est NON JOUÉ, son témoin ROUGE. De même un test qui ne finit pas (`TEST_SECONDS`) : c'est à lui
+dit rien : son sabotage est NON JOUÉ, son témoin ROUGE. De même un test qui ne finit pas (`TestTimeLimit`) : c'est à lui
 de se borner, pour échouer, et ne pas bloquer non plus la CI le jour où le défaut est vrai.
 
 Un sabotage qui ne se voit que jusqu'à une version d'Android (une garde contre un défaut que les suivantes
@@ -5945,6 +5945,10 @@ class Bench:
             print(f"{target} ne finit pas en {TEST_SECONDS} s : à borner dans le test")
             for package in (test.module.test_package, test.module.test_package.removesuffix(".test")):
                 run([self.adb, "-s", self.serial, "shell", "am", "force-stop", package])
+            return None
+        # La borne de TestTimeLimit : un test figé n'est pas un test qui a vu le sabotage.
+        if stuck := re.search(r"TestStuck: (.*ne finit pas en.*)", output):
+            print(f"{stuck[1]} : à borner dans le test")
             return None
         if "FAILURES!!!" in output or re.search(r"^INSTRUMENTATION_STATUS_CODE: -2$", output, re.MULTILINE):
             return False
